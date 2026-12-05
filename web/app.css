@@ -25,7 +25,7 @@ a{color:var(--purple-2)}
 .top nav a{color:#fff;text-decoration:none;padding:10px 14px;border-radius:8px;min-height:44px;display:inline-flex;align-items:center}
 .top nav a[aria-current=page]{background:var(--gold);color:var(--gold-ink);font-weight:600}
 .top nav a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.sample{margin-left:auto;font-size:13px;color:#e9dcff}
+.sample{margin-left:auto;font-size:13px;color:#e9dcff;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
 .wrap{max-width:1240px;margin:0 auto}
 .board{background:var(--purple);color:#fff}
@@ -80,6 +80,7 @@ details.rally[open] summary{background:var(--panel)}
 .jump{font:inherit;font-size:14px;min-height:44px;padding:6px 14px;border-radius:8px;border:1px solid var(--purple-2);background:transparent;color:var(--purple-2);cursor:pointer;margin:6px 0}
 .video{background:#000;color:#cdbfe6;border-radius:12px;aspect-ratio:16/9;display:grid;place-items:center;text-align:center;padding:16px;font-size:15px}
 .empty{padding:40px 0;color:var(--muted)}
+.band.empty{padding:40px max(4vw,16px)}
 a.jump{display:inline-flex;align-items:center;text-decoration:none}
 .rv-btn{display:inline-block;margin-left:10px;background:var(--purple);color:#fff!important;text-decoration:none;padding:6px 14px;border-radius:8px;font-weight:600}
 .rv-nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}
@@ -109,6 +110,12 @@ textarea{font:inherit;font-size:16px;padding:8px 10px;border-radius:8px;border:1
 .slot{display:grid;grid-template-columns:minmax(0,1fr) 8em;gap:10px;margin:8px 0}
 .file input{font-size:15px;padding:10px;border:1px dashed var(--purple-2);border-radius:10px;min-height:56px}
 .newp{background:var(--panel);border-radius:12px;padding:4px 14px 8px;margin:6px 0 14px}
+
+.hbtn{font:inherit;font-size:14px;min-height:40px;padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;cursor:pointer;margin-left:6px}
+.hbtn.gold{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:600}
+.errbar{background:light-dark(#fbebeb,#4a1d1d);color:var(--ink)}
+.errbar .hbtn{color:var(--ink);border-color:var(--line)}
+.vlink{color:var(--gold);font-weight:600;font-size:17px}
 footer{color:var(--muted);font-size:13px}
 @media(max-width:600px){
   table{font-size:13px}

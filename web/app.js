@@ -1,8 +1,9 @@
+import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { replayMatch, validateMatch, validateRally, computeStats, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
-const DB = { owner: null, players: new Map(), matches: [], pending: [], rm: new Map(), sample: false };
+const DB = { owner: null, players: new Map(), matches: [], pending: [], rm: new Map(), sample: false, backend: null, error: null };
 const ui = { game: null, playerFilter: { partner: '', opponent: '', setting: '' }, matchFilter: {} };
 
 // ---------- helpers ----------
@@ -35,21 +36,72 @@ const n = (v) => ({ v, n: true });
 
 // ---------- data ----------
 async function load() {
-  const get = async (p) => { const r = await fetch(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
-  const idx = await get('data/index.json');
-  DB.owner = idx.owner;
-  DB.sample = !!idx.sample;
-  for (const p of await get('data/players.json')) DB.players.set(p.id, p);
-  for (const p of local.get('pbs-players-added', [])) if (!DB.players.has(p.id)) DB.players.set(p.id, p);
-  DB.pending = local.get('pbs-pending', []);
-  DB.matches = (await Promise.all(idx.matches.map((id) => get(`data/${id}.json`)))).map((m) => store.load(m.id) ?? m);
-  DB.matches.sort((a, b) => (a.date < b.date ? 1 : -1));
+  DB.error = null;
+  DB.backend = driveAuth.hasToken() ? driveBackend() : sampleBackend();
+  const d = await DB.backend.loadAll();
+  DB.owner = d.owner;
+  DB.sample = d.sample;
+  DB.players = new Map(d.players.map((p) => [p.id, p]));
+  DB.pending = d.pending;
+  DB.matches = d.matches.sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
+  DB.rm = new Map();
   for (const m of DB.matches) {
     const rm = replayMatch(m);
     rm.issues = validateMatch(rm);
     DB.rm.set(m.id, rm);
   }
-  document.getElementById('dataNote').textContent = DB.sample ? 'Sample data: invented matches' : '';
+}
+function renderHeader() {
+  const el = document.getElementById('dataNote');
+  const live = DB.backend?.kind === 'drive';
+  el.innerHTML = live
+    ? `Your Google Drive <button class="hbtn" id="signOut">Sign out</button>`
+    : `${DB.sample ? 'Sample data · ' : ''}<button class="hbtn gold" id="connect">${driveAuth.wasConnected() ? 'Reconnect' : 'Connect'} Google Drive</button>`;
+}
+async function connectDrive() {
+  view.innerHTML = '<div class="band wrap empty">Opening Google sign-in…</div>';
+  try {
+    await driveAuth.signIn();
+    view.innerHTML = '<div class="band wrap empty">Loading your matches from Google Drive…</div>';
+    await load();
+  } catch (e) {
+    DB.error = e.message;
+    if (!DB.backend || DB.backend.kind === 'drive') { DB.backend = sampleBackend(); await load().catch(() => {}); DB.error = e.message; }
+  }
+  renderHeader();
+  route();
+}
+document.getElementById('dataNote').addEventListener('click', async (ev) => {
+  if (ev.target.id === 'connect') connectDrive();
+  if (ev.target.id === 'signOut') { driveAuth.signOut(); await load(); renderHeader(); location.hash = '#latest'; route(); }
+});
+const persist = (p, onErr) => p.catch((e) => { DB.error = `Not saved to Drive: ${e.message}`; onErr?.(e); route(); });
+
+// ---------- first run ----------
+function ownerView() {
+  const players = [...DB.players.values()];
+  return `<div class="band board"><div class="wrap"><h1>Welcome</h1><p class="meta" style="margin-top:8px">Your Google Drive is connected. One question first: which player are you? Results and the match list are shown from your side.</p></div></div>
+  <div class="band"><div class="wrap form">
+    ${players.length ? `<div class="row"><label>Pick yourself<select id="ownerPick"><option value="">Choose</option>${players.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label></div><p>Not in the list? Add yourself below.</p>` : ''}
+    <div class="row"><label>Your name<input id="ownerName" autocomplete="name"></label>
+    <label>Hand<select id="ownerHand"><option value="right">Right</option><option value="left">Left</option></select></label></div>
+    <p><button class="primary" id="ownerSave">Continue</button></p></div></div>`;
+}
+async function saveOwner() {
+  const pick = document.getElementById('ownerPick')?.value;
+  let id = pick;
+  if (!id) {
+    const name = document.getElementById('ownerName').value.trim();
+    if (!name) return;
+    const ids = [...DB.players.keys()];
+    const max = Math.max(0, ...ids.map((x) => Number(String(x).slice(1)) || 0));
+    id = `P${String(max + 1).padStart(4, '0')}`;
+    DB.players.set(id, { id, name, nicknames: [], hand: document.getElementById('ownerHand').value, dateAdded: todayIso(), active: true });
+    await DB.backend.savePlayers([...DB.players.values()]);
+  }
+  DB.owner = id;
+  await DB.backend.saveConfig({ ownerId: id });
+  route();
 }
 
 // ---------- match view ----------
@@ -66,9 +118,10 @@ function matchView(id) {
   const pairStats = (t) => st.pairs[pairKey(...m.teams[t])]?.stats;
   const A = pairStats('A'); const B = pairStats('B');
   const row = (label, f) => tr([label, n(f(A)), n(f(B))]);
+  const vlink = DB.backend?.videoLink(m);
   const vid = m.video?.url
     ? `<video id="vid" class="video" controls preload="metadata" src="${esc(m.video.url)}"></video>`
-    : `<div class="video" id="vid">Video plays here once this match comes from your Google Drive. Pick a rally below to jump to its moment.</div>`;
+    : `<div class="video" id="vid">${vlink ? `<a class="vlink" href="${esc(vlink)}" target="_blank" rel="noopener">Open the video in Google Drive</a>` : 'Video plays here once this match comes from your Google Drive. Pick a rally below to jump to its moment.'}</div>`;
 
   const lgsBars = (t) => {
     const won = rallies.filter((e) => e.derived.winnerTeam === t);
@@ -264,12 +317,6 @@ function playerView(pid) {
 }
 
 // ---------- review ----------
-const store = {
-  key: (id) => `pbs-match-${id}`,
-  save(m) { try { localStorage.setItem(this.key(m.id), JSON.stringify(m)); return true; } catch { return false; } },
-  load(id) { try { const v = localStorage.getItem(this.key(id)); return v ? JSON.parse(v) : null; } catch { return null; } },
-  drop(id) { try { localStorage.removeItem(this.key(id)); } catch { /* storage unavailable */ } },
-};
 function refresh(m) {
   const rm = replayMatch(m);
   rm.issues = validateMatch(rm);
@@ -304,7 +351,7 @@ function reviewView() {
   const m = rm.match;
   const left = rm.games.flatMap((gm) => gm.rallies).filter((e) => needsReview(rm, e)).length;
   const head = `<div class="band board"><div class="wrap"><p class="meta">${fmtDate(m)} · ${teamNames(m, 'A')} vs ${teamNames(m, 'B')}</p><h1>Review rallies</h1>
-    <p class="meta" style="margin-top:8px">${left} still need a look. Fixes save in this browser for now and will save to your Google Drive once it's connected.</p></div></div>`;
+    <p class="meta" style="margin-top:8px">${left} still need a look. ${DB.backend?.kind === 'drive' ? 'Fixes save to your Google Drive.' : 'Fixes save in this browser until you connect Google Drive.'}</p></div></div>`;
   if (!R.queue.length || !R.draft) {
     return `${head}<div class="band wrap"><p class="empty">${R.note ? `${esc(R.note)} ` : ''}All flagged rallies in this match are reviewed.</p><p><a href="#match-${esc(m.id)}">Back to the match</a></p>${tools(m)}</div>`;
   }
@@ -358,7 +405,7 @@ function reviewView() {
   </div></div>`;
 }
 function tools(m) {
-  return `<section class="tools"><h3>Your corrections for this match</h3><p class="lead">${m.edited ? 'This match includes corrections saved in this browser.' : 'No corrections saved yet.'}</p>
+  return `<section class="tools"><h3>Your corrections for this match</h3><p class="lead">${m.edited ? `This match includes your corrections${DB.backend?.kind === 'drive' ? ', saved in your Drive' : ', saved in this browser'}.` : 'No corrections saved yet.'}</p>
     <button class="jump" data-act="copy">Copy the corrected match file</button> ${m.edited ? '<button class="jump" data-act="discard">Discard all corrections</button>' : ''}<span id="copyNote" class="dim"></span></section>`;
 }
 function reviewAct(btn) {
@@ -414,8 +461,8 @@ function reviewAct(btn) {
     m.games[g].rallies[r] = x;
     m.edited = true;
     refresh(m);
-    const ok = store.save(m);
-    R.note = ok ? '' : 'This browser would not save the fix, so it lasts only until you reload.';
+    R.note = '';
+    persist(DB.backend.saveCorrection(m));
     R.queue.splice(R.pos, 1);
     if (R.pos >= R.queue.length) R.pos = Math.max(0, R.queue.length - 1);
     loadDraft();
@@ -425,8 +472,7 @@ function reviewAct(btn) {
       .catch(() => { document.getElementById('copyNote').textContent = ' This browser blocked copying.'; });
     return;
   } else if (act === 'discard') {
-    store.drop(m.id);
-    fetch(`data/${m.id}.json`).then((res) => res.json()).then((fresh) => {
+    DB.backend.dropCorrection(m.id).then((fresh) => {
       DB.matches[DB.matches.findIndex((q) => q.id === m.id)] = fresh;
       refresh(fresh);
       ui.review = null;
@@ -438,10 +484,6 @@ function reviewAct(btn) {
 }
 
 // ---------- match setup ----------
-const local = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-};
 const SHIRTS = ['white', 'black', 'gray', 'red', 'orange', 'yellow', 'green', 'blue', 'navy', 'purple', 'pink', 'teal'];
 const SLOTS = [['A', 0], ['A', 1], ['B', 0], ['B', 1]];
 const normName = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
@@ -474,7 +516,7 @@ function setupView() {
   if (S.saved) {
     return `<div class="band board"><div class="wrap"><h1>Match saved</h1></div></div><div class="band"><div class="wrap form">
       <p><b>${esc(S.saved.id)}</b> is waiting for its video to be processed. It shows at the top of the match list until then.</p>
-      <p>Next, upload the video to your Google Drive Inbox folder. Once processing is connected, this match will fill in automatically.</p>
+      <p>Next, share the video to the <b>Pickleball/Inbox</b> folder with the Google Drive app${S.saved.video ? ` (the file is ${esc(S.saved.video.fileName)})` : ''}. Then run the Colab notebook, and this match fills in.</p>
       <p><button class="jump" data-su="copy">Copy the setup file</button> <span id="copyNote" class="dim"></span></p>
       <p><button class="primary" data-su="another">Set up another match</button> <a class="jump" href="#matches">Go to matches</a></p></div></div>`;
   }
@@ -583,9 +625,7 @@ function addPlayer(force) {
   if (S.dupes.length) return;
   const p = { id: nextId('P', DB.players.keys()), name, nicknames: S.newP.nicknames.split(',').map((x) => x.trim()).filter(Boolean), hand: S.newP.hand, dateAdded: todayIso(), active: true };
   DB.players.set(p.id, p);
-  const added = local.get('pbs-players-added', []);
-  added.push(p);
-  local.set('pbs-players-added', added);
+  persist(DB.backend.savePlayers([...DB.players.values()]));
   usePlayer(p.id);
 }
 function usePlayer(pid) {
@@ -625,7 +665,7 @@ function saveSetup() {
     games: [],
   };
   DB.pending.unshift(m);
-  local.set('pbs-pending', DB.pending);
+  persist(DB.backend.savePending(DB.pending));
   S.saved = m;
 }
 function setupClick(b) {
@@ -651,7 +691,11 @@ function setupClick(b) {
 function route() {
   const h = location.hash.slice(1) || 'latest';
   let html; let nav = '';
-  if (h === 'latest' || h === '') { nav = 'latest'; html = DB.matches.length ? matchView(DB.matches[0].id) : '<div class="band wrap empty">No matches yet.</div>'; }
+  if (DB.backend?.kind === 'drive' && !DB.owner) {
+    view.innerHTML = ownerView();
+    return;
+  }
+  if (h === 'latest' || h === '') { nav = 'latest'; html = DB.matches.length ? matchView(DB.matches[0].id) : `<div class="band wrap empty"><h1>No processed matches yet</h1><p>Record a match, then add it under <a href="#new-match">New match</a>. ${DB.pending.length ? `${DB.pending.length} match${DB.pending.length === 1 ? ' is' : 'es are'} waiting for video processing.` : ''}</p></div>`; }
   else if (h === 'matches') { nav = 'matches'; html = matchesView(); }
   else if (h === 'players') { nav = 'players'; html = playersView(); }
   else if (h === 'new-match') { nav = 'new'; html = setupView(); }
@@ -664,7 +708,7 @@ function route() {
     html = reviewView();
   }
   else { html = '<div class="band wrap empty">Page not found.</div>'; }
-  view.innerHTML = html;
+  view.innerHTML = (DB.error ? `<div class="band wrap"><div class="flagbar errbar">${esc(DB.error)} <button class="hbtn" id="dismissErr">Dismiss</button></div></div>` : '') + html;
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
@@ -677,6 +721,8 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
 });
 view.addEventListener('click', (ev) => {
+  if (ev.target.id === 'dismissErr') { DB.error = null; route(); return; }
+  if (ev.target.id === 'ownerSave') { saveOwner().catch((e) => { DB.error = e.message; route(); }); return; }
   const su = ev.target.closest('[data-su]');
   if (su && ui.setup) { setupClick(su); return; }
   const ra = ev.target.closest('.review [data-act], .tools [data-act]');
@@ -707,5 +753,10 @@ view.addEventListener('change', (ev) => {
   if (t.dataset.pf) { ui.playerFilter[t.dataset.pf] = t.value; route(); }
 });
 
-load().then(route).catch((e) => { view.innerHTML = `<div class="band wrap empty">Could not load the data: ${esc(e.message)}</div>`; });
+load().catch(async (e) => {
+  const msg = e.code === 'auth' ? e.message : `Could not load your Drive data: ${e.message}`;
+  DB.backend = sampleBackend();
+  await load().catch(() => {});
+  DB.error = msg;
+}).then(() => { renderHeader(); route(); });
 }

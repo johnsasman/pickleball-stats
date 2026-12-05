@@ -73,3 +73,24 @@ The ending fields take these values:
 **Key rule:** the rally winner comes only from `lastGoodShot`. A value of 0 means the receivers won. An odd value means
 the servers won, and an even value means the receivers won. Server, score and returner are never stored: they are
 re-derived by replaying the rallies, so fixing one rally in review repairs every score after it.
+
+## Google Drive layout
+
+When you click **Connect Google Drive**, the app signs in with Google and creates these folders in your Drive if they
+are missing:
+
+| Path | Written by | Contents |
+| --- | --- | --- |
+| `Pickleball/Inbox/` | You, from the Google Drive app | Match videos waiting to be processed |
+| `Pickleball/Data/matches/<id>.json` | The Colab notebook | Processed matches |
+| `Pickleball/App/players.json` | The web app | The player database |
+| `Pickleball/App/setups.json` | The web app | Match setups waiting for their video |
+| `Pickleball/App/config.json` | The web app | Which player is you |
+| `Pickleball/App/corrections/<id>.json` | The web app | A match with your review fixes applied, used instead of the original |
+
+The app asks Google for two permissions:
+
+- `drive.file` lets it create and update only its own files.
+- `drive.readonly` lets it read the notebook's match files and link to the videos.
+
+The OAuth Client ID is in `web/config.js`.

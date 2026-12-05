@@ -1,0 +1,193 @@
+// Where the app's data lives.
+//   Sample backend: the invented matches shipped with the site, plus this browser's storage.
+//   Drive backend: the owner's Google Drive, laid out as
+//     Pickleball/Inbox/                  videos uploaded from the phone (Colab reads these)
+//     Pickleball/Data/matches/<id>.json  processed matches written by the Colab notebook
+//     Pickleball/App/players.json        player database (written by this app)
+//     Pickleball/App/setups.json         match setups waiting for processing (written by this app)
+//     Pickleball/App/config.json         { ownerId } (written by this app)
+//     Pickleball/App/corrections/<id>.json  a match with review fixes applied (written by this app)
+import { CONFIG } from './config.js';
+
+const local = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } },
+};
+
+// ---------- sample ----------
+export function sampleBackend() {
+  const get = async (p) => { const r = await fetch(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.json(); };
+  return {
+    kind: 'sample',
+    async loadAll() {
+      const idx = await get('data/index.json');
+      const players = await get('data/players.json');
+      for (const p of local.get('pbs-players-added', [])) if (!players.some((q) => q.id === p.id)) players.push(p);
+      const matches = (await Promise.all(idx.matches.map((id) => get(`data/${id}.json`)))).map((m) => local.get(`pbs-match-${m.id}`, null) ?? m);
+      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []) };
+    },
+    async savePlayers(players) {
+      const base = new Set((await get('data/players.json')).map((p) => p.id));
+      if (!local.set('pbs-players-added', players.filter((p) => !base.has(p.id)))) throw new Error('This browser would not save.');
+    },
+    async savePending(pending) { if (!local.set('pbs-pending', pending)) throw new Error('This browser would not save.'); },
+    async saveCorrection(m) { if (!local.set(`pbs-match-${m.id}`, m)) throw new Error('This browser would not save.'); },
+    async dropCorrection(id) { local.del(`pbs-match-${id}`); return get(`data/${id}.json`); },
+    async saveConfig() {},
+    videoLink() { return null; },
+  };
+}
+
+// ---------- Google sign-in ----------
+const auth = { token: null, expires: 0, client: null, waiting: null };
+try {
+  const t = JSON.parse(sessionStorage.getItem('pbs-token') || 'null');
+  if (t && t.expires > Date.now() + 60_000) Object.assign(auth, t);
+} catch { /* no session storage */ }
+
+function loadGis() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('Could not load Google sign-in.'));
+    document.head.appendChild(s);
+  });
+}
+
+export const driveAuth = {
+  hasToken: () => !!auth.token && auth.expires > Date.now() + 60_000,
+  wasConnected: () => local.get('pbs-drive', false),
+  // Must be called from a click so the browser allows Google's sign-in popup.
+  async signIn() {
+    await loadGis();
+    auth.client ??= window.google.accounts.oauth2.initTokenClient({
+      client_id: CONFIG.googleClientId,
+      scope: CONFIG.scopes,
+      callback: (resp) => {
+        const w = auth.waiting; auth.waiting = null;
+        if (resp.error) { w?.reject(new Error(resp.error_description || resp.error)); return; }
+        auth.token = resp.access_token;
+        auth.expires = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
+        try { sessionStorage.setItem('pbs-token', JSON.stringify({ token: auth.token, expires: auth.expires })); } catch { /* ignore */ }
+        local.set('pbs-drive', true);
+        w?.resolve();
+      },
+      error_callback: (err) => { const w = auth.waiting; auth.waiting = null; w?.reject(new Error(err?.message || err?.type || 'Sign-in was closed.')); },
+    });
+    return new Promise((resolve, reject) => {
+      auth.waiting = { resolve, reject };
+      auth.client.requestAccessToken({ prompt: local.get('pbs-drive', false) ? '' : 'consent' });
+    });
+  },
+  signOut() {
+    if (auth.token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(auth.token, () => {});
+    auth.token = null; auth.expires = 0;
+    try { sessionStorage.removeItem('pbs-token'); } catch { /* ignore */ }
+    local.set('pbs-drive', false);
+  },
+};
+
+// ---------- Drive ----------
+const API = 'https://www.googleapis.com/drive/v3';
+const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
+const FOLDER = 'application/vnd.google-apps.folder';
+const q = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
+async function gfetch(url, opts = {}) {
+  if (!driveAuth.hasToken()) throw Object.assign(new Error('Your Google sign-in expired. Connect Google Drive again.'), { code: 'auth' });
+  const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${auth.token}` } });
+  if (r.status === 401) { auth.token = null; throw Object.assign(new Error('Your Google sign-in expired. Connect Google Drive again.'), { code: 'auth' }); }
+  if (!r.ok) throw new Error(`Google Drive said ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  return r;
+}
+async function list(query, fields = 'files(id,name,modifiedTime,webViewLink)') {
+  const out = [];
+  let page = '';
+  do {
+    const u = `${API}/files?q=${encodeURIComponent(query)}&fields=nextPageToken,${encodeURIComponent(fields)}&pageSize=1000&spaces=drive${page ? `&pageToken=${page}` : ''}`;
+    const j = await (await gfetch(u)).json();
+    out.push(...(j.files || []));
+    page = j.nextPageToken || '';
+  } while (page);
+  return out;
+}
+async function folder(name, parent, create) {
+  const found = await list(`name='${q(name)}' and mimeType='${FOLDER}' and '${parent}' in parents and trashed=false`, 'files(id,name)');
+  if (found.length) return found[0].id;
+  if (!create) return null;
+  const r = await gfetch(`${API}/files?fields=id`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, mimeType: FOLDER, parents: [parent] }),
+  });
+  return (await r.json()).id;
+}
+const readJson = async (id) => (await gfetch(`${API}/files/${id}?alt=media`)).json();
+async function jsonFiles(folderId) {
+  if (!folderId) return [];
+  return list(`'${folderId}' in parents and trashed=false and (mimeType='application/json' or name contains '.json')`);
+}
+async function writeJson(folderId, name, data, existingId) {
+  const body = JSON.stringify(data, null, 2);
+  if (existingId) {
+    await gfetch(`${UPLOAD}/files/${existingId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body });
+    return existingId;
+  }
+  const boundary = `pbs${Math.random().toString(36).slice(2)}`;
+  const meta = JSON.stringify({ name, parents: [folderId], mimeType: 'application/json' });
+  const multipart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+  const r = await gfetch(`${UPLOAD}/files?uploadType=multipart&fields=id`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body: multipart });
+  return (await r.json()).id;
+}
+
+export function driveBackend() {
+  const F = {};       // folder ids
+  const files = {};   // app file ids by name, so saves update in place
+  const videos = {};  // video file name -> webViewLink
+  const originals = {};
+  return {
+    kind: 'drive',
+    async loadAll() {
+      F.root = await folder(CONFIG.rootFolder, 'root', true);
+      F.inbox = await folder('Inbox', F.root, true);
+      F.data = await folder('Data', F.root, true);
+      F.matches = await folder('matches', F.data, true);
+      F.app = await folder('App', F.root, true);
+      F.corr = await folder('corrections', F.app, true);
+      const [appFiles, matchFiles, corrFiles, vids] = await Promise.all([
+        jsonFiles(F.app), jsonFiles(F.matches), jsonFiles(F.corr),
+        list(`'${F.inbox}' in parents and trashed=false and mimeType contains 'video/'`).catch(() => []),
+      ]);
+      for (const f of appFiles) files[f.name] = f.id;
+      for (const v of vids) videos[v.name] = v.webViewLink;
+      const readApp = async (name, d) => (files[name] ? readJson(files[name]) : d);
+      const [players, pending, config] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {})]);
+      const corr = Object.fromEntries(corrFiles.map((f) => [f.name, f.id]));
+      for (const f of corrFiles) files[`corrections/${f.name}`] = f.id;
+      const matches = [];
+      await Promise.all(matchFiles.map(async (f) => {
+        const m = await readJson(f.id);
+        if (!m?.id) return;
+        originals[m.id] = f.id;
+        matches.push(corr[`${m.id}.json`] ? await readJson(corr[`${m.id}.json`]) : m);
+      }));
+      const done = new Set(matches.map((m) => m.id));
+      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id)) };
+    },
+    async savePlayers(players) { files['players.json'] = await writeJson(F.app, 'players.json', players, files['players.json']); },
+    async savePending(pending) { files['setups.json'] = await writeJson(F.app, 'setups.json', pending, files['setups.json']); },
+    async saveConfig(cfg) { files['config.json'] = await writeJson(F.app, 'config.json', cfg, files['config.json']); },
+    async saveCorrection(m) {
+      const k = `corrections/${m.id}.json`;
+      files[k] = await writeJson(F.corr, `${m.id}.json`, m, files[k]);
+    },
+    async dropCorrection(id) {
+      const k = `corrections/${id}.json`;
+      if (files[k]) { await gfetch(`${API}/files/${files[k]}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); delete files[k]; }
+      return readJson(originals[id]);
+    },
+    videoLink(m) { return m.video?.fileName ? videos[m.video.fileName] ?? null : null; },
+  };
+}
