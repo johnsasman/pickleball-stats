@@ -144,3 +144,14 @@ table.stats th{vertical-align:bottom;line-height:1.5}
 table.stats td:first-child,table.stats th:first-child{position:sticky;left:0;background:var(--bg);z-index:1}
 table.wide-stats td:first-child{white-space:nowrap}
 @media(max-width:600px){table.stats td:first-child{white-space:normal;min-width:9em}}
+th.grp{text-align:center;border-bottom:1px solid var(--line)}
+th.lefthead{vertical-align:bottom}
+table.wide-stats th,table.wide-stats td{padding:7px 8px}
+.sep{border-right:3px solid var(--purple-2)!important}
+td.w,th.w{background:light-dark(#efe6fa,#2a1840)}
+td.l,th.l{background:light-dark(#fff4d6,#3a2e10)}
+tr.grpend td{border-bottom:2px solid var(--purple-2)}
+tr.alt td:first-child{background:var(--panel)}
+.typ{font-weight:600}
+.seglab{align-self:center;margin-right:4px;font-size:14px}
+td.lt,th.lt{text-align:left!important}

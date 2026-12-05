@@ -23,7 +23,7 @@ export function validateRally(r, d, match) {
     if (s.type != null && !SHOT_TYPES.includes(s.type)) add(`Shot ${n} has unknown type "${s.type}"`);
     if (s.wing != null && !WINGS.includes(s.wing)) add(`Shot ${n} has unknown wing "${s.wing}"`);
     if (s.courtSide != null && !COURT_SIDES.includes(s.courtSide)) add(`Shot ${n} has unknown court side "${s.courtSide}"`);
-    if (s.type && ['drop', 'drive', 'lob'].includes(s.type) && n !== 3) add(`Shot ${n} typed as ${s.type}, but only shot 3 takes third-shot types`, 'warning');
+    if (s.type && ['drop', 'drive'].includes(s.type) && n !== 3) add(`Shot ${n} typed as ${s.type}, but only shot 3 takes third-shot types`, 'warning');
   });
   if (shots[0]?.hitter != null && shots[0].hitter !== d.server) add(`Serve hit by ${shots[0].hitter}, but the scoring says ${d.server} serves`);
   if (shots[1]?.hitter != null && shots[1].hitter !== d.returner) add(`Return hit by ${shots[1].hitter}, but ${d.returner} should receive`);
@@ -36,6 +36,7 @@ export function validateRally(r, d, match) {
     const wantTeam = LOSING_ENDINGS.has(e.type) ? (d.winnerTeam === 'A' ? 'B' : 'A') : d.winnerTeam;
     if (t !== wantTeam) add(`Ending "${e.type}" credited to ${e.player}, who is not on the ${LOSING_ENDINGS.has(e.type) ? 'losing' : 'winning'} team`);
   }
+  if (e.bodyBag && e.type !== 'winner') add('Only a winner can be a body bag', 'warning');
   if (e.type === 'serve_fault') {
     if (N !== 0) add('Serve fault but last good shot is not 0');
     if (e.player != null && e.player !== d.server) add('Serve fault credited to someone other than the server');

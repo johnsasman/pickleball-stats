@@ -14,16 +14,17 @@ const locs = () => Object.fromEntries(LOCS.map((l) => [l, 0]));
 const bucket = (n, lo, hi) => (n >= hi ? `${hi}+` : String(Math.max(n, lo)));
 const ends = (lo, hi) => Object.fromEntries([...Array(hi - lo).keys()].map((k) => [String(lo + k), 0]).concat([[`${hi}+`, 0]]));
 
+const kindBlock = () => ({ count: 0, winners: 0, errors: 0, errLoc: locs(), rallies: 0, ralliesWon: 0 });
 function blank() {
   return {
-    matches: new Set(), games: 0, matchWins: 0, matchLosses: 0, pf: 0, pa: 0,
+    matches: new Set(), games: 0, matchWins: 0, matchLosses: 0, gameWins: 0, gameLosses: 0, pf: 0, pa: 0,
     ralliesWon: 0, ralliesLost: 0, serveRallies: { won: 0, lost: 0 }, returnRallies: { won: 0, lost: 0 },
-    winners: 0, errors: 0, unforced: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0,
-    serving: { serves: 0, aces: 0, faults: 0, faultLoc: locs(), won: 0, ends: ends(2, 5) },
-    returning: { returns: 0, unreturned: 0, errLoc: locs(), won: 0, ends: ends(2, 5) },
-    third: { shots: 0, drops: 0, drives: 0, lobs: 0, dropWins: 0, driveWins: 0, dropWinOnDrop: 0, dropMiss: 0, dropMissLoc: locs(), ends: ends(3, 7) },
-    dink: { count: 0, errors: 0, errLoc: locs(), rallies: 0, ralliesWon: 0 },
-    speedup: { count: 0, errors: 0, errLoc: locs(), rallies: 0, ralliesWon: 0 },
+    winners: 0, bodyBags: 0, errors: 0, unforced: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0,
+    serving: { serves: 0, aces: 0, faults: 0, faultLoc: locs(), won: 0, ends: ends(2, 7) },
+    returning: { returns: 0, unreturned: 0, errLoc: locs(), won: 0, ends: ends(2, 7) },
+    // Third shots by type; 'all' is every third shot. wonOnShot = rallies won with this shot as the last good shot.
+    third: Object.fromEntries(['all', 'drop', 'drive', 'lob'].map((t) => [t, { count: 0, wins: 0, wonOnShot: 0, miss: 0, missLoc: locs(), ends: ends(3, 9) }])),
+    dink: kindBlock(), speedup: kindBlock(), lob: kindBlock(),
   };
 }
 
@@ -44,7 +45,10 @@ export function playerPages(replayed, filters = {}) {
       x.matches.add(m.id);
       x.games += rm.games.length;
       if (matchWinner) { if (matchWinner === t) x.matchWins += 1; else x.matchLosses += 1; }
-      for (const g of rm.games) { x.pf += g.finalScore[t]; x.pa += g.finalScore[t === 'A' ? 'B' : 'A']; }
+      for (const g of rm.games) {
+        x.pf += g.finalScore[t]; x.pa += g.finalScore[t === 'A' ? 'B' : 'A'];
+        if (g.winnerTeam) { if (g.winnerTeam === t) x.gameWins += 1; else x.gameLosses += 1; }
+      }
     }
     for (const g of rm.games) {
       for (const { rally: r, derived: d } of g.rallies) {
@@ -66,7 +70,7 @@ export function playerPages(replayed, filters = {}) {
           const shot = e.type === 'winner' ? shots[N - 1] : e.type === 'serve_fault' ? shots[0] : missShot ?? shots[N];
           const ok = !(filters.wing || filters.side) || keep(shot, filters);
           if (ok) {
-            if (e.type === 'winner') x.winners += 1;
+            if (e.type === 'winner') { x.winners += 1; if (e.bodyBag) x.bodyBags += 1; }
             if (LOSING_ENDINGS.has(e.type)) x.errors += 1;
             if (SELF_INFLICTED.has(e.type)) x.unforced += 1;
             if (['kitchen_violation', 'two_bounce_violation', 'other_violation'].includes(e.type)) x.violations += 1;
@@ -89,7 +93,7 @@ export function playerPages(replayed, filters = {}) {
           if (N === 0) { S.faults += 1; if (e.missLocation) S.faultLoc[e.missLocation] += 1; }
           else if (N === 1 && d.winnerSide === 'servers') S.aces += 1;
           if (d.winnerSide === 'servers') S.won += 1;
-          if (N >= 2) S.ends[bucket(N, 2, 5)] += 1;
+          if (N >= 2) S.ends[bucket(N, 2, 7)] += 1;
         }
         // Returning: serves that landed in
         if (N >= 1) {
@@ -99,23 +103,25 @@ export function playerPages(replayed, filters = {}) {
             R.returns += 1;
             if (N === 1) { R.unreturned += 1; if (missShot && e.missLocation) R.errLoc[e.missLocation] += 1; }
             if (d.winnerSide === 'receivers') R.won += 1;
-            if (N >= 2) R.ends[bucket(N, 2, 5)] += 1;
+            if (N >= 2) R.ends[bucket(N, 2, 7)] += 1;
           }
         }
         // Third shot
         const s3 = shots[2];
         if (s3?.hitter != null && keep(s3, filters)) {
-          const T = get(s3.hitter).third;
           const won = d.winnerSide === 'servers';
-          T.shots += 1;
-          if (s3.type === 'drop') { T.drops += 1; if (won) T.dropWins += 1; if (N === 3 && won) T.dropWinOnDrop += 1; }
-          if (s3.type === 'drive') { T.drives += 1; if (won) T.driveWins += 1; }
-          if (s3.type === 'lob') T.lobs += 1;
-          if (s3.type === 'drop' && missShot === s3) { T.dropMiss += 1; if (e.missLocation) T.dropMissLoc[e.missLocation] += 1; }
-          if (N >= 3) T.ends[bucket(N, 3, 7)] += 1;
+          for (const t of ['all', s3.type]) {
+            const T = get(s3.hitter).third[t];
+            if (!T) continue;
+            T.count += 1;
+            if (won) T.wins += 1;
+            if (N === 3 && won) T.wonOnShot += 1;
+            if (missShot === s3) { T.miss += 1; if (e.missLocation) T.missLoc[e.missLocation] += 1; }
+            if (N >= 3) T.ends[bucket(N, 3, 9)] += 1;
+          }
         }
         // Dinks and speed-ups
-        for (const kind of ['dink', 'speedup']) {
+        for (const kind of ['dink', 'speedup', 'lob']) {
           const mine = new Set();
           shots.forEach((s) => {
             if (s.type !== kind || s.hitter == null || !keep(s, filters)) return;
@@ -123,6 +129,7 @@ export function playerPages(replayed, filters = {}) {
             K.count += 1;
             mine.add(s.hitter);
             if (missShot === s) { K.errors += 1; if (e.missLocation) K.errLoc[e.missLocation] += 1; }
+            if (e.type === 'winner' && shots[N - 1] === s) K.winners += 1;
           });
           for (const pid of mine) { const K = get(pid)[kind]; K.rallies += 1; if (d.winnerTeam === team(pid)) K.ralliesWon += 1; }
         }

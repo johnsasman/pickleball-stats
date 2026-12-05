@@ -33,7 +33,7 @@ test('forehand and backhand split the shot counts', () => {
   const bh = playerPages(rms, { wing: 'backhand' });
   for (const pid of ['P1', 'P3']) {
     assert.equal(fh[pid].dink.count + bh[pid].dink.count, all[pid].dink.count);
-    assert.equal(fh[pid].third.shots + bh[pid].third.shots, all[pid].third.shots);
+    assert.equal(fh[pid].third.all.count + bh[pid].third.all.count, all[pid].third.all.count);
     assert.equal(fh[pid].ralliesWon, all[pid].ralliesWon); // results ignore the shot filter
   }
 });

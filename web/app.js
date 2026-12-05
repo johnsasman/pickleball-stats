@@ -17,13 +17,14 @@ const pct = (r) => (!r || r.value == null ? '<span class="dim">–</span>' : `${
 const pctOf = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '<span class="dim">–</span>');
 const photo = (pid, cls = '') => { const p = DB.players.get(pid); return p?.photo ? `<img class="av ${cls}" src="${esc(p.photo)}" alt="">` : `<span class="av ${cls} none">${esc((p?.firstName?.[0] ?? p?.name?.[0] ?? '?') + (p?.lastName?.[0] ?? ''))}</span>`; };
 const fmtDate = (m) => new Date(`${m.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const fmtShort = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 const fmtTime = (hhmm) => { if (!hhmm) return ''; const [h, mi] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const where = (m) => [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · ');
 const setting = (m) => (m.venue?.setting === 'indoor' ? 'Indoor' : m.venue?.setting === 'outdoor' ? 'Outdoor' : '');
 const per = (x, games) => (games ? (x / games).toFixed(1) : '–');
 const ENDING = { winner: 'Winner', forced_error: 'Forced error', unforced_error: 'Unforced error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation' };
 const LOC = { net: 'net', short: 'short', wide_left: 'wide left', wide_right: 'wide right', long: 'long' };
-const CAT = { serve: 'Serve', return: 'Return', third_drop: 'Third-shot drop', third_drive: 'Third-shot drive', third_lob: 'Third-shot lob', third_untyped: 'Third shot (untyped)', dink: 'Dink', speedup: 'Speed-up', other: 'Other shots' };
+const CAT = { serve: 'Serve', return: 'Return', third_drop: 'Third-shot drop', third_drive: 'Third-shot drive', third_lob: 'Third-shot lob', third_untyped: 'Third shot (untyped)', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', other: 'Other shots' };
 const matchWinner = (rm) => (rm.gamesWon.A > rm.gamesWon.B ? 'A' : rm.gamesWon.B > rm.gamesWon.A ? 'B' : null);
 const teamNames = (m, t) => m.teams[t].map(plink).join(' &amp; ');
 const scoresFor = (rm, t) => rm.games.map((g) => `${g.finalScore[t]}–${g.finalScore[other(t)]}`).join(', ');
@@ -150,21 +151,21 @@ function matchView(id) {
   const slash = (...v) => v.join(' / ');
   const ROWS = [
     ['Pts', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)],
-    ['Rallies won', (x) => x.ralliesWon],
-    ['Rallies lost', (x) => x.ralliesPlayed - x.ralliesWon],
-    ['Serve rallies won', (x) => x.rallies.serving.won],
-    ['Serve rallies lost', (x) => x.rallies.serving.lost],
-    ['Receiving rallies won', (x) => x.rallies.receiving.won],
-    ['Receiving rallies lost', (x) => x.rallies.receiving.lost],
-    ['Serves / aces / faults', (x) => slash(x.serve.serves, x.serve.unreturnedServes, x.serve.serveFaults)],
-    ['Returns / wins / faults', (x) => slash(x.return.returnsFaced, x.return.ralliesWonOnReturn, x.return.returnErrors)],
-    ['Third-shot drives / pts won', (x) => slash(x.thirdShot.byType.drive.count, x.thirdShot.byType.drive.pointsWon)],
-    ['Third-shot drops / pts won', (x) => slash(x.thirdShot.byType.drop.count, x.thirdShot.byType.drop.pointsWon)],
+    ['Rallies Won', (x) => x.ralliesWon],
+    ['Rallies Lost', (x) => x.ralliesPlayed - x.ralliesWon],
+    ['Serve Rallies Won', (x) => x.rallies.serving.won],
+    ['Serve Rallies Lost', (x) => x.rallies.serving.lost],
+    ['Receiving Rallies Won', (x) => x.rallies.receiving.won],
+    ['Receiving Rallies Lost', (x) => x.rallies.receiving.lost],
+    ['Serves / Aces / Faults', (x) => slash(x.serve.serves, x.serve.unreturnedServes, x.serve.serveFaults)],
+    ['Returns / Wins / Faults', (x) => slash(x.return.returnsFaced, x.return.ralliesWonOnReturn, x.return.returnErrors)],
+    ['Third-Shot Drives / Pts Won', (x) => slash(x.thirdShot.byType.drive.count, x.thirdShot.byType.drive.pointsWon)],
+    ['Third-Shot Drops / Pts Won', (x) => slash(x.thirdShot.byType.drop.count, x.thirdShot.byType.drop.pointsWon)],
     ['Winners', (x) => x.endings.winners],
-    ['Forced errors', (x) => x.endings.forcedErrors],
-    ['Unforced errors', (x) => x.endings.unforcedErrorTotal],
-    ['Dinks: rallies / total / wins / losses', (x) => slash(x.dink.rallies, x.dink.count, x.dink.ralliesWon, x.dink.rallies - x.dink.ralliesWon)],
-    ['Speed-ups / won', (x) => slash(x.speedup.count, x.speedup.ralliesWonAfter)],
+    ['Forced Errors', (x) => x.endings.forcedErrors],
+    ['Unforced Errors', (x) => x.endings.unforcedErrorTotal],
+    ['Dinks: Rallies / Total / Wins / Losses', (x) => slash(x.dink.rallies, x.dink.count, x.dink.ralliesWon, x.dink.rallies - x.dink.ralliesWon)],
+    ['Speed-Ups / Won', (x) => slash(x.speedup.count, x.speedup.ralliesWonAfter)],
   ];
   const statTable = (cols, team) => table(['', ...cols.map((c) => N(c.head))],
     ROWS.map(([label, f]) => tr([label, ...cols.map((c) => n(c.s ? f(c.s, team) : '–'))])), 'stats');
@@ -244,7 +245,7 @@ function matchesView() {
     const nR = rm.games.reduce((s, g) => s + g.rallies.length, 0);
     const nF = rm.games.reduce((s, g) => s + g.rallies.filter((e) => e.rally.review?.flagged).length, 0);
     const res = P ? `<span class="pill ${w ? 'w' : 'l'}">${w ? 'Won' : 'Lost'}</span>` : '';
-    return tr([`${esc(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, teamNames(m, t), teamNames(m, other(t)), n(scoresFor(rm, t)), ...(P ? [res] : []), n(nR), n(nF || '')], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
+    return tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, teamNames(m, t), teamNames(m, other(t)), n(scoresFor(rm, t)), ...(P ? [res] : []), n(nR), n(nF || '')], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
   });
   const head = P ? ['Date', 'Where', `${nm(P)}'s team`, 'Opponents', N('Games'), 'Result', N('Rallies'), N('Flagged')] : ['Date', 'Where', 'Winners', 'Losers', N('Games'), N('Rallies'), N('Flagged')];
   return `<div class="band"><div class="wrap"><h1>Matches</h1>
@@ -253,7 +254,7 @@ function matchesView() {
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
       ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
-    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video'], DB.pending.map((m) => tr([`${esc(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>'])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
+    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video'], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>'])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
     ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
@@ -276,62 +277,101 @@ function summary(pid, ms) {
   const wins = ms.filter((m) => matchWinner(DB.rm.get(m.id)) === teamOf(m, pid)).length;
   return { s, games, wins, losses: ms.length - wins, matches: ms.length };
 }
-const PAGES = [['results', 'Overall: results'], ['detail', 'Overall: detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', 'Third shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-ups']];
-const LOC4 = ['net', 'wide_left', 'wide_right', 'long'];
+const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', 'Third Shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs']];
 const LOCH = { net: 'Net', short: 'Short', wide_left: 'WL', wide_right: 'WR', long: 'Long' };
-const wl = (w, l) => `${w}-${l}`;
+const THIRD_TYPES = [['drive', 'Drive'], ['drop', 'Drop'], ['lob', 'Lob'], ['all', 'Total']];
+// Table with an optional second header row. A column is { h, f, grp, cls }: columns sharing grp get one
+// spanning label above them; cls 'sep' draws a heavy line on the right, 'w'/'l' shade wins/losses.
+function gtable(cols, rows, { first = 'Player' } = {}) {
+  const grouped = cols.some((c) => c.grp);
+  let top = `<th${grouped ? ' rowspan="2"' : ''} class="lefthead">${first}</th>`; let sub = '';
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i];
+    if (!c.grp) { top += `<th class="n ${c.cls ?? ''}"${grouped ? ' rowspan="2"' : ''}>${c.h}</th>`; continue; }
+    let j = i; while (j + 1 < cols.length && cols[j + 1].grp === c.grp) j++;
+    top += `<th class="grp ${cols[j].cls?.includes('sep') ? 'sep' : ''}" colspan="${j - i + 1}">${c.grp}</th>`;
+    for (let k = i; k <= j; k++) sub += `<th class="n ${cols[k].cls ?? ''}">${cols[k].h}</th>`;
+    i = j;
+  }
+  const body = rows.map((r) => `<tr ${r.attrs ?? ''}>${`<td class="${r.cls ?? ''}">${r.label}</td>`}${cols.map((c) => `<td class="n ${c.cls ?? ''}">${c.f(r.x)}</td>`).join('')}</tr>`).join('');
+  return `<div class="scroll"><table class="stats wide-stats"><thead><tr>${top}</tr>${grouped ? `<tr>${sub}</tr>` : ''}</thead><tbody>${body}</tbody></table></div>`;
+}
+const C = (h, f, cls, grp) => ({ h, f, cls, grp });
+const ratio = (a, b) => (b ? (a / b).toFixed(2) : '–');
+// "Ends After" columns: last good shot buckets, labelled W or L from the player's side.
+const endsCols = (keys, wins, get) => keys.map((k, i) => C(k.endsWith('+') ? k : `${k} (${wins(Number(k)) ? 'W' : 'L'})`, (x) => get(x)[k], k.endsWith('+') ? '' : (wins(Number(k)) ? 'w' : 'l'), 'Ends After'));
 function pageColumns(page) {
-  const P = (a, b) => pctOf(a, b);
+  const P = pctOf;
   const g = (x, v) => (x.games ? (v / x.games).toFixed(1) : '–');
-  const locCols = (key, list) => list.map((l) => [LOCH[l], (x) => key(x)[l]]);
+  const locs = (get, list) => list.map((l) => C(LOCH[l], (x) => get(x)[l]));
+  const kind = (key, single, list) => [
+    C('Rallies', (x) => x.ralliesWon + x.ralliesLost), C(`# With ${single}`, (x) => x[key].rallies), C(`Pct With ${single}`, (x) => P(x[key].rallies, x.ralliesWon + x.ralliesLost), 'sep'),
+    C(`${single}s`, (x) => x[key].count), C('Winners', (x) => x[key].winners), C('Errors', (x) => x[key].errors, list ? '' : 'sep'),
+    ...locs((x) => x[key].errLoc, list).map((c, i, a) => (i === a.length - 1 ? { ...c, cls: 'sep' } : c)),
+    C('Ult W', (x) => x[key].ralliesWon), C('Pct', (x) => P(x[key].ralliesWon, x[key].rallies)), C('Ult L', (x) => x[key].rallies - x[key].ralliesWon),
+  ];
   switch (page) {
-    case 'results': return [['Matches', (x) => x.matches], ['W-L', (x) => wl(x.matchWins, x.matchLosses)], ['Pct', (x) => P(x.matchWins, x.matchWins + x.matchLosses)],
-      ['PF', (x) => x.pf], ['PA', (x) => x.pa], ['Rallies won', (x) => x.ralliesWon], ['Rallies lost', (x) => x.ralliesLost], ['Rally %', (x) => P(x.ralliesWon, x.ralliesWon + x.ralliesLost)],
-      ['Serve rallies W-L', (x) => wl(x.serveRallies.won, x.serveRallies.lost)], ['Serve %', (x) => P(x.serveRallies.won, x.serveRallies.won + x.serveRallies.lost)],
-      ['Return rallies W-L', (x) => wl(x.returnRallies.won, x.returnRallies.lost)], ['Return %', (x) => P(x.returnRallies.won, x.returnRallies.won + x.returnRallies.lost)]];
-    case 'detail': return [['Matches', (x) => x.matches], ['Winners', (x) => x.winners], ['Winners / G', (x) => g(x, x.winners)], ['Errors', (x) => x.errors], ['Errors / G', (x) => g(x, x.errors)],
-      ['Unforced errors', (x) => x.unforced], ['UE / G', (x) => g(x, x.unforced)], ['Violations', (x) => x.violations], ['Set-up errors', (x) => x.setupErrors], ['Erne', (x) => x.erne], ['ATP', (x) => x.atp]];
-    case 'serving': return [['Matches', (x) => x.matches], ['Serves', (x) => x.serving.serves], ['Aces', (x) => x.serving.aces], ['Ace %', (x) => P(x.serving.aces, x.serving.serves)],
-      ['Faults', (x) => x.serving.faults], ['Fault %', (x) => P(x.serving.faults, x.serving.serves)], ...locCols((x) => x.serving.faultLoc, ['net', 'short', 'wide_left', 'wide_right', 'long']),
-      ['Wins on serve', (x) => x.serving.won], ['Win %', (x) => P(x.serving.won, x.serving.serves)],
-      ...['2', '3', '4', '5+'].map((k) => [`Ends on shot ${k}`, (x) => x.serving.ends[k]])];
-    case 'returning': return [['Matches', (x) => x.matches], ['Returns', (x) => x.returning.returns], ['Unreturned', (x) => x.returning.unreturned], ['Unreturned %', (x) => P(x.returning.unreturned, x.returning.returns)],
-      ...locCols((x) => x.returning.errLoc, LOC4), ['Wins on return', (x) => x.returning.won], ['Win %', (x) => P(x.returning.won, x.returning.returns)],
-      ...['2', '3', '4', '5+'].map((k) => [`Ends on shot ${k}`, (x) => x.returning.ends[k]])];
-    case 'third': return [['Matches', (x) => x.matches], ['Third shots', (x) => x.third.shots], ['Drops / drives', (x) => `${x.third.drops} / ${x.third.drives}`],
-      ['Drop %', (x) => P(x.third.drops, x.third.shots)], ['Drive %', (x) => P(x.third.drives, x.third.shots)], ['Drop eventual wins', (x) => x.third.dropWins], ['Drop win %', (x) => P(x.third.dropWins, x.third.drops)],
-      ['Drive eventual wins', (x) => x.third.driveWins], ['Drive win %', (x) => P(x.third.driveWins, x.third.drives)],
-      ['Drop won on the drop', (x) => x.third.dropWinOnDrop], ['Drop misses', (x) => x.third.dropMiss], ['Drop miss %', (x) => P(x.third.dropMiss, x.third.drops)],
-      ...locCols((x) => x.third.dropMissLoc, LOC4), ...['3', '4', '5', '6', '7+'].map((k) => [`Ends on shot ${k}`, (x) => x.third.ends[k]])];
-    case 'dinks': return [['Matches', (x) => x.matches], ['Dinks', (x) => x.dink.count], ['Dink errors', (x) => x.dink.errors], ...locCols((x) => x.dink.errLoc, ['net', 'wide_left', 'wide_right']),
-      ['Rallies with a dink', (x) => x.dink.rallies], ['Eventual wins', (x) => x.dink.ralliesWon], ['Eventual losses', (x) => x.dink.rallies - x.dink.ralliesWon]];
-    case 'speedups': return [['Matches', (x) => x.matches], ['Speed-ups', (x) => x.speedup.count], ['SU errors', (x) => x.speedup.errors], ...locCols((x) => x.speedup.errLoc, LOC4),
-      ['Rallies with a speed-up', (x) => x.speedup.rallies], ['Eventual wins', (x) => x.speedup.ralliesWon], ['Eventual losses', (x) => x.speedup.rallies - x.speedup.ralliesWon]];
+    case 'results': return [C('G', (x) => x.games), C('W', (x) => x.gameWins), C('L', (x) => x.gameLosses), C('Pct', (x) => P(x.gameWins, x.gameWins + x.gameLosses)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
+      ...[['Total Rallies', (x) => [x.ralliesWon, x.ralliesLost]], ['Serve Rallies', (x) => [x.serveRallies.won, x.serveRallies.lost]], ['Return Rallies', (x) => [x.returnRallies.won, x.returnRallies.lost]]]
+        .flatMap(([grp, wlf]) => [C('W', (x) => wlf(x)[0], '', grp), C('L', (x) => wlf(x)[1], '', grp), C('Pct', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
+    case 'detail': return [C('G', (x) => x.games), C('Winners', (x) => x.winners), C('BB', (x) => x.bodyBags), C('W/G', (x) => g(x, x.winners), 'sep'),
+      C('Errors', (x) => x.errors), C('E/G', (x) => g(x, x.errors)), C('UE', (x) => x.unforced), C('UE/G', (x) => g(x, x.unforced)), C('W/UE', (x) => ratio(x.winners, x.unforced), 'sep'),
+      C('Viol', (x) => x.violations), C('SUE', (x) => x.setupErrors), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp)];
+    case 'serving': return [C('G', (x) => x.games), C('Serves', (x) => x.serving.serves), C('Aces', (x) => x.serving.aces), C('Ace %', (x) => P(x.serving.aces, x.serving.serves)),
+      C('Faults', (x) => x.serving.faults), C('Fault %', (x) => P(x.serving.faults, x.serving.serves)), ...locs((x) => x.serving.faultLoc, ['net', 'short', 'wide_left', 'wide_right', 'long']),
+      C('Wins', (x) => x.serving.won), C('Win %', (x) => P(x.serving.won, x.serving.serves), 'sep'), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 1, (x) => x.serving.ends)];
+    case 'returning': return [C('G', (x) => x.games), C('Returns', (x) => x.returning.returns), C('Unreturned', (x) => x.returning.unreturned), C('Unreturned %', (x) => P(x.returning.unreturned, x.returning.returns)),
+      ...locs((x) => x.returning.errLoc, ['net', 'wide_left', 'wide_right', 'long']), C('Wins', (x) => x.returning.won), C('Win %', (x) => P(x.returning.won, x.returning.returns), 'sep'),
+      ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 0, (x) => x.returning.ends)];
+    case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'), C('Total', (x) => x.t.all.count),
+      C('Drops / Drives', (x) => (x.type === 'all' ? `${x.t.drop.count} / ${x.t.drive.count}` : x.t[x.type].count)),
+      C('Drop / Drive %', (x) => (x.type === 'all' ? `${P(x.t.drop.count, x.t.all.count)} / ${P(x.t.drive.count, x.t.all.count)}` : P(x.t[x.type].count, x.t[x.type].count)), 'sep'),
+      C('Ult Win', (x) => x.t[x.type].wins), C('Ult Win %', (x) => P(x.t[x.type].wins, x.t[x.type].count), 'sep'),
+      C('Miss', (x) => x.t[x.type].miss), C('Miss %', (x) => P(x.t[x.type].miss, x.t[x.type].count)),
+      ...locs((x) => x.t[x.type].missLoc, ['net', 'wide_left', 'wide_right', 'long']).map((c, i) => (i === 3 ? { ...c, cls: 'sep' } : c)),
+      ...endsCols(['3', '4', '5', '6', '7', '8', '9+'], (k) => k % 2 === 1, (x) => x.t[x.type].ends)];
+    case 'dinks': return kind('dink', 'Dink', ['net', 'wide_left', 'wide_right']);
+    case 'speedups': return kind('speedup', 'SU', ['net', 'wide_left', 'wide_right', 'long']);
+    case 'lobs': return kind('lob', 'Lob', ['net', 'wide_left', 'wide_right', 'long']);
     default: return [];
   }
 }
 const PAGE_NOTES = {
-  results: 'W-L and Pct are matches. PF and PA are game points for and against. Serve and return rallies count every rally the player\'s team served or received.',
-  detail: 'Errors are every rally lost on this player\'s shot or violation. Unforced errors include serve faults and violations. Set-up errors, Erne and ATP are tagged in review.',
-  serving: 'An ace is any serve that is not returned, including return errors. Ends on shot N counts every rally on this player\'s serve by its last good shot, won or lost.',
-  returning: 'Returns are serves that landed in. Unreturned includes serves the returner never touched.',
-  third: 'Ends on shot N counts every rally with this player\'s third shot by its last good shot, won or lost.',
-  dinks: 'Eventual wins and losses count rallies in which the player hit at least one dink.',
-  speedups: 'Eventual wins and losses count rallies in which the player hit at least one speed-up.',
+  results: 'G, W, L and Pct are games. PF and PA are points for and against. Serve and return rallies count every rally the player\'s team served or received.',
+  detail: 'BB is body bags. Errors are every rally lost on this player\'s shot or violation. UE includes serve faults and violations. W/UE is winners per unforced error. SUE is set-up errors. Set-up errors, body bags, Erne and ATP are tagged in review.',
+  serving: 'An ace is any serve that is not returned, including return errors. Ends After counts every rally on this player\'s serve by its last good shot, won (W) or lost (L).',
+  returning: 'Returns are serves that landed in. Unreturned includes serves the returner never touched. Ends After counts every rally by its last good shot, won (W) or lost (L).',
+  third: 'Ult Win is rallies the team went on to win after the third shot. Ends After counts every rally with this player\'s third shot by its last good shot, won (W) or lost (L).',
+  dinks: 'Rallies is every rally the player played. Ult W and Ult L count rallies with at least one dink by the player.',
+  speedups: 'SU is speed-up. Ult W and Ult L count rallies with at least one speed-up by the player.',
+  lobs: 'Lobs anywhere in the rally, including third-shot lobs. Ult W and Ult L count rallies with at least one lob by the player.',
 };
 function playersView() {
-  const V = (ui.pp ??= { page: 'results', wing: '', side: '' });
+  const V = (ui.pp ??= { page: 'results', wing: '', side: '', types: ['drive', 'drop', 'all'] });
   const filt = V.page === 'results' ? {} : { wing: V.wing || undefined, side: V.side || undefined };
   const data = playerPages([...DB.rm.values()], filt);
   const cols = pageColumns(V.page);
-  const list = [...DB.players.values()].filter((p) => data[p.id]).sort((a, b) => data[b.id].matches - data[a.id].matches || a.name.localeCompare(b.name));
+  const list = [...DB.players.values()].filter((p) => data[p.id]).sort((a, b) => data[b.id].games - data[a.id].games || a.name.localeCompare(b.name));
   const segBtn = (key, val, label) => `<button data-pp="${key}" data-v="${val}" aria-pressed="${V[key] === val}">${label}</button>`;
-  return `<div class="band"><div class="wrap"><h1>Players</h1>
+  const who = (p) => `${photo(p.id, 'sm')}${plink(p.id)}`;
+  let tableHtml;
+  if (V.page === 'third') {
+    const types = THIRD_TYPES.filter(([t]) => V.types.includes(t));
+    const rows = list.flatMap((p, pi) => types.map(([t, label], i) => ({
+      label: i === 0 ? who(p) : '', x: { t: data[p.id].third, type: t },
+      cls: `${i === types.length - 1 ? 'grpend' : ''}`, attrs: `class="${i === types.length - 1 ? 'grpend' : ''}${pi % 2 ? ' alt' : ''}"`,
+    })));
+    tableHtml = gtable(cols, rows);
+  } else {
+    tableHtml = gtable(cols, list.map((p) => ({ label: who(p), x: data[p.id], attrs: `class="go" data-href="#player-${esc(p.id)}" tabindex="0"` })));
+  }
+  return `<div class="band"><div class="wrap"><h1>Stats</h1>
     <div class="seg" style="margin-top:14px" role="group" aria-label="Stat page">${PAGES.map(([k, l]) => segBtn('page', k, l)).join('')}</div>
-    ${V.page === 'results' ? '' : `<div class="seg" role="group" aria-label="Shot filters">${segBtn('wing', '', 'Both wings')}${segBtn('wing', 'forehand', 'Forehand')}${segBtn('wing', 'backhand', 'Backhand')}
-      <span class="segsep"></span>${segBtn('side', '', 'Both sides')}${segBtn('side', 'left', 'Left court')}${segBtn('side', 'right', 'Right court')}</div>`}
+    ${V.page === 'results' ? '' : `<div class="seg" role="group" aria-label="Shot filters">${segBtn('wing', '', 'Both Wings')}${segBtn('wing', 'forehand', 'Forehand')}${segBtn('wing', 'backhand', 'Backhand')}
+      <span class="segsep"></span>${segBtn('side', '', 'Both Sides')}${segBtn('side', 'left', 'Left Court')}${segBtn('side', 'right', 'Right Court')}</div>`}
+    ${V.page === 'third' ? `<div class="seg" role="group" aria-label="Types"><span class="dim seglab">Show</span>${THIRD_TYPES.map(([t, l]) => `<button data-ptype="${t}" aria-pressed="${V.types.includes(t)}">${l}</button>`).join('')}</div>` : ''}
     <p class="lead">${PAGE_NOTES[V.page]}</p>
-    ${table(['Player', ...cols.map(([h]) => N(h))], list.map((p) => tr([`${photo(p.id, 'sm')}${plink(p.id)}`, ...cols.map(([, f]) => n(f(data[p.id])))], `class="go" data-href="#player-${esc(p.id)}" tabindex="0"`)), 'stats wide-stats')}
+    ${tableHtml}
   </div></div>`;
 }
 
@@ -451,7 +491,7 @@ function reviewView() {
   const flipped = winnerSideFromLastGoodShot(orig.lastGoodShot) !== ws;
   const teamPlayers = (n) => m.teams[teamOfShot(n, d.servingTeam)];
   const chip = (attrs, label, on, cls = '') => `<button class="chip ${cls}" ${attrs} aria-pressed="${!!on}">${label}</button>`;
-  const typeOpts = (n) => (n === 3 ? ['drop', 'drive', 'lob'] : n >= 4 ? ['dink', 'speedup'] : []);
+  const typeOpts = (n) => (n === 3 ? ['drop', 'drive', 'lob'] : n >= 4 ? ['dink', 'speedup', 'lob'] : []);
   const shotRow = (s, i) => {
     const n = i + 1;
     return `<div class="shot"><div class="shot-h"><b class="num">Shot ${n}</b> <span class="dim">${s.t != null ? mt(s.t) : ''}${n === 1 ? ' · serve' : n === 2 ? ' · return' : ''}</span>
@@ -479,6 +519,7 @@ function reviewView() {
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
         <h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>
+        ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>` : ''}
         ${(e.type === 'winner' || e.type === 'forced_error') && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${teamNames(m, wt)} win the rally. ${outcome}${flipped ? ' <b>This changes who won, so every later score in the game will be recalculated.</b>' : ''}</p>
@@ -509,7 +550,7 @@ function reviewAct(btn) {
       const team = teamOfShot(k + 1, d.servingTeam);
       if (!m.teams[team].includes(s.hitter)) s.hitter = d.positions[team][s.courtSide === 'left' ? 'left' : 'right'];
       s.n = k + 1;
-      if (k + 1 !== 3 && ['drop', 'drive', 'lob'].includes(s.type)) s.type = null;
+      if (k + 1 !== 3 && ['drop', 'drive'].includes(s.type)) s.type = null;
     }
     if (x.lastGoodShot > x.shots.length) x.lastGoodShot = x.shots.length;
   };
@@ -520,6 +561,7 @@ function reviewAct(btn) {
   else if (act === 'wing') x.shots[i].wing = x.shots[i].wing === v ? null : v;
   else if (act === 'side') x.shots[i].courtSide = x.shots[i].courtSide === v ? null : v;
   else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
+  else if (act === 'bodybag') { if (x.ending.bodyBag) delete x.ending.bodyBag; else x.ending = { ...x.ending, bodyBag: true }; }
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
   else if (act === 'ins') {
     const a = x.shots[i]; const b = x.shots[i + 1];
@@ -938,6 +980,12 @@ view.addEventListener('click', (ev) => {
   if (ev.target.dataset.clearmf) { ui.matchFilter = {}; route(); return; }
   const pp = ev.target.closest('[data-pp]');
   if (pp) { ui.pp[pp.dataset.pp] = pp.dataset.v; route(); return; }
+  const pt = ev.target.closest('[data-ptype]');
+  if (pt) {
+    const T = ui.pp.types; const t = pt.dataset.ptype;
+    ui.pp.types = T.includes(t) ? (T.length > 1 ? T.filter((x) => x !== t) : T) : [...T, t];
+    route(); return;
+  }
   if (ev.target.id === 'ownerSave') { saveOwner().catch((e) => { DB.error = e.message; route(); }); return; }
   const aa = ev.target.closest('[data-aa]');
   if (aa && ui.adminP) { adminPlayerAct(aa); return; }

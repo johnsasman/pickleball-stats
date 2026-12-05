@@ -47,5 +47,6 @@ export function shotCategory(shot, n) {
   if (n === 1) return 'serve';
   if (n === 2) return 'return';
   if (n === 3) return THIRD_SHOT_TYPES.includes(shot.type) ? `third_${shot.type}` : 'third_untyped';
+  if (shot.type === 'lob') return 'lob';
   return KITCHEN_SHOT_TYPES.includes(shot.type) ? shot.type : 'other';
 }
