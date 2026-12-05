@@ -1,0 +1,198 @@
+"""Process every new match video in the Drive Inbox.
+
+    python -m pipeline.run --root /content/drive/MyDrive/Pickleball [--dry-run] [--limit N] [--no-vision]
+
+For each match set up in the web app (App/setups.json) whose video is in Inbox/ and that has no match file yet:
+  1. make a 720p playback copy (also what the pose model reads)
+  2. find paddle pops in the audio and split them into rallies
+  3. find the players in the video around each pop
+  4. work out the score, rally winners and shots
+  5. write Data/matches/<id>.json, Data/video/<id>.mp4 and Data/logs/<id>.txt, then move the video to Processed/
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from . import __version__
+from .audio import PopParams, detect_pops, extract_audio, load_wav, params_dict as audio_params
+from .infer import InferParams, infer_match, params_dict as infer_params
+from .rallies import RallyParams, segment
+
+VIDEO_EXT = (".mov", ".mp4", ".m4v")
+
+
+def log(msg, fh=None):
+    line = f"[{dt.datetime.now().strftime('%H:%M:%S')}] {msg}"
+    print(line, flush=True)
+    if fh:
+        fh.write(line + "\n")
+        fh.flush()
+
+
+def read_json(path, default):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
+    """Pair pending setups with Inbox videos. Returns (pairs, notes)."""
+    notes = []
+    setups = read_json(os.path.join(root, "App", "setups.json"), [])
+    matches_dir = os.path.join(root, "Data", "matches")
+    done = {f[:-5] for f in os.listdir(matches_dir) if f.endswith(".json")} if os.path.isdir(matches_dir) else set()
+    inbox = os.path.join(root, "Inbox")
+    vids = sorted(f for f in os.listdir(inbox) if f.lower().endswith(VIDEO_EXT)) if os.path.isdir(inbox) else []
+    todo = [s for s in setups if s.get("id") not in done]
+    pairs, used = [], set()
+    for s in todo:
+        name = (s.get("video") or {}).get("fileName")
+        if name and name in vids:
+            pairs.append((s, os.path.join(inbox, name)))
+            used.add(name)
+    left_s = [s for s in todo if s not in [p[0] for p in pairs]]
+    left_v = [v for v in vids if v not in used]
+    if len(left_s) == 1 and len(left_v) == 1:
+        notes.append(f"Match {left_s[0]['id']} named no video that is in the Inbox; using the only video there, {left_v[0]}.")
+        pairs.append((left_s[0], os.path.join(inbox, left_v[0])))
+    else:
+        for s in left_s:
+            notes.append(f"Match {s['id']} ({s.get('date')}): its video {(s.get('video') or {}).get('fileName')!r} is not in the Inbox yet.")
+        for v in left_v:
+            notes.append(f"Video {v} in the Inbox has no match set up for it. Add it under New match in the app.")
+    return pairs, notes
+
+
+def make_proxy(src: str, dst: str, height: int = 720):
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", src, "-vf", f"scale=-2:{height}", "-c:v", "libx264", "-preset", "veryfast",
+         "-crf", "26", "-g", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", dst],
+        check=True,
+    )
+
+
+def check_answer_key(match: dict) -> str | None:
+    key = (match.get("answerKey") or {}).get("scores")
+    if not key:
+        return None
+    from .scoring import apply, start_state
+    got = []
+    fmt = match["format"]
+    for g in match["games"]:
+        s = start_state(match["teams"], g["start"]["servingTeam"], g["start"]["right"])
+        for r in g["rallies"]:
+            lgs = r["lastGoodShot"]
+            w = "servers" if lgs % 2 == 1 else "receivers"
+            s = apply(s, w, match["teams"], fmt["pointsToWin"], fmt["winBy"]) if not s.over else s
+        got.append(list(s.score))
+    return ("Scores match the answer key: " if got == key else "Scores do NOT match the answer key. ") + \
+        f"Processed {', '.join(f'{a}-{b}' for a, b in got)}; answer key {', '.join(f'{a}-{b}' for a, b in key)}."
+
+
+def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> dict:
+    mid = setup["id"]
+    for d in ("Data/matches", "Data/video", "Data/logs", "Processed"):
+        os.makedirs(os.path.join(root, d), exist_ok=True)
+    logf = open(os.path.join(root, "Data", "logs", f"{mid}.txt"), "w", encoding="utf-8")
+    t0 = time.time()
+    log(f"Match {mid}: {os.path.basename(video)}", logf)
+    with tempfile.TemporaryDirectory() as work:
+        proxy = os.path.join(work, f"{mid}.mp4")
+        log("Making the 720p playback copy (the slowest step on long videos)...", logf)
+        make_proxy(video, proxy)
+        wav = extract_audio(video, os.path.join(work, "audio.wav"))
+        x, sr = load_wav(wav)
+        pp, rp = PopParams(), RallyParams()
+        pops = detect_pops(x, sr, pp)
+        clips = segment(pops, rp)
+        log(f"Found {len(pops)} paddle pops in {len(clips)} clips.", logf)
+        if not clips:
+            logf.close()
+            raise RuntimeError("No paddle sounds found. Check that the video has sound; nothing was written and the video stays in the Inbox.")
+        if not args.no_vision:
+            from .vision import VideoAnalyzer
+            make = analyzer_factory or (lambda: VideoAnalyzer(proxy, setup.get("shirts") or {}, setup["teams"]))
+            va = make()
+            for i, c in enumerate(clips):
+                c["obs"] = va.analyze_rally(c)
+                if (i + 1) % 10 == 0 or i + 1 == len(clips):
+                    log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
+        ip = InferParams()
+        match, summary = infer_match(clips, setup, ip)
+        match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4"}
+        match["processing"] = {
+            "version": __version__, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "seconds": round(time.time() - t0), "vision": not args.no_vision,
+            "params": {"audio": audio_params(pp), "rallies": rp.__dict__, "infer": infer_params(ip)},
+            "summary": {k: v for k, v in summary.items() if k != "ignored"},
+        }
+        key_msg = check_answer_key(match)
+        if key_msg:
+            match["processing"]["answerKeyCheck"] = key_msg
+        log(f"{summary['rallies']} rallies in {summary['games']} game(s); {summary['ignoredClips']} clips ignored as not rallies; "
+            f"{summary['missedRallies']} rallies the audio missed; {summary['flagged']} flagged for review.", logf)
+        if key_msg:
+            log(key_msg, logf)
+        debug = {"pops": pops, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
+        if args.dry_run:
+            log("Dry run: nothing written to Drive except this log.", logf)
+            logf.close()
+            return match
+        write_json(os.path.join(root, "Data", "logs", f"{mid}.debug.json"), debug)
+        shutil.copyfile(proxy, os.path.join(root, "Data", "video", f"{mid}.mp4"))
+        write_json(os.path.join(root, "Data", "matches", f"{mid}.json"), match)
+        dest = os.path.join(root, "Processed", os.path.basename(video))
+        if not os.path.exists(dest):
+            shutil.move(video, dest)
+        log(f"Done in {round((time.time() - t0) / 60, 1)} min. Open the app to see it.", logf)
+    logf.close()
+    return match
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--root", default="/content/drive/MyDrive/Pickleball")
+    ap.add_argument("--dry-run", action="store_true", help="process but don't write match files or move videos")
+    ap.add_argument("--limit", type=int, default=0, help="process at most this many matches")
+    ap.add_argument("--no-vision", action="store_true", help="audio only (much less accurate; for testing)")
+    args = ap.parse_args(argv)
+    if not os.path.isdir(args.root):
+        sys.exit(f"Can't find {args.root}. Open the web app once and connect Google Drive so it creates the folders.")
+    pairs, notes = find_work(args.root)
+    for n in notes:
+        log(n)
+    if not pairs:
+        log("Nothing to process.")
+        return 0
+    if args.limit:
+        pairs = pairs[: args.limit]
+    failed = 0
+    for setup, video in pairs:
+        try:
+            process(setup, video, args.root, args)
+        except Exception as e:  # keep going with the next match
+            failed += 1
+            log(f"Match {setup.get('id')} FAILED: {type(e).__name__}: {e}")
+    log(f"Finished: {len(pairs) - failed} processed, {failed} failed.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,269 @@
+"""Run from the repo root:  python -m unittest discover -s pipeline/tests -t .
+
+Some tests call node (the JS engine) and ffmpeg; they are skipped when those are missing.
+"""
+import json
+import os
+import random
+import shutil
+import subprocess
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+
+from pipeline.audio import PopParams, detect_pops
+from pipeline.colors import SHIRT_LAB, assign_players
+from pipeline.infer import InferParams, infer_match, shot_types
+from pipeline.rallies import segment
+from pipeline.scoring import apply, snapshot, start_state
+from pipeline.vision import L_SH, L_WR, R_SH, R_WR, court_side, serving_team_from_depth, wing_of
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HAS_NODE = shutil.which("node") is not None
+HAS_FFMPEG = shutil.which("ffmpeg") is not None
+TEAMS = {"A": ["P1", "P2"], "B": ["P3", "P4"]}
+
+
+def node(*args):
+    out = subprocess.run(["node", os.path.join(ROOT, "pipeline", "tests", "js_bridge.mjs"), *args], capture_output=True, text=True, check=True)
+    return json.loads(out.stdout)
+
+
+def click_track(times, sr=22050, dur=None, noise=0.01, seed=0):
+    rng = np.random.default_rng(seed)
+    dur = dur or (max(times) + 2)
+    x = rng.normal(0, noise, int(sr * dur)).astype(np.float32)
+    k = np.arange(int(0.006 * sr))
+    click = (np.sin(2 * np.pi * 3000 * k / sr) * np.exp(-k / (0.0015 * sr))).astype(np.float32) * 0.6
+    for t in times:
+        i = int(t * sr)
+        x[i:i + len(click)] += click
+    return x, sr
+
+
+class AudioTests(unittest.TestCase):
+    def test_finds_clicks_in_noise(self):
+        times = [1.0, 2.1, 3.0, 4.4, 5.3, 9.5, 10.6]
+        x, sr = click_track(times)
+        got = [p["t"] for p in detect_pops(x, sr, PopParams())]
+        self.assertEqual(len(got), len(times))
+        for a, b in zip(got, times):
+            self.assertAlmostEqual(a, b, delta=0.02)
+
+    def test_ignores_low_rumble(self):
+        sr = 22050
+        t = np.arange(sr * 3) / sr
+        x = (0.3 * np.sin(2 * np.pi * 120 * t)).astype(np.float32)  # traffic-like hum, outside the band
+        self.assertEqual(detect_pops(x, sr), [])
+
+    def test_segments_rallies_by_gaps(self):
+        pops = [{"t": t} for t in [1, 2, 3, 10, 11, 25]]
+        clips = segment(pops)
+        self.assertEqual([len(c["pops"]) for c in clips], [3, 2, 1])
+        self.assertEqual(clips[0]["tStart"], 0.0)
+
+
+class GeometryTests(unittest.TestCase):
+    def kp(self, lsh, rsh, lwr, rwr):
+        k = np.zeros((17, 3))
+        for i, p in ((L_SH, lsh), (R_SH, rsh), (L_WR, lwr), (R_WR, rwr)):
+            k[i] = [p[0], p[1], 0.9]
+        return k
+
+    def test_wing(self):
+        # Person seen from behind: their right shoulder is on image right.
+        k = self.kp((100, 50), (140, 50), (90, 80), (170, 70))
+        self.assertEqual(wing_of(k, R_WR), "forehand")
+        k = self.kp((100, 50), (140, 50), (90, 80), (80, 60))  # right wrist crossed to the left side
+        self.assertEqual(wing_of(k, R_WR), "backhand")
+        # Facing the camera: right shoulder on image left; same rule holds.
+        k = self.kp((140, 50), (100, 50), (150, 80), (70, 70))
+        self.assertEqual(wing_of(k, R_WR), "forehand")
+
+    def test_court_side_flips_for_far_team(self):
+        self.assertEqual(court_side("A", 800, 400), "right")
+        self.assertEqual(court_side("B", 800, 400), "left")
+        self.assertIsNone(court_side("A", 800, None))
+
+    def test_serving_team_from_depth(self):
+        P = lambda y, h=100: {"foot": (0, y), "height": h}
+        # Near team A: both deep (y ~ 950). Far team B: one back (300), one at the kitchen (420).
+        team, conf = serving_team_from_depth({"P1": P(950), "P2": P(940), "P3": P(300, 50), "P4": P(420, 55)}, TEAMS)
+        self.assertEqual(team, "A")
+        self.assertGreater(conf, 0.9)
+
+    def test_shirt_assignment(self):
+        labs = [SHIRT_LAB["navy"] + 3, SHIRT_LAB["yellow"] - 4, SHIRT_LAB["red"], SHIRT_LAB["white"] - 10]
+        got = assign_players(labs, {"P1": "red", "P2": "white", "P3": "navy", "P4": "yellow"})
+        self.assertEqual({i: p for i, (p, _) in got.items()}, {0: "P3", 1: "P4", 2: "P1", 3: "P2"})
+
+
+class ScoringTests(unittest.TestCase):
+    def test_zero_zero_two_and_side_out(self):
+        s = start_state(TEAMS, "A", {"A": "P1", "B": "P3"})
+        self.assertEqual(snapshot(s, TEAMS)["returner"], "P3")
+        s = apply(s, "receivers", TEAMS)  # first server of the game loses: side-out
+        self.assertEqual((s.serving, s.number, s.server), ("B", 1, "P3"))
+        s = apply(s, "servers", TEAMS)  # B scores, B swaps sides
+        self.assertEqual(s.score, (0, 1))
+        self.assertEqual(snapshot(s, TEAMS)["serverSide"], "left")
+        s = apply(s, "receivers", TEAMS)
+        self.assertEqual((s.number, s.server), (2, "P4"))
+
+    def test_shot_types(self):
+        self.assertEqual(shot_types([0, 1, 2, 3.5, 4.7], InferParams())[2], "drop")
+        self.assertEqual(shot_types([0, 1, 2, 2.6, 3.2], InferParams())[2], "drive")
+        types = shot_types([0, 1, 2, 3.5, 4.8, 6.1, 7.4, 7.8], InferParams())
+        self.assertEqual(types[3:6], ["dink", "dink", "dink"])
+        self.assertEqual(types[6], "speedup")
+
+
+def observe(truth_rally, shots, rng, q_team=0.9, q_server=0.75, q_right=0.85):
+    """Fake what the video would report for one rally, with errors at the given rates."""
+    others = lambda x, pool: rng.choice([p for p in pool if p != x])
+    team = truth_rally["servingTeam"] if rng.random() < q_team else ("B" if truth_rally["servingTeam"] == "A" else "A")
+    server = truth_rally["server"] if rng.random() < q_server else others(truth_rally["server"], TEAMS["A"] + TEAMS["B"])
+    right = {t: (truth_rally["right"][t] if rng.random() < q_right else others(truth_rally["right"][t], TEAMS[t])) for t in "AB"}
+    sobs = []
+    for s in shots:
+        speeds = {p: round(rng.uniform(0.0, 0.08), 3) for p in TEAMS["A"] + TEAMS["B"]}
+        if rng.random() < 0.9:
+            speeds[s["hitter"]] = round(rng.uniform(0.2, 0.5), 3)
+        sobs.append({"t": s["t"], "speeds": speeds, "wings": {s["hitter"]: s.get("wing")},
+                     "sides": {s["hitter"]: s.get("courtSide")}, "idConf": {p: 0.85 for p in speeds}})
+    return {"servingTeam": team, "servingTeamConf": 0.85, "server": server, "right": right, "shots": sobs}
+
+
+@unittest.skipUnless(HAS_NODE, "node not installed")
+class InferenceTests(unittest.TestCase):
+    def run_seed(self, seed, junk=2, drop=1, answer_key=False):
+        data = node("synth", str(seed))
+        m, truth = data["match"], data["truth"]
+        rng = random.Random(seed)
+        clips, truth_winners = [], []
+        for g, tg in zip(m["games"], truth):
+            for r, tr in zip(g["rallies"], tg["rallies"]):
+                pops = [{"t": s["t"]} for s in r["shots"]]
+                clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": pops, "obs": observe(tr, r["shots"], rng)})
+                truth_winners.append((r["tStart"], tr["winnerTeam"]))
+        dropped = set(rng.sample(range(5, len(clips) - 5), drop))
+        clips = [c for i, c in enumerate(clips) if i not in dropped]
+        truth_kept = [w for i, w in enumerate(truth_winners) if i not in dropped]
+        for _ in range(junk):  # clips that are not rallies: no serve reading, a couple of pops
+            t = rng.uniform(0, clips[-1]["tEnd"])
+            clips.append({"tStart": t, "tEnd": t + 1, "pops": [{"t": t + 0.2}, {"t": t + 0.9}], "obs": None, "junk": True})
+        clips.sort(key=lambda c: c["tStart"])
+        setup = {"id": m["id"], "date": m["date"], "teams": TEAMS, "format": {**m["format"], "gamesToWin": 2},
+                 "firstGameStart": m["games"][0]["start"], "video": None,
+                 "answerKey": {"scores": [[t["finalScore"]["A"], t["finalScore"]["B"]] for t in truth]} if answer_key else None}
+        match, summary = infer_match(clips, setup)
+        return match, summary, truth, truth_kept, clips
+
+    def winner_of(self, match):
+        out = []
+        for g in match["games"]:
+            s = start_state(TEAMS, g["start"]["servingTeam"], g["start"]["right"])
+            for r in g["rallies"]:
+                w = "servers" if r["lastGoodShot"] % 2 == 1 else "receivers"
+                snap = snapshot(s, TEAMS)
+                if r.get("note") is None:  # skip rallies the decoder inserted for missed audio
+                    out.append((r["tStart"], snap["servingTeam"] if w == "servers" else snap["receivingTeam"]))
+                s = apply(s, w, TEAMS)
+        return out
+
+    def test_recovers_scores_without_answer_key(self):
+        exact, total_acc, silent_wrong = 0, [], []
+        for seed in range(1, 11):
+            match, summary, truth, truth_kept, _ = self.run_seed(seed)
+            want = [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth]
+            replay = node_validate(match)
+            scores = [(s["A"], s["B"]) for s in replay["finalScores"]]
+            exact += scores == want
+            want_by_t = dict(truth_kept)
+            got_by_t = dict(self.winner_of(match))
+            total_acc.append(sum(got_by_t.get(t) == w for t, w in want_by_t.items()) / len(want_by_t))
+            flagged = {r["tStart"] for g in match["games"] for r in g["rallies"] if r["review"]["flagged"]}
+            silent_wrong.append(sum(got_by_t.get(t) != w and t not in flagged for t, w in want_by_t.items()) / len(want_by_t))
+            errors = [i for i in replay["issues"] if i["severity"] == "error"]
+            self.assertEqual(errors, [], f"seed {seed}: engine found errors")
+        self.assertGreaterEqual(exact, 8, f"final scores right in only {exact}/10 matches")
+        print(f"\n  rally winners right: {np.mean(total_acc):.1%}; wrong and not flagged: {np.mean(silent_wrong):.1%}; "
+              f"exact final scores: {exact}/10")
+        # The simulated video readings are deliberately noisy (serving team 90%, server 75%, positions 85% right).
+        self.assertGreater(np.mean(total_acc), 0.90)
+        self.assertLess(np.mean(silent_wrong), 0.03)
+
+    def test_answer_key_pins_the_scores(self):
+        for seed in range(1, 6):
+            match, *_ , truth, _, _ = self.run_seed(seed, answer_key=True)
+            scores = [(s["A"], s["B"]) for s in node_validate(match)["finalScores"]]
+            self.assertEqual(scores, [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth])
+
+    def test_junk_clips_are_ignored(self):
+        match, summary, *_ = self.run_seed(4, junk=4, drop=0)
+        self.assertGreaterEqual(summary["ignoredClips"], 3)
+
+
+def node_validate(match):
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump(match, f)
+    try:
+        return node("validate", f.name)
+    finally:
+        os.unlink(f.name)
+
+
+@unittest.skipUnless(HAS_FFMPEG and HAS_NODE, "ffmpeg or node not installed")
+class RunTests(unittest.TestCase):
+    def test_end_to_end_on_a_drive_folder(self):
+        from pipeline import run
+        from scipy.io import wavfile
+        data = node("synth", "7")
+        m = data["match"]
+        g0 = m["games"][0]
+        rallies = g0["rallies"][:6]
+        times = [s["t"] for r in rallies for s in r["shots"]]
+        x, sr = click_track(times, dur=times[-1] + 3)
+        with tempfile.TemporaryDirectory() as root:
+            for d in ("Inbox", "App", "Data/matches"):
+                os.makedirs(os.path.join(root, d))
+            wav = os.path.join(root, "a.wav")
+            wavfile.write(wav, sr, (x * 32767).astype(np.int16))
+            video = os.path.join(root, "Inbox", "IMG_0001.MOV")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=green:s=320x240:d={times[-1] + 3}",
+                            "-i", wav, "-shortest", "-c:v", "libx264", "-c:a", "aac", video], check=True)
+            os.remove(wav)
+            setup = {"id": "M0042", "status": "awaiting_video", "date": "2026-12-06", "teams": TEAMS,
+                     "format": {"pointsToWin": 11, "winBy": 2, "gamesToWin": 2}, "firstGameStart": g0["start"],
+                     "shirts": {}, "video": {"fileName": "IMG_0001.MOV"}}
+            with open(os.path.join(root, "App", "setups.json"), "w") as f:
+                json.dump([setup], f)
+            rng = random.Random(1)
+            truth = data["truth"][0]["rallies"][:6]
+
+            class FakeAnalyzer:
+                def __init__(self):
+                    self.i = 0
+
+                def analyze_rally(self, clip):
+                    o = observe(truth[self.i], rallies[self.i]["shots"], rng, 1, 1, 1)
+                    self.i += 1
+                    return o
+
+            pairs, notes = run.find_work(root)
+            self.assertEqual(len(pairs), 1)
+            args = SimpleNamespace(no_vision=False, dry_run=False)
+            run.process(pairs[0][0], pairs[0][1], root, args, analyzer_factory=FakeAnalyzer)
+            with open(os.path.join(root, "Data", "matches", "M0042.json")) as f:
+                out = json.load(f)
+            self.assertEqual(sum(len(g["rallies"]) for g in out["games"]), 6)
+            self.assertTrue(os.path.exists(os.path.join(root, "Data", "video", "M0042.mp4")))
+            self.assertTrue(os.path.exists(os.path.join(root, "Processed", "IMG_0001.MOV")))
+            self.assertFalse(os.path.exists(video))
+            self.assertEqual(run.find_work(root)[0], [])  # second run: nothing to do
+
+
+if __name__ == "__main__":
+    unittest.main()

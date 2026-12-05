@@ -3,6 +3,8 @@
 //   Drive backend: the owner's Google Drive, laid out as
 //     Pickleball/Inbox/                  videos uploaded from the phone (Colab reads these)
 //     Pickleball/Data/matches/<id>.json  processed matches written by the Colab notebook
+//     Pickleball/Data/video/<id>.mp4     720p playback copy made by the notebook
+//     Pickleball/Processed/              original videos, moved here once processed
 //     Pickleball/App/players.json        player database (written by this app)
 //     Pickleball/App/setups.json         match setups waiting for processing (written by this app)
 //     Pickleball/App/config.json         { ownerId } (written by this app)
@@ -156,12 +158,15 @@ export function driveBackend() {
       F.matches = await folder('matches', F.data, true);
       F.app = await folder('App', F.root, true);
       F.corr = await folder('corrections', F.app, true);
-      const [appFiles, matchFiles, corrFiles, vids] = await Promise.all([
-        jsonFiles(F.app), jsonFiles(F.matches), jsonFiles(F.corr),
-        list(`'${F.inbox}' in parents and trashed=false and mimeType contains 'video/'`).catch(() => []),
+      // Playback copies the notebook made (Data/video/<id>.mp4), and originals in Inbox or Processed.
+      const [fv, fp] = await Promise.all([folder('video', F.data, false), folder('Processed', F.root, false)]);
+      const vidsIn = (id) => (id ? list(`'${id}' in parents and trashed=false and mimeType contains 'video/'`).catch(() => []) : Promise.resolve([]));
+      const [appFiles, matchFiles, corrFiles, inboxV, procV, playV] = await Promise.all([
+        jsonFiles(F.app), jsonFiles(F.matches), jsonFiles(F.corr), vidsIn(F.inbox), vidsIn(fp), vidsIn(fv),
       ]);
       for (const f of appFiles) files[f.name] = f.id;
-      for (const v of vids) videos[v.name] = v.webViewLink;
+      for (const v of [...inboxV, ...procV]) videos[v.name] = v.webViewLink;
+      for (const v of playV) videos[`playback:${v.name}`] = v.webViewLink;
       const readApp = async (name, d) => (files[name] ? readJson(files[name]) : d);
       const [players, pending, config] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {})]);
       const corr = Object.fromEntries(corrFiles.map((f) => [f.name, f.id]));
@@ -188,6 +193,8 @@ export function driveBackend() {
       if (files[k]) { await gfetch(`${API}/files/${files[k]}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); delete files[k]; }
       return readJson(originals[id]);
     },
-    videoLink(m) { return m.video?.fileName ? videos[m.video.fileName] ?? null : null; },
+    videoLink(m) {
+      return (m.video?.playback && videos[`playback:${m.video.playback}`]) || (m.video?.fileName && videos[m.video.fileName]) || null;
+    },
   };
 }

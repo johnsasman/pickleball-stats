@@ -83,6 +83,9 @@ are missing:
 | --- | --- | --- |
 | `Pickleball/Inbox/` | You, from the Google Drive app | Match videos waiting to be processed |
 | `Pickleball/Data/matches/<id>.json` | The Colab notebook | Processed matches |
+| `Pickleball/Data/video/<id>.mp4` | The Colab notebook | 720p playback copy of the match video |
+| `Pickleball/Data/logs/<id>.txt` | The Colab notebook | Processing log, plus `<id>.debug.json` with every detected pop for tuning |
+| `Pickleball/Processed/` | The Colab notebook | Original videos, moved out of the Inbox once processed |
 | `Pickleball/App/players.json` | The web app | The player database |
 | `Pickleball/App/setups.json` | The web app | Match setups waiting for their video |
 | `Pickleball/App/config.json` | The web app | Which player is you |
@@ -94,3 +97,29 @@ The app asks Google for two permissions:
 - `drive.readonly` lets it read the notebook's match files and link to the videos.
 
 The OAuth Client ID is in `web/config.js`.
+
+## Video processing (Colab notebook)
+
+[Open the notebook in Colab](https://colab.research.google.com/github/johnsasman/pickleball-stats/blob/main/colab/Process_matches.ipynb),
+then **Runtime › Run all**. It runs `python -m pipeline.run`, which processes every match set up in the app whose video
+is in `Inbox/` and that has no match file yet.
+
+| Path | What it does |
+| --- | --- |
+| `pipeline/audio.py` | Finds paddle pops: band-pass 1.5 to 6 kHz, short-frame energy, peaks well above the local background |
+| `pipeline/rallies.py` | Groups pops into rallies (a gap over 3.2 s starts a new one) |
+| `pipeline/vision.py` | YOLO pose around each pop: players by shirt color (team A is nearest the camera), hitter by wrist speed, forehand/backhand by whether the hitting wrist crossed the body, left/right from the partner's position |
+| `pipeline/scoring.py` | Python copy of `engine/scoring.js` |
+| `pipeline/infer.py` | Decodes the score. Who serves next tells you who won each rally, so it searches every score sequence the rules allow for the one that best fits what the video saw at each serve. It can also mark a clip as not a rally, or add a rally the audio missed. Then: last good shot from the shot count, shot types from gaps between pops, confidence and review flags |
+| `pipeline/run.py` | Drive folders in and out, the playback copy, logs |
+| `pipeline/tests/` | `python -m unittest discover -s pipeline/tests -t .` (uses node and ffmpeg) |
+
+What it can and can't tell, before tuning on real video:
+
+- The rally winner comes from the scoring, not from watching the ball. On simulated matches with deliberately noisy
+  readings (serving team right 90% of the time, server 75%, positions 85%), about 92% of rally winners are right and
+  fewer than 2% are wrong without being flagged for review. These numbers come from our own simulation, not real video.
+- Winner vs. error is decided by which team hit last. Forced vs. unforced is not detected: every error starts as
+  unforced, and miss locations start blank, until you change them in review.
+- Third-shot drop/drive/lob and dinks/speed-ups come from timing between pops. The thresholds are guesses.
+- Kitchen and two-bounce violations are not detected.
