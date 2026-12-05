@@ -1,9 +1,9 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
-import { replayMatch, validateMatch, validateRally, computeStats, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot } from './engine/index.js';
+import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
-const DB = { owner: null, players: new Map(), matches: [], pending: [], rm: new Map(), sample: false, backend: null, error: null };
+const DB = { owner: null, players: new Map(), matches: [], pending: [], courts: [], rm: new Map(), sample: false, backend: null, error: null };
 const ui = { game: null, playerFilter: { partner: '', opponent: '', setting: '' }, matchFilter: {} };
 
 // ---------- helpers ----------
@@ -13,11 +13,9 @@ const plink = (pid) => `<a href="#player-${esc(pid)}">${nm(pid)}</a>`;
 const other = (t) => (t === 'A' ? 'B' : 'A');
 const teamOf = (m, pid) => (m.teams.A.includes(pid) ? 'A' : m.teams.B.includes(pid) ? 'B' : null);
 const mt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
-const pct = (r) => {
-  if (!r || r.value == null) return '<span class="dim">–</span>';
-  const low = r.lowSample ? `<span class="lown" title="Fewer than 20 attempts: treat as noise">n=${r.n}</span>` : `<span class="dim fr"> (${r.num}/${r.n})</span>`;
-  return `${Math.round(r.value * 100)}%${low}`;
-};
+const pct = (r) => (!r || r.value == null ? '<span class="dim">–</span>' : `${Math.round(r.value * 100)}%`);
+const pctOf = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '<span class="dim">–</span>');
+const photo = (pid, cls = '') => { const p = DB.players.get(pid); return p?.photo ? `<img class="av ${cls}" src="${esc(p.photo)}" alt="">` : `<span class="av ${cls} none">${esc((p?.firstName?.[0] ?? p?.name?.[0] ?? '?') + (p?.lastName?.[0] ?? ''))}</span>`; };
 const fmtDate = (m) => new Date(`${m.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 const fmtTime = (hhmm) => { if (!hhmm) return ''; const [h, mi] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const where = (m) => [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · ');
@@ -35,15 +33,31 @@ const tr = (cells, attrs = '') => `<tr ${attrs}>${cells.map((c) => (typeof c ===
 const n = (v) => ({ v, n: true });
 
 // ---------- data ----------
+// Older player records only have "name"; split it so first/last are always there, and keep name in step.
+function withNames(p) {
+  if (p.firstName == null) { const [f, ...l] = String(p.name ?? '').trim().split(/\s+/); p.firstName = f ?? ''; p.lastName = l.join(' '); }
+  p.name = [p.firstName, p.lastName].filter(Boolean).join(' ') || p.name || p.id;
+  return p;
+}
+// Before a court list exists, start one from the venues of saved matches.
+function seedCourts() {
+  const seen = new Map();
+  for (const m of [...DB.matches, ...DB.pending]) {
+    const v = m.venue;
+    if (v?.court && !seen.has(v.court)) seen.set(v.court, { id: nextId('C', [...seen.values()].map((c) => c.id)), name: v.court, city: v.city ?? '', state: v.state ?? '', setting: v.setting ?? 'outdoor' });
+  }
+  return [...seen.values()];
+}
 async function load() {
   DB.error = null;
   DB.backend = driveAuth.hasToken() ? driveBackend() : sampleBackend();
   const d = await DB.backend.loadAll();
   DB.owner = d.owner;
   DB.sample = d.sample;
-  DB.players = new Map(d.players.map((p) => [p.id, p]));
+  DB.players = new Map(d.players.map((p) => [p.id, withNames(p)]));
   DB.pending = d.pending;
   DB.matches = d.matches.sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
+  DB.courts = d.courts ?? seedCourts();
   DB.rm = new Map();
   for (const m of DB.matches) {
     const rm = replayMatch(m);
@@ -116,8 +130,6 @@ function matchView(id) {
   const flagged = rm.games.flatMap((gm) => gm.rallies).filter((e) => e.rally.review?.flagged).length;
   const errs = rm.issues.filter((i) => i.severity === 'error').length;
   const pairStats = (t) => st.pairs[pairKey(...m.teams[t])]?.stats;
-  const A = pairStats('A'); const B = pairStats('B');
-  const row = (label, f) => tr([label, n(f(A)), n(f(B))]);
   const vlink = DB.backend?.videoLink(m);
   const vid = m.video?.url
     ? `<video id="vid" class="video" controls preload="metadata" src="${esc(m.video.url)}"></video>`
@@ -134,15 +146,30 @@ function matchView(id) {
   };
 
   const players = [...m.teams.A, ...m.teams.B];
-  const prow = (pid) => {
-    const p = st.players[pid];
-    if (!p) return '';
-    const fhE = Object.values(p.shots.byCategory).reduce((s, c) => s + c.forehand.errors, 0);
-    const bhE = Object.values(p.shots.byCategory).reduce((s, c) => s + c.backhand.errors, 0);
-    return tr([plink(pid), n(p.serve.serves), n(pct(p.rates.pointWinRateOnServe)), n(pct(p.rates.returnRallyWinRate)),
-      n(`${p.thirdShot.byType.drop.count} / ${p.thirdShot.byType.drive.count}`), n(p.dink.count), n(`${p.speedup.won}/${p.speedup.count}`),
-      n(p.endings.winners), n(p.endings.unforcedErrorTotal), n(`${fhE} / ${bhE}`)]);
-  };
+  // The same rows for a team and for a player. Team "Pts" is game points scored; a player's is points won on their own serve.
+  const slash = (...v) => v.join(' / ');
+  const ROWS = [
+    ['Pts', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)],
+    ['Rallies won', (x) => x.ralliesWon],
+    ['Rallies lost', (x) => x.ralliesPlayed - x.ralliesWon],
+    ['Serve rallies won', (x) => x.rallies.serving.won],
+    ['Serve rallies lost', (x) => x.rallies.serving.lost],
+    ['Receiving rallies won', (x) => x.rallies.receiving.won],
+    ['Receiving rallies lost', (x) => x.rallies.receiving.lost],
+    ['Serves / aces / faults', (x) => slash(x.serve.serves, x.serve.unreturnedServes, x.serve.serveFaults)],
+    ['Returns / wins / faults', (x) => slash(x.return.returnsFaced, x.return.ralliesWonOnReturn, x.return.returnErrors)],
+    ['Third-shot drives / pts won', (x) => slash(x.thirdShot.byType.drive.count, x.thirdShot.byType.drive.pointsWon)],
+    ['Third-shot drops / pts won', (x) => slash(x.thirdShot.byType.drop.count, x.thirdShot.byType.drop.pointsWon)],
+    ['Winners', (x) => x.endings.winners],
+    ['Forced errors', (x) => x.endings.forcedErrors],
+    ['Unforced errors', (x) => x.endings.unforcedErrorTotal],
+    ['Dinks: rallies / total / wins / losses', (x) => slash(x.dink.rallies, x.dink.count, x.dink.ralliesWon, x.dink.rallies - x.dink.ralliesWon)],
+    ['Speed-ups / won', (x) => slash(x.speedup.count, x.speedup.ralliesWonAfter)],
+  ];
+  const statTable = (cols, team) => table(['', ...cols.map((c) => N(c.head))],
+    ROWS.map(([label, f]) => tr([label, ...cols.map((c) => n(c.s ? f(c.s, team) : '–'))])), 'stats');
+  const teamCols = ['A', 'B'].map((t) => ({ head: m.teams[t].map((q) => `${photo(q, 'sm')}${plink(q)}`).join('<br>'), s: pairStats(t) }));
+  const playerCols = players.map((q) => ({ head: `${photo(q, 'sm')}<br>${plink(q)}`, s: st.players[q] }));
 
   const rallyRow = (e) => {
     const { rally: r, derived: d } = e;
@@ -159,30 +186,19 @@ function matchView(id) {
   return `<div class="band board"><div class="wrap">
     <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
-      <div class="team">${teamNames(m, 'A')}${win === 'A' ? '<br><span class="res">Won</span>' : ''}</div>
+      <div class="team">${m.teams.A.map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, 'A')}${win === 'A' ? '<br><span class="res">Won</span>' : ''}</div>
       <div class="games">${rm.games.map((gm, i) => `<div class="game"><div class="num">${gm.winnerTeam === 'A' ? `<b>${gm.finalScore.A}</b>` : gm.finalScore.A}–${gm.winnerTeam === 'B' ? `<b>${gm.finalScore.B}</b>` : gm.finalScore.B}</div><small>Game ${i + 1}</small></div>`).join('')}</div>
-      <div class="team b">${teamNames(m, 'B')}${win === 'B' ? '<br><span class="res">Won</span>' : ''}</div>
+      <div class="team b">${m.teams.B.map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, 'B')}${win === 'B' ? '<br><span class="res">Won</span>' : ''}</div>
     </div>
     ${flagged || errs ? `<div class="flagbar">${flagged} rall${flagged === 1 ? 'y' : 'ies'} flagged for review${errs ? `, ${errs} consistency issue${errs === 1 ? '' : 's'}` : ''}. <a class="rv-btn" href="#review-${esc(m.id)}">Review them</a></div>` : ''}
   </div></div>
   <div class="band"><div class="wrap">
     <div class="seg" role="group" aria-label="Games">${[null, ...rm.games.map((_, i) => i)].map((i) => `<button data-game="${i ?? ''}" aria-pressed="${ui.game === i}">${i == null ? 'All games' : `Game ${i + 1}`}</button>`).join('')}</div>
     <div class="grid2">
-      <section><h2>Team comparison</h2>${table(['', N(m.teams.A.map(plink).join('<br>')), N(m.teams.B.map(plink).join('<br>'))], [
-        row('Points won on serve', (s) => pct(s?.rates.pointWinRateOnServe)),
-        row('Serve faults', (s) => s?.serve.serveFaults ?? 0),
-        row('Unreturned serves', (s) => s?.serve.unreturnedServes ?? 0),
-        row('Rallies won on return', (s) => pct(s?.rates.returnRallyWinRate)),
-        row('Point win after a drop', (s) => pct(s?.rates.thirdShotPointWinRateByType.drop)),
-        row('Point win after a drive', (s) => pct(s?.rates.thirdShotPointWinRateByType.drive)),
-        row('Speed-ups won', (s) => `${s?.speedup.won ?? 0}/${s?.speedup.count ?? 0}`),
-        row('Winners', (s) => s?.endings.winners ?? 0),
-        row('Forced errors', (s) => s?.endings.forcedErrors ?? 0),
-        row('Unforced errors (total)', (s) => s?.endings.unforcedErrorTotal ?? 0),
-      ])}</section>
+      <section><h2>Teams</h2>${statTable(teamCols, true)}</section>
       <section><h2>Video</h2>${vid}</section>
     </div>
-    <section><h2>Players</h2>${table(['Player', N('Serves'), N('Pts won on serve'), N('Return rallies won'), N('Drops / drives'), N('Dinks'), N('Speed-ups won'), N('Winners'), N('Unforced errors'), N('FH / BH errors')], players.map(prow))}</section>
+    <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Pts are the points won on their own serve.</p>${statTable(playerCols, false)}</section>
     <section><h2>How rallies were won</h2><p class="lead">Rallies won by each team, by the last good shot. Shot 1 is an unreturned serve and shot 3 is the third shot.</p>
       <div class="grid2"><div><h3>${teamNames(m, 'A')}</h3>${lgsBars('A')}</div><div><h3>${teamNames(m, 'B')}</h3>${lgsBars('B')}</div></div></section>
     <section><h2>Rallies</h2><p class="lead">${rallies.length} rallies. Open one for its shots, issues and a jump to the video.</p>
@@ -191,37 +207,54 @@ function matchView(id) {
 }
 
 // ---------- matches list ----------
+// Everyone the player has partnered or faced, for the Partner and Opponent filters.
+function circle(pid) {
+  const mates = new Set(); const opps = new Set();
+  for (const m of DB.matches) {
+    const t = teamOf(m, pid);
+    if (!t) continue;
+    m.teams[t].forEach((q) => q !== pid && mates.add(q));
+    m.teams[other(t)].forEach((q) => opps.add(q));
+  }
+  const byName = (ids) => [...ids].map((q) => DB.players.get(q) ?? { id: q, name: q }).sort((x, y) => x.name.localeCompare(y.name));
+  return { mates: byName(mates), opps: byName(opps) };
+}
 function matchesView() {
   const f = ui.matchFilter;
-  const o = DB.owner;
-  const others = [...DB.players.values()].filter((p) => p.id !== o);
+  const P = f.player || '';
   const rows = DB.matches.filter((m) => {
-    const t = teamOf(m, o);
-    if (f.player && !teamOf(m, f.player)) return false;
-    if (f.partner && (!t || !m.teams[t].includes(f.partner))) return false;
-    if (f.opponent && (!t || !m.teams[other(t)].includes(f.opponent))) return false;
+    const t = P ? teamOf(m, P) : null;
+    if (P && !t) return false;
+    if (f.partner && !m.teams[t].includes(f.partner)) return false;
+    if (f.opponent && !m.teams[other(t)].includes(f.opponent)) return false;
     if (f.setting && m.venue?.setting !== f.setting) return false;
     if (f.from && m.date < f.from) return false;
     if (f.to && m.date > f.to) return false;
-    if (f.result) { const w = matchWinner(DB.rm.get(m.id)); if ((w === t) !== (f.result === 'W')) return false; }
+    if (P && f.result) { const w = matchWinner(DB.rm.get(m.id)); if ((w === t) !== (f.result === 'W')) return false; }
     return true;
   });
-  const sel = (key, label, list) => `<label>${label}<select data-mf="${key}"><option value="">Any</option>${list.map((p) => `<option value="${esc(p.id)}"${f[key] === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+  const { mates, opps } = P ? circle(P) : { mates: [], opps: [] };
+  const sel = (key, label, list, dis = false) => `<label>${label}<select data-mf="${key}"${dis ? ' disabled' : ''}><option value="">${dis ? 'Pick a player first' : 'Any'}</option>${list.map((p) => `<option value="${esc(p.id)}"${f[key] === p.id ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>`;
+  const allPlayers = [...DB.players.values()].filter((p) => DB.matches.some((m) => teamOf(m, p.id))).sort((x, y) => x.name.localeCompare(y.name));
   const body = rows.map((m) => {
     const rm = DB.rm.get(m.id);
-    const t = teamOf(m, o) ?? 'A';
+    // With a player picked, show the match from their side; otherwise winners first.
+    const t = P ? teamOf(m, P) : (matchWinner(rm) ?? 'A');
     const w = matchWinner(rm) === t;
     const nR = rm.games.reduce((s, g) => s + g.rallies.length, 0);
     const nF = rm.games.reduce((s, g) => s + g.rallies.filter((e) => e.rally.review?.flagged).length, 0);
-    return tr([`${esc(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, teamNames(m, t), teamNames(m, other(t)), n(scoresFor(rm, t)), `<span class="pill ${w ? 'w' : 'l'}">${w ? 'Won' : 'Lost'}</span>`, n(nR), n(nF || '')], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
+    const res = P ? `<span class="pill ${w ? 'w' : 'l'}">${w ? 'Won' : 'Lost'}</span>` : '';
+    return tr([`${esc(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, teamNames(m, t), teamNames(m, other(t)), n(scoresFor(rm, t)), ...(P ? [res] : []), n(nR), n(nF || '')], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
   });
-  return `<div class="band"><div class="wrap"><h1>Matches</h1><p class="lead" style="margin-top:8px">Scores and results are from ${nm(o)}'s side.</p>
-    <div class="filters">${sel('player', 'Includes player', [...DB.players.values()])}${sel('partner', `${nm(o)}'s partner`, others)}${sel('opponent', 'Opponent', others)}
-      <label>Result<select data-mf="result"><option value="">Any</option><option value="W"${f.result === 'W' ? ' selected' : ''}>Won</option><option value="L"${f.result === 'L' ? ' selected' : ''}>Lost</option></select></label>
+  const head = P ? ['Date', 'Where', `${nm(P)}'s team`, 'Opponents', N('Games'), 'Result', N('Rallies'), N('Flagged')] : ['Date', 'Where', 'Winners', 'Losers', N('Games'), N('Rallies'), N('Flagged')];
+  return `<div class="band"><div class="wrap"><h1>Matches</h1>
+    <div class="filters" style="margin-top:14px">${sel('player', 'Player', allPlayers)}${sel('partner', 'With partner', mates, !P)}${sel('opponent', 'Against opponent', opps, !P)}
+      ${P ? `<label>Result<select data-mf="result"><option value="">Any</option><option value="W"${f.result === 'W' ? ' selected' : ''}>Won</option><option value="L"${f.result === 'L' ? ' selected' : ''}>Lost</option></select></label>` : ''}
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
-      <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label></div>
+      <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
+      ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
     ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video'], DB.pending.map((m) => tr([`${esc(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>'])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
-    ${rows.length ? table(['Date', 'Where', 'Team', 'Opponents', N('Games'), 'Result', N('Rallies'), N('Flagged')], body, 'stack') : '<p class="empty">No matches fit these filters.</p>'}
+    ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
 
@@ -243,11 +276,62 @@ function summary(pid, ms) {
   const wins = ms.filter((m) => matchWinner(DB.rm.get(m.id)) === teamOf(m, pid)).length;
   return { s, games, wins, losses: ms.length - wins, matches: ms.length };
 }
+const PAGES = [['results', 'Overall: results'], ['detail', 'Overall: detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', 'Third shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-ups']];
+const LOC4 = ['net', 'wide_left', 'wide_right', 'long'];
+const LOCH = { net: 'Net', short: 'Short', wide_left: 'WL', wide_right: 'WR', long: 'Long' };
+const wl = (w, l) => `${w}-${l}`;
+function pageColumns(page) {
+  const P = (a, b) => pctOf(a, b);
+  const g = (x, v) => (x.games ? (v / x.games).toFixed(1) : '–');
+  const locCols = (key, list) => list.map((l) => [LOCH[l], (x) => key(x)[l]]);
+  switch (page) {
+    case 'results': return [['Matches', (x) => x.matches], ['W-L', (x) => wl(x.matchWins, x.matchLosses)], ['Pct', (x) => P(x.matchWins, x.matchWins + x.matchLosses)],
+      ['PF', (x) => x.pf], ['PA', (x) => x.pa], ['Rallies won', (x) => x.ralliesWon], ['Rallies lost', (x) => x.ralliesLost], ['Rally %', (x) => P(x.ralliesWon, x.ralliesWon + x.ralliesLost)],
+      ['Serve rallies W-L', (x) => wl(x.serveRallies.won, x.serveRallies.lost)], ['Serve %', (x) => P(x.serveRallies.won, x.serveRallies.won + x.serveRallies.lost)],
+      ['Return rallies W-L', (x) => wl(x.returnRallies.won, x.returnRallies.lost)], ['Return %', (x) => P(x.returnRallies.won, x.returnRallies.won + x.returnRallies.lost)]];
+    case 'detail': return [['Matches', (x) => x.matches], ['Winners', (x) => x.winners], ['Winners / G', (x) => g(x, x.winners)], ['Errors', (x) => x.errors], ['Errors / G', (x) => g(x, x.errors)],
+      ['Unforced errors', (x) => x.unforced], ['UE / G', (x) => g(x, x.unforced)], ['Violations', (x) => x.violations], ['Set-up errors', (x) => x.setupErrors], ['Erne', (x) => x.erne], ['ATP', (x) => x.atp]];
+    case 'serving': return [['Matches', (x) => x.matches], ['Serves', (x) => x.serving.serves], ['Aces', (x) => x.serving.aces], ['Ace %', (x) => P(x.serving.aces, x.serving.serves)],
+      ['Faults', (x) => x.serving.faults], ['Fault %', (x) => P(x.serving.faults, x.serving.serves)], ...locCols((x) => x.serving.faultLoc, ['net', 'short', 'wide_left', 'wide_right', 'long']),
+      ['Wins on serve', (x) => x.serving.won], ['Win %', (x) => P(x.serving.won, x.serving.serves)],
+      ...['2', '3', '4', '5+'].map((k) => [`Ends on shot ${k}`, (x) => x.serving.ends[k]])];
+    case 'returning': return [['Matches', (x) => x.matches], ['Returns', (x) => x.returning.returns], ['Unreturned', (x) => x.returning.unreturned], ['Unreturned %', (x) => P(x.returning.unreturned, x.returning.returns)],
+      ...locCols((x) => x.returning.errLoc, LOC4), ['Wins on return', (x) => x.returning.won], ['Win %', (x) => P(x.returning.won, x.returning.returns)],
+      ...['2', '3', '4', '5+'].map((k) => [`Ends on shot ${k}`, (x) => x.returning.ends[k]])];
+    case 'third': return [['Matches', (x) => x.matches], ['Third shots', (x) => x.third.shots], ['Drops / drives', (x) => `${x.third.drops} / ${x.third.drives}`],
+      ['Drop %', (x) => P(x.third.drops, x.third.shots)], ['Drive %', (x) => P(x.third.drives, x.third.shots)], ['Drop eventual wins', (x) => x.third.dropWins], ['Drop win %', (x) => P(x.third.dropWins, x.third.drops)],
+      ['Drive eventual wins', (x) => x.third.driveWins], ['Drive win %', (x) => P(x.third.driveWins, x.third.drives)],
+      ['Drop won on the drop', (x) => x.third.dropWinOnDrop], ['Drop misses', (x) => x.third.dropMiss], ['Drop miss %', (x) => P(x.third.dropMiss, x.third.drops)],
+      ...locCols((x) => x.third.dropMissLoc, LOC4), ...['3', '4', '5', '6', '7+'].map((k) => [`Ends on shot ${k}`, (x) => x.third.ends[k]])];
+    case 'dinks': return [['Matches', (x) => x.matches], ['Dinks', (x) => x.dink.count], ['Dink errors', (x) => x.dink.errors], ...locCols((x) => x.dink.errLoc, ['net', 'wide_left', 'wide_right']),
+      ['Rallies with a dink', (x) => x.dink.rallies], ['Eventual wins', (x) => x.dink.ralliesWon], ['Eventual losses', (x) => x.dink.rallies - x.dink.ralliesWon]];
+    case 'speedups': return [['Matches', (x) => x.matches], ['Speed-ups', (x) => x.speedup.count], ['SU errors', (x) => x.speedup.errors], ...locCols((x) => x.speedup.errLoc, LOC4),
+      ['Rallies with a speed-up', (x) => x.speedup.rallies], ['Eventual wins', (x) => x.speedup.ralliesWon], ['Eventual losses', (x) => x.speedup.rallies - x.speedup.ralliesWon]];
+    default: return [];
+  }
+}
+const PAGE_NOTES = {
+  results: 'W-L and Pct are matches. PF and PA are game points for and against. Serve and return rallies count every rally the player\'s team served or received.',
+  detail: 'Errors are every rally lost on this player\'s shot or violation. Unforced errors include serve faults and violations. Set-up errors, Erne and ATP are tagged in review.',
+  serving: 'An ace is any serve that is not returned, including return errors. Ends on shot N counts every rally on this player\'s serve by its last good shot, won or lost.',
+  returning: 'Returns are serves that landed in. Unreturned includes serves the returner never touched.',
+  third: 'Ends on shot N counts every rally with this player\'s third shot by its last good shot, won or lost.',
+  dinks: 'Eventual wins and losses count rallies in which the player hit at least one dink.',
+  speedups: 'Eventual wins and losses count rallies in which the player hit at least one speed-up.',
+};
 function playersView() {
-  const rows = [...DB.players.values()].map((p) => ({ p, x: summary(p.id, playerMatches(p.id)) })).sort((a, b) => b.x.matches - a.x.matches || a.p.name.localeCompare(b.p.name));
-  return `<div class="band"><div class="wrap"><h1>Players</h1><p class="lead" style="margin-top:8px">Career numbers across every match in the database.</p>
-    ${table(['Player', N('Matches'), N('Record'), N('Rallies won'), N('Pts won on serve'), N('Return rallies won'), N('Unforced errors / game'), N('Winners / game')],
-      rows.map(({ p, x }) => tr([plink(p.id), n(x.matches), n(`${x.wins}–${x.losses}`), n(pct(x.s?.rates.rallyWinRate)), n(pct(x.s?.rates.pointWinRateOnServe)), n(pct(x.s?.rates.returnRallyWinRate)), n(x.s ? per(x.s.endings.unforcedErrorTotal, x.games) : '–'), n(x.s ? per(x.s.endings.winners, x.games) : '–')], `class="go" data-href="#player-${esc(p.id)}" tabindex="0"`)), 'stack')}
+  const V = (ui.pp ??= { page: 'results', wing: '', side: '' });
+  const filt = V.page === 'results' ? {} : { wing: V.wing || undefined, side: V.side || undefined };
+  const data = playerPages([...DB.rm.values()], filt);
+  const cols = pageColumns(V.page);
+  const list = [...DB.players.values()].filter((p) => data[p.id]).sort((a, b) => data[b.id].matches - data[a.id].matches || a.name.localeCompare(b.name));
+  const segBtn = (key, val, label) => `<button data-pp="${key}" data-v="${val}" aria-pressed="${V[key] === val}">${label}</button>`;
+  return `<div class="band"><div class="wrap"><h1>Players</h1>
+    <div class="seg" style="margin-top:14px" role="group" aria-label="Stat page">${PAGES.map(([k, l]) => segBtn('page', k, l)).join('')}</div>
+    ${V.page === 'results' ? '' : `<div class="seg" role="group" aria-label="Shot filters">${segBtn('wing', '', 'Both wings')}${segBtn('wing', 'forehand', 'Forehand')}${segBtn('wing', 'backhand', 'Backhand')}
+      <span class="segsep"></span>${segBtn('side', '', 'Both sides')}${segBtn('side', 'left', 'Left court')}${segBtn('side', 'right', 'Right court')}</div>`}
+    <p class="lead">${PAGE_NOTES[V.page]}</p>
+    ${table(['Player', ...cols.map(([h]) => N(h))], list.map((p) => tr([`${photo(p.id, 'sm')}${plink(p.id)}`, ...cols.map(([, f]) => n(f(data[p.id])))], `class="go" data-href="#player-${esc(p.id)}" tabindex="0"`)), 'stats wide-stats')}
   </div></div>`;
 }
 
@@ -272,14 +356,14 @@ function playerView(pid) {
   const locMax = Math.max(1, ...MISS_LOCATIONS.map((l) => s.endings.missesByLocation[l]));
   const cats = Object.keys(CAT).filter((c) => s.shots.byCategory[c]);
   const cell = (c, k) => s.shots.byCategory[c][k];
-  return `<div class="band board"><div class="wrap"><p class="meta">${esc(p.hand ?? '')}-handed · ${x.matches} matches · ${x.games} games${f.partner || f.opponent || f.setting ? ' (filtered)' : ''}</p><h1>${nm(pid)}</h1>
+  return `<div class="band board"><div class="wrap"><p class="meta">${[p.hand === 'left' ? 'Left-handed' : 'Right-handed', p.birthYear ? `born ${esc(p.birthYear)}` : ''].filter(Boolean).join(' · ')} · ${x.matches} matches · ${x.games} games${f.partner || f.opponent || f.setting ? ' (filtered)' : ''}</p><h1>${photo(pid, 'big')}${nm(pid)}</h1>
     <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in matches</span></div></div></div></div>
   <div class="band"><div class="wrap">
     <div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}<label>Setting<select data-pf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>
     <div class="tiles">
-      <div class="tile"><div class="num">${pct(s.rates.rallyWinRate).replace(/<span.*$/, '')}</div><div class="lab">Rallies won (n=${s.ralliesPlayed})</div></div>
-      <div class="tile"><div class="num">${pct(s.rates.pointWinRateOnServe).replace(/<span.*$/, '')}</div><div class="lab">Points won on serve (n=${s.serve.servesIn})</div></div>
-      <div class="tile"><div class="num">${pct(s.rates.returnRallyWinRate).replace(/<span.*$/, '')}</div><div class="lab">Return rallies won (n=${s.return.returnsFaced})</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.rallyWinRate)}</div><div class="lab">Rallies won</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.pointWinRateOnServe)}</div><div class="lab">Points won on serve</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.returnRallyWinRate)}</div><div class="lab">Return rallies won</div></div>
       <div class="tile"><div class="num">${per(s.endings.unforcedErrorTotal, x.games)}</div><div class="lab">Unforced errors per game</div></div>
       <div class="tile"><div class="num">${per(s.endings.winners, x.games)}</div><div class="lab">Winners per game</div></div>
     </div>
@@ -312,7 +396,6 @@ function playerView(pid) {
     </div>
     <section><h2>Forehand and backhand</h2><p class="lead">Shots, misses and winners on each wing.</p>${table(['Shot', N('FH shots'), N('FH missed'), N('FH winners'), N('BH shots'), N('BH missed'), N('BH winners')], cats.map((c) => tr([CAT[c], n(cell(c, 'forehand').shots), n(cell(c, 'forehand').errors), n(cell(c, 'forehand').winners), n(cell(c, 'backhand').shots), n(cell(c, 'backhand').errors), n(cell(c, 'backhand').winners)])))}</section>
     <section><h2>Left and right side</h2><p class="lead">Where the player stood at contact. Started ${s.ralliesByStartSide.left} rallies on the left and ${s.ralliesByStartSide.right} on the right.</p>${table(['Shot', N('Left shots'), N('Left missed'), N('Left winners'), N('Right shots'), N('Right missed'), N('Right winners')], cats.map((c) => tr([CAT[c], n(cell(c, 'left').shots), n(cell(c, 'left').errors), n(cell(c, 'left').winners), n(cell(c, 'right').shots), n(cell(c, 'right').errors), n(cell(c, 'right').winners)])))}</section>
-    <footer>Rates marked n= rest on fewer than 20 attempts and are mostly noise.</footer>
   </div></div>`;
 }
 
@@ -376,7 +459,8 @@ function reviewView() {
       <div class="chips">${teamPlayers(n).map((p) => chip(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, nm(p), s.hitter === p, `t${teamOf(m, p)}`)).join('')}</div>
       ${typeOpts(n).length ? `<div class="chips">${typeOpts(n).map((t) => chip(`data-act="type" data-i="${i}" data-v="${t}"`, t === 'speedup' ? 'speed-up' : t, s.type === t)).join('')}</div>` : ''}
       <div class="chips">${chip(`data-act="wing" data-i="${i}" data-v="forehand"`, 'forehand', s.wing === 'forehand')}${chip(`data-act="wing" data-i="${i}" data-v="backhand"`, 'backhand', s.wing === 'backhand')}
-      ${chip(`data-act="side" data-i="${i}" data-v="left"`, 'left side', s.courtSide === 'left')}${chip(`data-act="side" data-i="${i}" data-v="right"`, 'right side', s.courtSide === 'right')}</div></div>`;
+      ${chip(`data-act="side" data-i="${i}" data-v="left"`, 'left side', s.courtSide === 'left')}${chip(`data-act="side" data-i="${i}" data-v="right"`, 'right side', s.courtSide === 'right')}
+      ${n >= 3 ? `${chip(`data-act="special" data-i="${i}" data-v="erne"`, 'Erne', s.special === 'erne')}${chip(`data-act="special" data-i="${i}" data-v="atp"`, 'ATP', s.special === 'atp')}` : ''}</div></div>`;
   };
   const e = x.ending || {};
   const CONF = { ending: 'how the rally ended', hitters: 'who hit each shot', shots: 'the shot count', types: 'the shot types' };
@@ -395,6 +479,7 @@ function reviewView() {
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
         <h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>
+        ${(e.type === 'winner' || e.type === 'forced_error') && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${teamNames(m, wt)} win the rally. ${outcome}${flipped ? ' <b>This changes who won, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
@@ -434,6 +519,8 @@ function reviewAct(btn) {
   else if (act === 'type') x.shots[i].type = x.shots[i].type === v ? null : v;
   else if (act === 'wing') x.shots[i].wing = x.shots[i].wing === v ? null : v;
   else if (act === 'side') x.shots[i].courtSide = x.shots[i].courtSide === v ? null : v;
+  else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
+  else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
   else if (act === 'ins') {
     const a = x.shots[i]; const b = x.shots[i + 1];
     const t = a.t != null ? +(b?.t != null ? (a.t + b.t) / 2 : a.t + 1).toFixed(2) : null;
@@ -501,16 +588,11 @@ function nextId(prefix, ids) {
 }
 function blankSetup() {
   return {
-    video: null, date: '', startTime: '', setting: 'outdoor', court: '', city: '', state: '', temperatureF: '',
+    video: null, date: '', startTime: '', courtId: '', newCourt: blankCourtForm(), temperatureF: '',
     slots: { A: ['', ''], B: ['', ''] }, shirts: {}, firstServer: '', receiverRight: '',
-    pointsToWin: 11, gamesToWin: 2, answer: '', notes: '', adding: null, newP: { name: '', nicknames: '', hand: 'right' }, dupes: [], errors: [], saved: null,
+    pointsToWin: 11, gamesToWin: 2, answer: '', notes: '', adding: null, newP: { firstName: '', lastName: '', nicknames: '', hand: 'right' }, dupes: [], errors: [], saved: null,
   };
 }
-const knownCourts = () => {
-  const seen = new Map();
-  for (const m of [...DB.matches, ...DB.pending]) if (m.venue?.court && !seen.has(m.venue.court)) seen.set(m.venue.court, m.venue);
-  return seen;
-};
 function setupView() {
   const S = (ui.setup ??= blankSetup());
   if (S.saved) {
@@ -532,10 +614,10 @@ function setupView() {
   const all4 = SLOTS.every(([t, i]) => S.slots[t][i]);
   const serverTeam = S.firstServer ? (S.slots.A.includes(S.firstServer) ? 'A' : 'B') : '';
   const recv = serverTeam ? S.slots[other(serverTeam)] : [];
-  const courts = knownCourts();
+  const courts = [...DB.courts].sort((a, b) => a.name.localeCompare(b.name));
   const shirtClash = (() => { const c = chosen.map((p) => S.shirts[p]).filter(Boolean); return c.length !== new Set(c).size; })();
-  return `<div class="band board"><div class="wrap"><h1>New match</h1><p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
-  <div class="band"><div class="wrap form">
+  return `<div class="band board"><div class="wrap"><h1>Add a match</h1><p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
+  <div class="band"><div class="wrap">${adminTabs('admin-match')}<div class="form">
     <section><h2>Video</h2>
       <label class="file">Pick the video from your phone<input type="file" accept="video/*" data-s="video"></label>
       ${S.video ? `<p>${esc(S.video.fileName)} · ${(S.video.size / 1e9).toFixed(2)} GB${S.video.durationSec ? ` · ${mt(S.video.durationSec)} long` : ''}. The date and time below were filled in from the file. Check them.</p>` : '<p class="dim">Optional now. The date and time fill in from the file.</p>'}
@@ -543,11 +625,9 @@ function setupView() {
     <section><h2>When and where</h2><div class="row">
       <label>Date<input type="date" data-s="date" value="${esc(S.date)}"></label>
       <label>Start time<input type="time" data-s="startTime" value="${esc(S.startTime)}"></label>
-      <label>Setting<select data-s="setting"><option value="outdoor"${S.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${S.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>Temperature (°F)<input type="number" inputmode="numeric" data-s="temperatureF" value="${esc(S.temperatureF)}"></label></div>
-      <div class="row"><label class="wide">Court name<input list="courtList" data-s="court" value="${esc(S.court)}" autocomplete="off"></label>
-      <datalist id="courtList">${[...courts.keys()].map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
-      <label>City<input data-s="city" value="${esc(S.city)}"></label><label>State<input data-s="state" value="${esc(S.state)}" maxlength="2" style="width:5em"></label></div>
+      <div class="row"><label class="wide">Court<select data-s="courtId"><option value="">Choose a court</option>${courts.map((c) => `<option value="${esc(c.id)}"${S.courtId === c.id ? ' selected' : ''}>${esc(c.name)}${c.city ? ` · ${esc(c.city)}` : ''} (${c.setting === 'indoor' ? 'indoor' : 'outdoor'})</option>`).join('')}<option value="__new"${S.courtId === '__new' ? ' selected' : ''}>+ Add a new court</option></select></label></div>
+      ${S.courtId === '__new' ? `<div class="newp"><h3>New court</h3>${courtFields(S.newCourt, 'data-sc')}<p class="dim">It is added to your court list when you save the match.</p></div>` : ''}
     </section>
     <section><h2>Players</h2><p class="lead">The camera-side team is the one nearest the phone at the start.</p>
       <div class="grid2"><div><h3>Camera-side team</h3>${slot('A', 0)}${slot('A', 1)}</div><div><h3>Far-side team</h3>${slot('B', 0)}${slot('B', 1)}</div></div>
@@ -566,13 +646,14 @@ function setupView() {
     </section>
     ${S.errors.length ? `<div class="why">${S.errors.map((e) => `<p class="flag">${esc(e)}</p>`).join('')}</div>` : ''}
     <p><button class="primary" data-su="save">Save match</button></p>
-  </div></div>`;
+  </div></div></div>`;
 }
 function newPlayerForm() {
   const S = ui.setup;
   const N2 = S.newP;
   return `<div class="newp"><h3>New player</h3><div class="row">
-    <label>Name<input data-s="np-name" value="${esc(N2.name)}" autocomplete="off"></label>
+    <label>First name<input data-s="np-firstName" value="${esc(N2.firstName)}" autocomplete="off"></label>
+    <label>Last name<input data-s="np-lastName" value="${esc(N2.lastName)}" autocomplete="off"></label>
     <label>Nicknames<input data-s="np-nicknames" value="${esc(N2.nicknames)}" placeholder="comma separated"></label>
     <label>Hand<select data-s="np-hand"><option value="right"${N2.hand === 'right' ? ' selected' : ''}>Right</option><option value="left"${N2.hand === 'left' ? ' selected' : ''}>Left</option></select></label></div>
     ${S.dupes.length ? `<div class="why"><p><b>Already in your list?</b></p>${S.dupes.map((p) => `<p>${esc(p.name)}${p.nicknames?.length ? ` (${esc(p.nicknames.join(', '))})` : ''} <button class="mini" data-su="use" data-v="${esc(p.id)}">Use this player</button></p>`).join('')}<p><button class="mini" data-su="force">No, add a new player</button></p></div>` : ''}
@@ -582,18 +663,12 @@ function setupInput(t) {
   const S = ui.setup;
   const k = t.dataset.s;
   if (k.startsWith('np-')) { S.newP[k.slice(3)] = t.value; return false; }
-  if (['date', 'startTime', 'temperatureF', 'city', 'state', 'answer', 'notes'].includes(k)) { S[k] = t.value; return false; }
-  if (k === 'court') {
-    S.court = t.value;
-    const v = knownCourts().get(t.value);
-    if (v) { S.city = v.city ?? S.city; S.state = v.state ?? S.state; S.setting = v.setting ?? S.setting; return true; }
-    return false;
-  }
-  if (k === 'setting') { S.setting = t.value; return false; }
+  if (['date', 'startTime', 'temperatureF', 'answer', 'notes'].includes(k)) { S[k] = t.value; return false; }
+  if (k === 'courtId') { S.courtId = t.value; return true; }
   if (k === 'pointsToWin' || k === 'gamesToWin') { S[k] = Number(t.value); return false; }
   if (k === 'slot') {
     const [team, i] = [t.dataset.k[0], Number(t.dataset.k[1])];
-    if (t.value === '__new') { S.adding = t.dataset.k; S.newP = { name: '', nicknames: '', hand: 'right' }; S.dupes = []; return true; }
+    if (t.value === '__new') { S.adding = t.dataset.k; S.newP = { firstName: '', lastName: '', nicknames: '', hand: 'right' }; S.dupes = []; return true; }
     S.slots[team][i] = t.value;
     if (![...S.slots.A, ...S.slots.B].includes(S.firstServer)) S.firstServer = '';
     S.receiverRight = '';
@@ -619,11 +694,12 @@ function setupInput(t) {
 }
 function addPlayer(force) {
   const S = ui.setup;
-  const name = S.newP.name.trim();
-  if (!name) { S.dupes = []; S.errors = ['Give the new player a name.']; return; }
-  S.dupes = force ? [] : similarPlayers(name);
+  const firstName = S.newP.firstName.trim();
+  const lastName = S.newP.lastName.trim();
+  if (!firstName) { S.dupes = []; S.errors = ['Give the new player a first name.']; return; }
+  S.dupes = force ? [] : similarPlayers(`${firstName} ${lastName}`.trim());
   if (S.dupes.length) return;
-  const p = { id: nextId('P', DB.players.keys()), name, nicknames: S.newP.nicknames.split(',').map((x) => x.trim()).filter(Boolean), hand: S.newP.hand, dateAdded: todayIso(), active: true };
+  const p = withNames({ id: nextId('P', DB.players.keys()), firstName, lastName, nicknames: S.newP.nicknames.split(',').map((x) => x.trim()).filter(Boolean), hand: S.newP.hand, dateAdded: todayIso(), active: true });
   DB.players.set(p.id, p);
   persist(DB.backend.savePlayers([...DB.players.values()]));
   usePlayer(p.id);
@@ -642,18 +718,27 @@ function saveSetup() {
   if (ids.some((x) => !x)) errs.push('Choose all four players.');
   if (new Set(ids.filter(Boolean)).size !== ids.filter(Boolean).length) errs.push('A player is picked twice.');
   if (!S.date) errs.push('Add the date.');
-  if (!S.court.trim()) errs.push('Add the court name.');
+  if (!S.courtId) errs.push('Choose the court.');
+  if (S.courtId === '__new' && !S.newCourt.name.trim()) errs.push('Add the new court\'s name.');
   if (!S.firstServer) errs.push('Choose who serves first.');
   if (!S.receiverRight) errs.push('Choose which receiver starts on the right.');
   if (S.answer && !/^\s*\d+\s*-\s*\d+(\s*,\s*\d+\s*-\s*\d+)*\s*$/.test(S.answer)) errs.push('Write the final scores like 11-8, 9-11, 11-6.');
   S.errors = errs;
   if (errs.length) return;
   const servingTeam = S.slots.A.includes(S.firstServer) ? 'A' : 'B';
+  if (S.courtId === '__new') {
+    const F = S.newCourt;
+    const same = DB.courts.find((c) => normName(c.name) === normName(F.name));
+    const c = same ?? { id: nextId('C', DB.courts.map((x) => x.id)), name: F.name.trim(), city: F.city.trim(), state: F.state.trim().toUpperCase(), setting: F.setting };
+    if (!same) { DB.courts.push(c); persist(DB.backend.saveCourts(DB.courts)); }
+    S.courtId = c.id;
+  }
+  const court = DB.courts.find((c) => c.id === S.courtId);
   const m = {
     id: nextId('M', [...DB.matches, ...DB.pending].map((x) => x.id)),
     status: 'awaiting_video',
     date: S.date, startTime: S.startTime || null,
-    venue: { setting: S.setting, court: S.court.trim(), city: S.city.trim(), state: S.state.trim().toUpperCase() },
+    venue: { courtId: court.id, setting: court.setting, court: court.name, city: court.city, state: court.state },
     temperatureF: S.temperatureF === '' ? null : Number(S.temperatureF),
     teams: { A: [...S.slots.A], B: [...S.slots.B] },
     cameraSide: 'A',
@@ -687,19 +772,147 @@ function setupClick(b) {
   if (a === 'save' && S.errors.length) document.querySelector('.form .why')?.scrollIntoView({ block: 'center' });
 }
 
+// ---------- admin ----------
+const ADMIN_TABS = [['admin-match', 'Add a match'], ['admin-players', 'Players'], ['admin-courts', 'Courts']];
+const adminTabs = (cur) => `<div class="seg" role="navigation" aria-label="Admin">${ADMIN_TABS.map(([h, l]) => `<a class="segl" href="#${h}"${h === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</div>`;
+const GENDERS = [['', 'Not set'], ['F', 'Female'], ['M', 'Male'], ['X', 'Other']];
+const blankPlayerForm = () => ({ firstName: '', lastName: '', nicknames: '', gender: '', birthYear: '', hand: 'right', photo: null });
+
+function adminHome() {
+  return `<div class="band board"><div class="wrap"><h1>Admin</h1></div></div><div class="band"><div class="wrap">${adminTabs('')}
+    <div class="tiles">
+      <a class="tile go-tile" href="#admin-match"><div class="num">+</div><div class="lab">Add a match after you record it</div></a>
+      <a class="tile go-tile" href="#admin-players"><div class="num">${DB.players.size}</div><div class="lab">Players</div></a>
+      <a class="tile go-tile" href="#admin-courts"><div class="num">${DB.courts.length}</div><div class="lab">Courts</div></a>
+    </div></div></div>`;
+}
+
+function adminPlayersView() {
+  const A = (ui.adminP ??= { editing: null, form: blankPlayerForm(), dupes: [], errors: [] });
+  const count = (pid) => DB.matches.filter((m) => teamOf(m, pid)).length;
+  const list = [...DB.players.values()].sort((a, b) => (a.lastName || a.name).localeCompare(b.lastName || b.name));
+  const F = A.form;
+  const form = A.editing ? `<section class="newp"><h3>${A.editing === 'new' ? 'New player' : `Edit ${esc(DB.players.get(A.editing)?.name)}`}</h3>
+    <div class="row"><label>First name<input data-ap="firstName" value="${esc(F.firstName)}" autocomplete="off"></label>
+      <label>Last name<input data-ap="lastName" value="${esc(F.lastName)}" autocomplete="off"></label>
+      <label>Nicknames<input data-ap="nicknames" value="${esc(F.nicknames)}" placeholder="comma separated"></label></div>
+    <div class="row"><label>Gender<select data-ap="gender">${GENDERS.map(([v, l]) => `<option value="${v}"${F.gender === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Year of birth<input type="number" inputmode="numeric" data-ap="birthYear" value="${esc(F.birthYear)}" min="1920" max="2025" style="width:7em"></label>
+      <label>Plays<select data-ap="hand"><option value="right"${F.hand === 'right' ? ' selected' : ''}>Right-handed</option><option value="left"${F.hand === 'left' ? ' selected' : ''}>Left-handed</option></select></label></div>
+    <div class="row" style="align-items:center">${F.photo ? `<img class="av big" src="${esc(F.photo)}" alt="">` : ''}
+      <label class="file">${F.photo ? 'Change picture' : 'Add a picture'}<input type="file" accept="image/*" data-ap="photo"></label>
+      ${F.photo ? '<button class="mini" data-aa="nophoto">Remove picture</button>' : ''}</div>
+    ${A.dupes.length ? `<div class="why"><p><b>Already in your list?</b></p>${A.dupes.map((p) => `<p>${esc(p.name)} <button class="mini" data-aa="edit" data-v="${esc(p.id)}">Edit that player instead</button></p>`).join('')}<p><button class="mini" data-aa="force">No, this is someone new</button></p></div>` : ''}
+    ${A.errors.map((e) => `<p class="flag">${esc(e)}</p>`).join('')}
+    <p><button class="primary" data-aa="save">Save player</button> <button class="mini" data-aa="cancel">Cancel</button></p></section>` : '<p><button class="primary" data-aa="new">Add a player</button></p>';
+  return `<div class="band board"><div class="wrap"><h1>Players</h1></div></div><div class="band"><div class="wrap">${adminTabs('admin-players')}${form}
+    ${table(['', 'Name', 'Gender', N('Born'), 'Plays', N('Matches'), ''], list.map((p) => tr([photo(p.id), `${plink(p.id)}${p.nicknames?.length ? `<br><span class="dim">${esc(p.nicknames.join(', '))}</span>` : ''}`,
+      esc(GENDERS.find(([v]) => v === (p.gender ?? ''))?.[1] ?? ''), n(esc(p.birthYear ?? '')), esc(p.hand === 'left' ? 'Left' : 'Right'), n(count(p.id)), `<button class="mini" data-aa="edit" data-v="${esc(p.id)}">Edit</button>`])), 'stack')}
+  </div></div>`;
+}
+
+// Shrink a picture to 240px on its long side so it fits comfortably in the player file.
+function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = 240 / Math.max(img.width, img.height, 1);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * Math.min(1, k)); c.height = Math.round(img.height * Math.min(1, k));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = () => reject(new Error('That file could not be read as a picture.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function adminPlayerAct(b) {
+  const A = ui.adminP;
+  const a = b.dataset.aa;
+  if (a === 'new') { A.editing = 'new'; A.form = blankPlayerForm(); A.dupes = []; A.errors = []; }
+  else if (a === 'edit') {
+    const p = DB.players.get(b.dataset.v);
+    A.editing = p.id; A.dupes = []; A.errors = [];
+    A.form = { firstName: p.firstName ?? '', lastName: p.lastName ?? '', nicknames: (p.nicknames || []).join(', '), gender: p.gender ?? '', birthYear: p.birthYear ?? '', hand: p.hand ?? 'right', photo: p.photo ?? null };
+  } else if (a === 'cancel') { A.editing = null; }
+  else if (a === 'nophoto') { A.form.photo = null; }
+  else if (a === 'save' || a === 'force') {
+    const F = A.form;
+    A.errors = [];
+    if (!F.firstName.trim()) A.errors.push('Add a first name.');
+    const by = F.birthYear === '' ? null : Number(F.birthYear);
+    if (by != null && !(by > 1900 && by <= new Date().getFullYear())) A.errors.push('The year of birth looks wrong.');
+    if (A.errors.length) { route(); return; }
+    const fields = { firstName: F.firstName.trim(), lastName: F.lastName.trim(), nicknames: F.nicknames.split(',').map((x) => x.trim()).filter(Boolean), gender: F.gender || null, birthYear: by, hand: F.hand, photo: F.photo };
+    if (A.editing === 'new') {
+      if (a === 'save') { A.dupes = similarPlayers(`${fields.firstName} ${fields.lastName}`.trim()); if (A.dupes.length) { route(); return; } }
+      const p = withNames({ id: nextId('P', DB.players.keys()), ...fields, dateAdded: todayIso(), active: true });
+      DB.players.set(p.id, p);
+    } else {
+      DB.players.set(A.editing, withNames({ ...DB.players.get(A.editing), ...fields }));
+    }
+    A.editing = null; A.dupes = [];
+    persist(DB.backend.savePlayers([...DB.players.values()]));
+  }
+  route();
+}
+
+const blankCourtForm = () => ({ name: '', city: '', state: '', setting: 'outdoor' });
+function courtFields(F, attr) {
+  return `<div class="row"><label class="wide">Court name<input ${attr}="name" value="${esc(F.name)}" autocomplete="off"></label></div>
+    <div class="row"><label>City<input ${attr}="city" value="${esc(F.city)}"></label><label>State<input ${attr}="state" value="${esc(F.state)}" maxlength="2" style="width:5em"></label>
+    <label>Setting<select ${attr}="setting"><option value="outdoor"${F.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${F.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>`;
+}
+function adminCourtsView() {
+  const A = (ui.adminC ??= { editing: null, form: blankCourtForm(), errors: [] });
+  const count = (c) => DB.matches.filter((m) => m.venue?.courtId === c.id || (!m.venue?.courtId && m.venue?.court === c.name)).length;
+  const form = A.editing ? `<section class="newp"><h3>${A.editing === 'new' ? 'New court' : 'Edit court'}</h3>${courtFields(A.form, 'data-ac')}
+    ${A.errors.map((e) => `<p class="flag">${esc(e)}</p>`).join('')}
+    <p><button class="primary" data-ca="save">Save court</button> <button class="mini" data-ca="cancel">Cancel</button></p></section>` : '<p><button class="primary" data-ca="new">Add a court</button></p>';
+  return `<div class="band board"><div class="wrap"><h1>Courts</h1></div></div><div class="band"><div class="wrap">${adminTabs('admin-courts')}${form}
+    ${table(['Court', 'City', 'State', 'Setting', N('Matches'), ''], [...DB.courts].sort((a, b) => a.name.localeCompare(b.name)).map((c) => tr([esc(c.name), esc(c.city), esc(c.state), c.setting === 'indoor' ? 'Indoor' : 'Outdoor', n(count(c)), `<button class="mini" data-ca="edit" data-v="${esc(c.id)}">Edit</button>`])), 'stack')}
+  </div></div>`;
+}
+function adminCourtAct(b) {
+  const A = ui.adminC;
+  const a = b.dataset.ca;
+  if (a === 'new') { A.editing = 'new'; A.form = blankCourtForm(); A.errors = []; }
+  else if (a === 'edit') { const c = DB.courts.find((x) => x.id === b.dataset.v); A.editing = c.id; A.form = { ...c }; A.errors = []; }
+  else if (a === 'cancel') A.editing = null;
+  else if (a === 'save') {
+    const F = A.form;
+    const name = F.name.trim();
+    A.errors = [];
+    if (!name) A.errors.push('Add the court name.');
+    if (DB.courts.some((c) => c.id !== A.editing && normName(c.name) === normName(name))) A.errors.push('There is already a court with that name.');
+    if (A.errors.length) { route(); return; }
+    const rec = { name, city: F.city.trim(), state: F.state.trim().toUpperCase(), setting: F.setting };
+    if (A.editing === 'new') DB.courts.push({ id: nextId('C', DB.courts.map((c) => c.id)), ...rec });
+    else Object.assign(DB.courts.find((c) => c.id === A.editing), rec);
+    A.editing = null;
+    persist(DB.backend.saveCourts(DB.courts));
+  }
+  route();
+}
+
 // ---------- router ----------
 function route() {
-  const h = location.hash.slice(1) || 'latest';
+  const h = location.hash.slice(1) || 'matches';
   let html; let nav = '';
   if (DB.backend?.kind === 'drive' && !DB.owner) {
     view.innerHTML = ownerView();
     return;
   }
-  if (h === 'latest' || h === '') { nav = 'latest'; html = DB.matches.length ? matchView(DB.matches[0].id) : `<div class="band wrap empty"><h1>No processed matches yet</h1><p>Record a match, then add it under <a href="#new-match">New match</a>. ${DB.pending.length ? `${DB.pending.length} match${DB.pending.length === 1 ? ' is' : 'es are'} waiting for video processing.` : ''}</p></div>`; }
+  if (h === 'latest' || h === '') { nav = 'matches'; html = DB.matches.length ? matchView(DB.matches[0].id) : `<div class="band wrap empty"><h1>No processed matches yet</h1><p>Record a match, then add it under <a href="#admin-match">Admin › Add a match</a>. ${DB.pending.length ? `${DB.pending.length} match${DB.pending.length === 1 ? ' is' : 'es are'} waiting for video processing.` : ''}</p></div>`; }
   else if (h === 'matches') { nav = 'matches'; html = matchesView(); }
   else if (h === 'players') { nav = 'players'; html = playersView(); }
-  else if (h === 'new-match') { nav = 'new'; html = setupView(); }
-  else if (h.startsWith('match-')) { html = matchView(h.slice(6)); nav = DB.matches[0] && h.slice(6) === DB.matches[0].id ? 'latest' : 'matches'; }
+  else if (h === 'admin') { nav = 'admin'; html = adminHome(); }
+  else if (h === 'admin-match' || h === 'new-match') { nav = 'admin'; html = setupView(); }
+  else if (h === 'admin-players') { nav = 'admin'; html = adminPlayersView(); }
+  else if (h === 'admin-courts') { nav = 'admin'; html = adminCourtsView(); }
+  else if (h.startsWith('match-')) { html = matchView(h.slice(6)); nav = 'matches'; }
   else if (h.startsWith('player-')) { nav = 'players'; html = playerView(h.slice(7)); }
   else if (h.startsWith('review-')) {
     nav = 'matches';
@@ -722,7 +935,14 @@ window.addEventListener('hashchange', () => {
 });
 view.addEventListener('click', (ev) => {
   if (ev.target.id === 'dismissErr') { DB.error = null; route(); return; }
+  if (ev.target.dataset.clearmf) { ui.matchFilter = {}; route(); return; }
+  const pp = ev.target.closest('[data-pp]');
+  if (pp) { ui.pp[pp.dataset.pp] = pp.dataset.v; route(); return; }
   if (ev.target.id === 'ownerSave') { saveOwner().catch((e) => { DB.error = e.message; route(); }); return; }
+  const aa = ev.target.closest('[data-aa]');
+  if (aa && ui.adminP) { adminPlayerAct(aa); return; }
+  const ca = ev.target.closest('[data-ca]');
+  if (ca && ui.adminC) { adminCourtAct(ca); return; }
   const su = ev.target.closest('[data-su]');
   if (su && ui.setup) { setupClick(su); return; }
   const ra = ev.target.closest('.review [data-act], .tools [data-act]');
@@ -744,12 +964,23 @@ view.addEventListener('click', (ev) => {
 view.addEventListener('keydown', (ev) => { const r = ev.target.closest?.('tr.go'); if (r && ev.key === 'Enter') location.hash = r.dataset.href; });
 view.addEventListener('input', (ev) => {
   const t = ev.target;
+  if (t.dataset.ap && t.type !== 'file' && ui.adminP) ui.adminP.form[t.dataset.ap] = t.value;
+  if (t.dataset.ac && ui.adminC) ui.adminC.form[t.dataset.ac] = t.value;
+  if (t.dataset.sc && ui.setup) ui.setup.newCourt[t.dataset.sc] = t.value;
   if (t.dataset.s && t.tagName !== 'SELECT' && t.type !== 'file' && setupInput(t)) route();
 });
 view.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.dataset.s && (t.tagName === 'SELECT' || t.type === 'file')) { if (setupInput(t)) route(); return; }
-  if (t.dataset.mf) { ui.matchFilter[t.dataset.mf] = t.value; route(); }
+  if (t.dataset.ap === 'photo' && t.files?.[0]) {
+    shrinkImage(t.files[0]).then((url) => { ui.adminP.form.photo = url; route(); }).catch((e) => { ui.adminP.errors = [e.message]; route(); });
+    return;
+  }
+  if (t.dataset.mf) {
+    ui.matchFilter[t.dataset.mf] = t.value;
+    if (t.dataset.mf === 'player') { ui.matchFilter.partner = ''; ui.matchFilter.opponent = ''; }
+    route();
+  }
   if (t.dataset.pf) { ui.playerFilter[t.dataset.pf] = t.value; route(); }
 });
 

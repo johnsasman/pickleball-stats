@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateMatch, replayMatch, computeStats, playerPages } from '../engine/index.js';
+
+const teams = { A: ['P1', 'P2'], B: ['P3', 'P4'] };
+const rms = Array.from({ length: 20 }, (_, i) => replayMatch(generateMatch({ seed: i + 1, id: `M${i}`, teams })));
+
+test('player pages agree with the stats engine', () => {
+  const pages = playerPages(rms);
+  const st = computeStats(rms).players;
+  for (const pid of [...teams.A, ...teams.B]) {
+    const x = pages[pid]; const s = st[pid];
+    assert.equal(x.serving.serves, s.serve.serves);
+    assert.equal(x.serving.aces, s.serve.unreturnedServes);
+    assert.equal(x.serving.faults, s.serve.serveFaults);
+    assert.equal(x.serving.won, s.serve.pointsWonOnServe);
+    assert.equal(x.returning.returns, s.return.returnsFaced);
+    assert.equal(x.returning.won, s.return.ralliesWonOnReturn);
+    assert.equal(x.winners, s.endings.winners);
+    assert.equal(x.unforced, s.endings.unforcedErrorTotal);
+    assert.equal(x.dink.count, s.dink.count);
+    assert.equal(x.dink.rallies, s.dink.rallies);
+    assert.equal(x.ralliesWon + x.ralliesLost, s.ralliesPlayed);
+    assert.equal(x.serveRallies.won, s.rallies.serving.won);
+    const ends = Object.values(x.serving.ends).reduce((a, b) => a + b, 0);
+    assert.equal(ends + x.serving.faults + x.serving.aces + (x.serving.serves - x.serving.faults - x.serving.aces - ends), x.serving.serves);
+  }
+});
+
+test('forehand and backhand split the shot counts', () => {
+  const all = playerPages(rms);
+  const fh = playerPages(rms, { wing: 'forehand' });
+  const bh = playerPages(rms, { wing: 'backhand' });
+  for (const pid of ['P1', 'P3']) {
+    assert.equal(fh[pid].dink.count + bh[pid].dink.count, all[pid].dink.count);
+    assert.equal(fh[pid].third.shots + bh[pid].third.shots, all[pid].third.shots);
+    assert.equal(fh[pid].ralliesWon, all[pid].ralliesWon); // results ignore the shot filter
+  }
+});

@@ -19,20 +19,22 @@ export function emptyStats() {
   return {
     ralliesPlayed: 0,
     ralliesWon: 0,
+    // Rallies the player's TEAM served or received, won and lost (both partners get the same numbers).
+    rallies: { serving: { won: 0, lost: 0 }, receiving: { won: 0, lost: 0 } },
     serve: {
       serves: 0, serveFaults: 0, serveFaultsByLocation: locCounts(), servesIn: 0, unreturnedServes: 0,
       pointsWonOnServe: 0, pointsWonByLastGoodShot: { 1: 0, 3: 0, 5: 0, '7+': 0 },
       byServerNumber: { 1: { serves: 0, pointsWon: 0 }, 2: { serves: 0, pointsWon: 0 } },
     },
     return: {
-      returnsFaced: 0, servesNotPutBackInPlay: 0, returnErrorsByLocation: locCounts(), returnsIn: 0,
+      returnsFaced: 0, servesNotPutBackInPlay: 0, returnErrors: 0, returnErrorsByLocation: locCounts(), returnsIn: 0,
       ralliesWonOnReturn: 0, ralliesWonByLastGoodShot: { 2: 0, 4: 0, '6+': 0 },
     },
     thirdShot: {
       thirdShots: 0,
       byType: Object.fromEntries([...THIRD_SHOT_TYPES, 'untyped'].map((t) => [t, emptyTypeBlock()])),
     },
-    dink: { count: 0, errors: 0, errorsByLocation: locCounts(), won: 0 },
+    dink: { count: 0, errors: 0, errorsByLocation: locCounts(), won: 0, rallies: 0, ralliesWon: 0 },
     speedup: { count: 0, errors: 0, errorsByLocation: locCounts(), won: 0, ralliesWonAfter: 0 },
     endings: {
       winners: 0, forcedErrors: 0, unforcedErrors: 0, serveFaults: 0,
@@ -66,7 +68,10 @@ function addRally(get, rally, d, teamsOfMatch) {
   for (const pid of [...teamsOfMatch.A, ...teamsOfMatch.B]) {
     const p = get(pid);
     p.ralliesPlayed += 1;
-    if ((teamsOfMatch[d.winnerTeam] || []).includes(pid)) p.ralliesWon += 1;
+    const won = (teamsOfMatch[d.winnerTeam] || []).includes(pid);
+    if (won) p.ralliesWon += 1;
+    const side = (teamsOfMatch[d.servingTeam] || []).includes(pid) ? 'serving' : 'receiving';
+    p.rallies[side][won ? 'won' : 'lost'] += 1;
   }
 
   // Serve and return
@@ -85,7 +90,10 @@ function addRally(get, rally, d, teamsOfMatch) {
       if (N === 1) {
         S.serve.unreturnedServes += 1;
         R.return.servesNotPutBackInPlay += 1;
-        if (isMiss(e) && e.player === d.returner && e.missLocation) R.return.returnErrorsByLocation[e.missLocation] += 1;
+        if (isMiss(e) && e.player === d.returner) {
+          R.return.returnErrors += 1;
+          if (e.missLocation) R.return.returnErrorsByLocation[e.missLocation] += 1;
+        }
       }
     } else {
       R.return.ralliesWonOnReturn += 1;
@@ -109,6 +117,14 @@ function addRally(get, rally, d, teamsOfMatch) {
       b.pointsWon += 1;
       b.pointsWonByLastGoodShot[bucket(N, [3, 5], '7+')] += 1;
     }
+  }
+
+  // Rallies in which a player hit at least one dink
+  const dinkers = new Set(shots.filter((s) => s.type === 'dink' && s.hitter != null).map((s) => s.hitter));
+  for (const pid of dinkers) {
+    const blk = get(pid).dink;
+    blk.rallies += 1;
+    if ((teamsOfMatch[d.winnerTeam] || []).includes(pid)) blk.ralliesWon += 1;
   }
 
   // Dinks and speed-ups, anywhere in the rally
@@ -212,11 +228,18 @@ export function computeStats(replayedMatches, { filter } = {}) {
   for (const rm of replayedMatches) {
     const m = rm.match;
     const mPlayers = new Map();
+    const teamDink = { A: { rallies: 0, ralliesWon: 0 }, B: { rallies: 0, ralliesWon: 0 } };
     for (const g of rm.games) {
       for (const entry of g.rallies) {
         if (filter && !filter(m, g.index, entry)) continue;
         addRally(getFrom(players), entry.rally, entry.derived, m.teams);
         addRally(getFrom(mPlayers), entry.rally, entry.derived, m.teams);
+        for (const team of ['A', 'B']) {
+          if ((entry.rally.shots || []).some((x) => x.type === 'dink' && m.teams[team].includes(x.hitter))) {
+            teamDink[team].rallies += 1;
+            if (entry.derived.winnerTeam === team) teamDink[team].ralliesWon += 1;
+          }
+        }
       }
     }
     perMatch.push({
@@ -229,16 +252,22 @@ export function computeStats(replayedMatches, { filter } = {}) {
     for (const team of ['A', 'B']) {
       const [a, b] = m.teams[team];
       const key = pairKey(a, b);
-      if (!pairs.has(key)) pairs.set(key, { players: [a, b].sort(), matches: 0, stats: emptyStats() });
+      if (!pairs.has(key)) pairs.set(key, { players: [a, b].sort(), matches: 0, stats: emptyStats(), teamDink: { rallies: 0, ralliesWon: 0 } });
       const pr = pairs.get(key);
       pr.matches += 1;
       for (const pid of [a, b]) if (mPlayers.has(pid)) addInto(pr.stats, mPlayers.get(pid));
+      pr.teamDink.rallies += teamDink[team].rallies;
+      pr.teamDink.ralliesWon += teamDink[team].ralliesWon;
     }
   }
   for (const v of pairs.values()) {
     // Rallies played/won are per-player counts; for the pair, report rallies, not player-rallies.
     v.stats.ralliesPlayed /= 2;
     v.stats.ralliesWon /= 2;
+    for (const side of ['serving', 'receiving']) for (const k of ['won', 'lost']) v.stats.rallies[side][k] /= 2;
+    // Pair dink rallies count a rally once even when both partners dinked.
+    v.stats.dink.rallies = v.teamDink.rallies;
+    v.stats.dink.ralliesWon = v.teamDink.ralliesWon;
     v.stats.review.flagged /= 2;
     v.stats.review.edited /= 2;
     finalize(v.stats);

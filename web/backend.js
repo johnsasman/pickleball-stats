@@ -7,6 +7,7 @@
 //     Pickleball/Processed/              original videos, moved here once processed
 //     Pickleball/App/players.json        player database (written by this app)
 //     Pickleball/App/setups.json         match setups waiting for processing (written by this app)
+//     Pickleball/App/courts.json         court list (written by this app)
 //     Pickleball/App/config.json         { ownerId } (written by this app)
 //     Pickleball/App/corrections/<id>.json  a match with review fixes applied (written by this app)
 import { CONFIG } from './config.js';
@@ -25,15 +26,16 @@ export function sampleBackend() {
     async loadAll() {
       const idx = await get('data/index.json');
       const players = await get('data/players.json');
-      for (const p of local.get('pbs-players-added', [])) if (!players.some((q) => q.id === p.id)) players.push(p);
+      for (const p of local.get('pbs-players-added', [])) { const i = players.findIndex((q) => q.id === p.id); if (i >= 0) players[i] = p; else players.push(p); }
       const matches = (await Promise.all(idx.matches.map((id) => get(`data/${id}.json`)))).map((m) => local.get(`pbs-match-${m.id}`, null) ?? m);
-      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []) };
+      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []), courts: local.get('pbs-courts', null) };
     },
     async savePlayers(players) {
-      const base = new Set((await get('data/players.json')).map((p) => p.id));
-      if (!local.set('pbs-players-added', players.filter((p) => !base.has(p.id)))) throw new Error('This browser would not save.');
+      // Sample mode keeps every player record (including edits to the sample players) in this browser.
+      if (!local.set('pbs-players-added', players)) throw new Error('This browser would not save. A photo may be too large.');
     },
     async savePending(pending) { if (!local.set('pbs-pending', pending)) throw new Error('This browser would not save.'); },
+    async saveCourts(courts) { if (!local.set('pbs-courts', courts)) throw new Error('This browser would not save.'); },
     async saveCorrection(m) { if (!local.set(`pbs-match-${m.id}`, m)) throw new Error('This browser would not save.'); },
     async dropCorrection(id) { local.del(`pbs-match-${id}`); return get(`data/${id}.json`); },
     async saveConfig() {},
@@ -168,7 +170,7 @@ export function driveBackend() {
       for (const v of [...inboxV, ...procV]) videos[v.name] = v.webViewLink;
       for (const v of playV) videos[`playback:${v.name}`] = v.webViewLink;
       const readApp = async (name, d) => (files[name] ? readJson(files[name]) : d);
-      const [players, pending, config] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {})]);
+      const [players, pending, config, courts] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {}), readApp('courts.json', null)]);
       const corr = Object.fromEntries(corrFiles.map((f) => [f.name, f.id]));
       for (const f of corrFiles) files[`corrections/${f.name}`] = f.id;
       const matches = [];
@@ -179,10 +181,11 @@ export function driveBackend() {
         matches.push(corr[`${m.id}.json`] ? await readJson(corr[`${m.id}.json`]) : m);
       }));
       const done = new Set(matches.map((m) => m.id));
-      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id)) };
+      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id)), courts };
     },
     async savePlayers(players) { files['players.json'] = await writeJson(F.app, 'players.json', players, files['players.json']); },
     async savePending(pending) { files['setups.json'] = await writeJson(F.app, 'setups.json', pending, files['setups.json']); },
+    async saveCourts(courts) { files['courts.json'] = await writeJson(F.app, 'courts.json', courts, files['courts.json']); },
     async saveConfig(cfg) { files['config.json'] = await writeJson(F.app, 'config.json', cfg, files['config.json']); },
     async saveCorrection(m) {
       const k = `corrections/${m.id}.json`;
