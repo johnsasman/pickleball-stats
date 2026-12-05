@@ -1,0 +1,51 @@
+// Shared vocabulary for the rally data format.
+// Definitions follow the "Pickleball Stat Definitions" doc.
+
+export const TEAMS = ['A', 'B'];
+export const otherTeam = (t) => (t === 'A' ? 'B' : 'A');
+
+// How a rally ended. Exactly one per rally, credited to exactly one player.
+export const ENDING_TYPES = [
+  'winner',               // credited to the hitter of the last good shot (winning team)
+  'forced_error',         // credited to the player who missed (losing team)
+  'unforced_error',       // credited to the player who missed (losing team)
+  'serve_fault',          // credited to the server; last good shot is 0
+  'kitchen_violation',    // credited to the violator (losing team)
+  'two_bounce_violation', // credited to the violator (losing team)
+  'other_violation',      // foot fault, touching the net, hit by the ball (losing team)
+];
+
+// Endings where the credited player's team LOST the rally.
+export const LOSING_ENDINGS = new Set(ENDING_TYPES.filter((t) => t !== 'winner'));
+
+// Endings that are a missed shot and therefore carry a miss location.
+export const MISS_ENDINGS = new Set(['forced_error', 'unforced_error', 'serve_fault']);
+
+// Endings counted in a player's unforced error TOTAL (each also has its own line).
+export const SELF_INFLICTED = new Set([
+  'unforced_error', 'serve_fault', 'kitchen_violation', 'two_bounce_violation', 'other_violation',
+]);
+
+// Miss locations, from the hitter's point of view. 'short' is valid for serves only.
+export const MISS_LOCATIONS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
+
+// Typed shots in version 1.
+export const THIRD_SHOT_TYPES = ['drop', 'drive', 'lob'];
+export const KITCHEN_SHOT_TYPES = ['dink', 'speedup'];
+export const SHOT_TYPES = [...THIRD_SHOT_TYPES, ...KITCHEN_SHOT_TYPES];
+
+// Rates based on fewer attempts than this are flagged as low-sample.
+export const LOW_SAMPLE_N = 20;
+
+// Forehand/backhand at contact, and which half of the court the hitter was on at contact
+// (left/right from that team's own view facing the net).
+export const WINGS = ['forehand', 'backhand'];
+export const COURT_SIDES = ['left', 'right'];
+
+// Category of a shot for breakdowns: serve, return, third-shot type, dink, speedup, or other.
+export function shotCategory(shot, n) {
+  if (n === 1) return 'serve';
+  if (n === 2) return 'return';
+  if (n === 3) return THIRD_SHOT_TYPES.includes(shot.type) ? `third_${shot.type}` : 'third_untyped';
+  return KITCHEN_SHOT_TYPES.includes(shot.type) ? shot.type : 'other';
+}

@@ -1,0 +1,11 @@
+{
+  "name": "pickleball-stats",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Scoring and stats engine for doubles pickleball rally data",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "sample": "node tools/make-sample.js"
+  }
+}

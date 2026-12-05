@@ -1,0 +1,5803 @@
+{
+  "id": "M0001",
+  "date": "2026-12-06",
+  "startTime": "08:30",
+  "venue": {
+    "setting": "outdoor",
+    "court": "Washington Park courts",
+    "city": "Denver",
+    "state": "CO"
+  },
+  "temperatureF": 38,
+  "teams": {
+    "A": [
+      "P0001",
+      "P0002"
+    ],
+    "B": [
+      "P0003",
+      "P0004"
+    ]
+  },
+  "format": {
+    "pointsToWin": 11,
+    "winBy": 2
+  },
+  "synthetic": true,
+  "video": null,
+  "games": [
+    {
+      "start": {
+        "servingTeam": "B",
+        "right": {
+          "A": "P0002",
+          "B": "P0003"
+        }
+      },
+      "rallies": [
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 6.11
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 7.09
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "lob",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 8.27
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 9.28
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 10.94
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 12.64
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 14.41
+            }
+          ],
+          "lastGoodShot": 6,
+          "ending": {
+            "type": "kitchen_violation",
+            "player": "P0004"
+          },
+          "tStart": 5,
+          "tEnd": 15.4,
+          "confidence": {
+            "ending": 0.96
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 40.68
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 41.81
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 43.34
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0002",
+            "missLocation": "wide_right"
+          },
+          "tStart": 39.6,
+          "tEnd": 44.3,
+          "confidence": {
+            "ending": 0.61
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 66.31
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 67.37
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 68.38
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 69.45
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 70.49
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 71.45
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 72.51
+            }
+          ],
+          "lastGoodShot": 6,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0001",
+            "missLocation": "wide_left"
+          },
+          "tStart": 65.2,
+          "tEnd": 73.5,
+          "confidence": {
+            "ending": 0.62
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 99.32
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 100.36
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 101.82
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 102.77
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 103.45
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 103.95
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 98.2,
+          "tEnd": 105,
+          "confidence": {
+            "ending": 0.51
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 130.23
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 131.14
+            }
+          ],
+          "lastGoodShot": 1,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 129.1,
+          "tEnd": 132.1,
+          "confidence": {
+            "ending": 0.73
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 158.31
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 159.33
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 161.08
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 162.08
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 162.98
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 163.53
+            }
+          ],
+          "lastGoodShot": 6,
+          "ending": {
+            "type": "winner",
+            "player": "P0001"
+          },
+          "tStart": 157.1,
+          "tEnd": 164.5,
+          "confidence": {
+            "ending": 0.63
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 183.79
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0004",
+            "missLocation": "net"
+          },
+          "tStart": 182.8,
+          "tEnd": 184.8,
+          "confidence": {
+            "ending": 0.98
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 207.75
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0002",
+            "missLocation": "short"
+          },
+          "tStart": 206.7,
+          "tEnd": 208.7,
+          "confidence": {
+            "ending": 0.72
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 231.33
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 232.24
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 233.19
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 234.36
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 235.33
+            },
+            {
+              "n": 6,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 236.25
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 237.88
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 238.5
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 239.5
+            }
+          ],
+          "lastGoodShot": 8,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 230.4,
+          "tEnd": 240.5,
+          "confidence": {
+            "ending": 0.49
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 259
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 259.92
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "lob",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 260.87
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 261.81
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 262.98
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 264.06
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 265.79
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 267.34
+            },
+            {
+              "n": 9,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 268.96
+            },
+            {
+              "n": 10,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 270.42
+            },
+            {
+              "n": 11,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 272.15
+            },
+            {
+              "n": 12,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 272.81
+            },
+            {
+              "n": 13,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 274.47
+            }
+          ],
+          "lastGoodShot": 12,
+          "ending": {
+            "type": "kitchen_violation",
+            "player": "P0003"
+          },
+          "tStart": 257.9,
+          "tEnd": 275.5,
+          "confidence": {
+            "ending": 0.81
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 301.85
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 303.05
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 304.63
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 305.77
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 307.45
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 308.93
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 310.44
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 312
+            },
+            {
+              "n": 9,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 313.42
+            },
+            {
+              "n": 10,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 314.91
+            },
+            {
+              "n": 11,
+              "hitter": "P0003",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 315.57
+            }
+          ],
+          "lastGoodShot": 11,
+          "ending": {
+            "type": "winner",
+            "player": "P0003"
+          },
+          "tStart": 300.9,
+          "tEnd": 316.6,
+          "confidence": {
+            "ending": 0.82
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 335.71
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 336.73
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 338.14
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 339.29
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 340.85
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 342.41
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 343.91
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 344.48
+            },
+            {
+              "n": 9,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 345.04
+            }
+          ],
+          "lastGoodShot": 9,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 334.6,
+          "tEnd": 346,
+          "confidence": {
+            "ending": 0.8
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 372.21
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 373.33
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 374.42
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 375.34
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 377.13
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 378.55
+            }
+          ],
+          "lastGoodShot": 6,
+          "ending": {
+            "type": "winner",
+            "player": "P0001"
+          },
+          "tStart": 371.1,
+          "tEnd": 379.6,
+          "confidence": {
+            "ending": 0.41
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 399.4
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 400.33
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 401.32
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 402.44
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 403.87
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 405.3
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 406.89
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 407.4
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 409.17
+            },
+            {
+              "n": 10,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 410.77
+            },
+            {
+              "n": 11,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 411.33
+            }
+          ],
+          "lastGoodShot": 10,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 398.4,
+          "tEnd": 412.3,
+          "confidence": {
+            "ending": 0.7
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 440.27
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 441.33
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "lob",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 442.43
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 443.56
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 444.18
+            }
+          ],
+          "lastGoodShot": 4,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0001",
+            "missLocation": "wide_right"
+          },
+          "tStart": 439.1,
+          "tEnd": 445.2,
+          "confidence": {
+            "ending": 0.67
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 469.95
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 470.94
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 471.9
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 472.94
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 473.9
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 474.88
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 476.44
+            }
+          ],
+          "lastGoodShot": 7,
+          "ending": {
+            "type": "winner",
+            "player": "P0003"
+          },
+          "tStart": 469,
+          "tEnd": 477.4,
+          "confidence": {
+            "ending": 0.82
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 499.37
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 500.38
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "lob",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 501.48
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0003",
+            "missLocation": "net"
+          },
+          "tStart": 498.3,
+          "tEnd": 502.5,
+          "confidence": {
+            "ending": 0.64
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 528.85
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 529.81
+            }
+          ],
+          "lastGoodShot": 1,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "long"
+          },
+          "tStart": 527.7,
+          "tEnd": 530.8,
+          "confidence": {
+            "ending": 0.85
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 556.2
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 557.2
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 558.26
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 559.38
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 561.06
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 561.72
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 563.46
+            },
+            {
+              "n": 8,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 564.88
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 566.49
+            },
+            {
+              "n": 10,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 568.12
+            },
+            {
+              "n": 11,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 569.75
+            },
+            {
+              "n": 12,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 571.33
+            },
+            {
+              "n": 13,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 572.95
+            },
+            {
+              "n": 14,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 574.61
+            },
+            {
+              "n": 15,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 576.37
+            },
+            {
+              "n": 16,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 577.9
+            },
+            {
+              "n": 17,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 579.7
+            },
+            {
+              "n": 18,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 581.12
+            },
+            {
+              "n": 19,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 582.73
+            },
+            {
+              "n": 20,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 584.46
+            },
+            {
+              "n": 21,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 585.99
+            },
+            {
+              "n": 22,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 587.7
+            },
+            {
+              "n": 23,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 589.3
+            },
+            {
+              "n": 24,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 589.85
+            }
+          ],
+          "lastGoodShot": 24,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 555.3,
+          "tEnd": 590.8,
+          "confidence": {
+            "ending": 0.58
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 616.31
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 615.4,
+          "tEnd": 617.3,
+          "confidence": {
+            "ending": 0.92
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 642.15
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 643.21
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 644.32
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 645.5
+            },
+            {
+              "n": 5,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 646.13
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 641.1,
+          "tEnd": 647.1,
+          "confidence": {
+            "ending": 0.4
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 668.84
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 669.8
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 671.35
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "long"
+          },
+          "tStart": 667.9,
+          "tEnd": 672.3,
+          "confidence": {
+            "ending": 0.68
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 690.55
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 691.58
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 692.72
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 693.71
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 694.82
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 696.35
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 696.86
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 698.26
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 699.67
+            },
+            {
+              "n": 10,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 701.1
+            },
+            {
+              "n": 11,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 702.61
+            },
+            {
+              "n": 12,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 704.29
+            },
+            {
+              "n": 13,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 705.73
+            },
+            {
+              "n": 14,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 707.38
+            },
+            {
+              "n": 15,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 708.88
+            },
+            {
+              "n": 16,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 710.57
+            }
+          ],
+          "lastGoodShot": 16,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 689.5,
+          "tEnd": 711.6,
+          "confidence": {
+            "ending": 0.72
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 736.94
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 737.91
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "lob",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 738.96
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 740.08
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 741.02
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 742.18
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 743.31
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 744.37
+            }
+          ],
+          "lastGoodShot": 7,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 735.9,
+          "tEnd": 745.4,
+          "confidence": {
+            "ending": 0.8
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 770.49
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0004",
+            "missLocation": "long"
+          },
+          "tStart": 769.5,
+          "tEnd": 771.5,
+          "confidence": {
+            "ending": 0.92
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 796.39
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 797.39
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 798.91
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 799.83
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 800.9
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 801.47
+            }
+          ],
+          "lastGoodShot": 6,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 795.4,
+          "tEnd": 802.5,
+          "confidence": {
+            "ending": 0.63
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 826.2
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 827.22
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 829
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 830.01
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 831.1
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "winner",
+            "player": "P0001"
+          },
+          "tStart": 825.1,
+          "tEnd": 832.1,
+          "confidence": {
+            "ending": 0.8
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 852.71
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 853.65
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 855.32
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 851.7,
+          "tEnd": 856.3,
+          "confidence": {
+            "ending": 0.58
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 876.59
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 877.67
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 879.21
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 880.33
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 881.37
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 882.54
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 883.66
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 884.6
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 885.69
+            }
+          ],
+          "lastGoodShot": 8,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0003",
+            "missLocation": "net"
+          },
+          "tStart": 875.6,
+          "tEnd": 886.7,
+          "confidence": {
+            "ending": 0.51
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 905.22
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 906.34
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "lob",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 907.28
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 908.26
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 910.01
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 911.8
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "long"
+          },
+          "tStart": 904.1,
+          "tEnd": 912.8,
+          "confidence": {
+            "ending": 0.73
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 936.45
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0003",
+            "missLocation": "long"
+          },
+          "tStart": 935.3,
+          "tEnd": 937.5,
+          "confidence": {
+            "ending": 0.64
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 957.5
+            }
+          ],
+          "lastGoodShot": 1,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 956.3,
+          "tEnd": 958.5,
+          "confidence": {
+            "ending": 0.59
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 984.6
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0002",
+            "missLocation": "short"
+          },
+          "tStart": 983.6,
+          "tEnd": 985.6,
+          "confidence": {
+            "ending": 0.93
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1003.88
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1005.02
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1006.6
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1007.8
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1008.79
+            },
+            {
+              "n": 6,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1009.7
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1010.78
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1011.94
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1013.1
+            },
+            {
+              "n": 10,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1014.17
+            },
+            {
+              "n": 11,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1014.74
+            }
+          ],
+          "lastGoodShot": 11,
+          "ending": {
+            "type": "winner",
+            "player": "P0001"
+          },
+          "tStart": 1002.9,
+          "tEnd": 1015.7,
+          "confidence": {
+            "ending": 0.79
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1038.88
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1040.04
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1041.84
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1042.83
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1043.86
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1045.37
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1046.82
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1048.24
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1048.93
+            },
+            {
+              "n": 10,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1050.54
+            },
+            {
+              "n": 11,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1052.21
+            },
+            {
+              "n": 12,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1053.8
+            },
+            {
+              "n": 13,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1055.23
+            }
+          ],
+          "lastGoodShot": 12,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 1037.8,
+          "tEnd": 1056.2,
+          "confidence": {
+            "ending": 0.73
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1083.23
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1084.36
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1085.49
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1086.67
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1088.27
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1088.82
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 1082.1,
+          "tEnd": 1089.8,
+          "confidence": {
+            "ending": 0.58
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1108.68
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0003",
+            "missLocation": "net"
+          },
+          "tStart": 1107.7,
+          "tEnd": 1109.7,
+          "confidence": {
+            "ending": 0.48
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1134.76
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1135.83
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1136.89
+            }
+          ],
+          "lastGoodShot": 3,
+          "ending": {
+            "type": "winner",
+            "player": "P0003"
+          },
+          "tStart": 1133.7,
+          "tEnd": 1137.9,
+          "confidence": {
+            "ending": 0.53
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1162.27
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1163.46
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1164.94
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1165.93
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1166.93
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1167.88
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 1161.2,
+          "tEnd": 1168.9,
+          "confidence": {
+            "ending": 0.95
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        }
+      ]
+    },
+    {
+      "start": {
+        "servingTeam": "A",
+        "right": {
+          "A": "P0001",
+          "B": "P0003"
+        }
+      },
+      "rallies": [
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1307.47
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1308.38
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1309.56
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1310.47
+            },
+            {
+              "n": 5,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1312.18
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1313.9
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "kitchen_violation",
+            "player": "P0004"
+          },
+          "tStart": 1306.4,
+          "tEnd": 1314.9,
+          "confidence": {
+            "ending": 0.85
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1339.31
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1340.22
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1341.27
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1342.33
+            }
+          ],
+          "lastGoodShot": 3,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0004",
+            "missLocation": "long"
+          },
+          "tStart": 1338.3,
+          "tEnd": 1343.3,
+          "confidence": {
+            "ending": 0.66
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1364.3
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1365.42
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "lob",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1366.47
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1367.43
+            },
+            {
+              "n": 5,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1369.03
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1370.64
+            },
+            {
+              "n": 7,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1371.2
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1372.21
+            },
+            {
+              "n": 9,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1373.82
+            },
+            {
+              "n": 10,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1375.22
+            },
+            {
+              "n": 11,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1375.9
+            },
+            {
+              "n": 12,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1376.96
+            },
+            {
+              "n": 13,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1378
+            },
+            {
+              "n": 14,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1379.09
+            },
+            {
+              "n": 15,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1380.23
+            },
+            {
+              "n": 16,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1381.81
+            },
+            {
+              "n": 17,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1383.55
+            },
+            {
+              "n": 18,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1385.24
+            },
+            {
+              "n": 19,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1386.86
+            },
+            {
+              "n": 20,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1388.51
+            }
+          ],
+          "lastGoodShot": 19,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0004",
+            "missLocation": "long"
+          },
+          "tStart": 1363.4,
+          "tEnd": 1389.5,
+          "confidence": {
+            "ending": 0.63
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1408.03
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1409.09
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1410.57
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1411.63
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1413.24
+            },
+            {
+              "n": 6,
+              "hitter": "P0003",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1413.78
+            },
+            {
+              "n": 7,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1415.49
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1416.08
+            }
+          ],
+          "lastGoodShot": 7,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0004",
+            "missLocation": "wide_left"
+          },
+          "tStart": 1407,
+          "tEnd": 1417.1,
+          "confidence": {
+            "ending": 0.85
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1445.21
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1446.37
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1447.4
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0002",
+            "missLocation": "wide_right"
+          },
+          "tStart": 1444,
+          "tEnd": 1448.4,
+          "confidence": {
+            "ending": 0.89
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1472.88
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1473.99
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1475.13
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0003",
+            "missLocation": "long"
+          },
+          "tStart": 1472,
+          "tEnd": 1476.1,
+          "confidence": {
+            "ending": 0.92
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1496.41
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1497.32
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1498.29
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "kitchen_violation",
+            "player": "P0004"
+          },
+          "tStart": 1495.4,
+          "tEnd": 1499.3,
+          "confidence": {
+            "ending": 0.98
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1524.48
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1525.45
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1526.63
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1527.74
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1528.73
+            },
+            {
+              "n": 6,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1529.73
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1530.89
+            },
+            {
+              "n": 8,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1531.93
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1533.05
+            },
+            {
+              "n": 10,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1534.76
+            },
+            {
+              "n": 11,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1536.22
+            },
+            {
+              "n": 12,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1538.01
+            },
+            {
+              "n": 13,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1539.42
+            }
+          ],
+          "lastGoodShot": 12,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 1523.4,
+          "tEnd": 1540.4,
+          "confidence": {
+            "ending": 0.55
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1563.67
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1564.78
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1565.76
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1566.85
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1568.42
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1568.99
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0004",
+            "missLocation": "long"
+          },
+          "tStart": 1562.6,
+          "tEnd": 1570,
+          "confidence": {
+            "ending": 0.43
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1591.13
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1592.32
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1593.45
+            }
+          ],
+          "lastGoodShot": 3,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 1590,
+          "tEnd": 1594.4,
+          "confidence": {
+            "ending": 0.76
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1614.49
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1615.52
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1617.21
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 1613.6,
+          "tEnd": 1618.2,
+          "confidence": {
+            "ending": 0.77
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1644.23
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1645.33
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1646.52
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1647.65
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1648.71
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1650.12
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1651.73
+            },
+            {
+              "n": 8,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1653.15
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1654.63
+            },
+            {
+              "n": 10,
+              "hitter": "P0001",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1655.29
+            },
+            {
+              "n": 11,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1656.39
+            },
+            {
+              "n": 12,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1657.55
+            },
+            {
+              "n": 13,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1658.48
+            },
+            {
+              "n": 14,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1659.45
+            },
+            {
+              "n": 15,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1660.53
+            }
+          ],
+          "lastGoodShot": 14,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0003",
+            "missLocation": "net"
+          },
+          "tStart": 1643.2,
+          "tEnd": 1661.5,
+          "confidence": {
+            "ending": 0.82
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1684.7
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1685.82
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1686.76
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1687.7
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1689.27
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1690.93
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1692.5
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1693.09
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1694.78
+            },
+            {
+              "n": 10,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1696.25
+            }
+          ],
+          "lastGoodShot": 10,
+          "ending": {
+            "type": "winner",
+            "player": "P0001"
+          },
+          "tStart": 1683.6,
+          "tEnd": 1697.3,
+          "confidence": {
+            "ending": 0.41
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1720.37
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1721.29
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1722.41
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1723.38
+            },
+            {
+              "n": 5,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1725.05
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1726.52
+            },
+            {
+              "n": 7,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1728.09
+            },
+            {
+              "n": 8,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1729.72
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1731.4
+            },
+            {
+              "n": 10,
+              "hitter": "P0003",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1732.04
+            },
+            {
+              "n": 11,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1733.48
+            },
+            {
+              "n": 12,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1734.92
+            },
+            {
+              "n": 13,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1736.68
+            },
+            {
+              "n": 14,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1738.21
+            },
+            {
+              "n": 15,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1739.9
+            },
+            {
+              "n": 16,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1740.55
+            },
+            {
+              "n": 17,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1742.34
+            }
+          ],
+          "lastGoodShot": 16,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 1719.5,
+          "tEnd": 1743.3,
+          "confidence": {
+            "ending": 0.64
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1769.36
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1770.42
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1771.95
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1772.97
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1773.99
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1775.49
+            },
+            {
+              "n": 7,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1777.27
+            },
+            {
+              "n": 8,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1778.94
+            },
+            {
+              "n": 9,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1780.51
+            },
+            {
+              "n": 10,
+              "hitter": "P0003",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1781.07
+            },
+            {
+              "n": 11,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1782.49
+            },
+            {
+              "n": 12,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1784.08
+            },
+            {
+              "n": 13,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1785.54
+            },
+            {
+              "n": 14,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1787.12
+            },
+            {
+              "n": 15,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1788.6
+            },
+            {
+              "n": 16,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1790.23
+            },
+            {
+              "n": 17,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1791.79
+            },
+            {
+              "n": 18,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1793.46
+            },
+            {
+              "n": 19,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1795.06
+            },
+            {
+              "n": 20,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1796.52
+            },
+            {
+              "n": 21,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1798.31
+            },
+            {
+              "n": 22,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1799.94
+            },
+            {
+              "n": 23,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1801.62
+            },
+            {
+              "n": 24,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1803.05
+            },
+            {
+              "n": 25,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1804.56
+            }
+          ],
+          "lastGoodShot": 24,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 1768.3,
+          "tEnd": 1805.6,
+          "confidence": {
+            "ending": 0.42
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1832.17
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1833.3
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1834.88
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1835.82
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1837.43
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1838.96
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1840.57
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1842.27
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1844.06
+            },
+            {
+              "n": 10,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1845.79
+            },
+            {
+              "n": 11,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1846.45
+            },
+            {
+              "n": 12,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1847.45
+            },
+            {
+              "n": 13,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1847.96
+            },
+            {
+              "n": 14,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1848.94
+            },
+            {
+              "n": 15,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1849.91
+            }
+          ],
+          "lastGoodShot": 15,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 1831.1,
+          "tEnd": 1850.9,
+          "confidence": {
+            "ending": 0.94
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1870.67
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0003",
+            "missLocation": "short"
+          },
+          "tStart": 1869.6,
+          "tEnd": 1871.7,
+          "confidence": {
+            "ending": 0.97
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1890.93
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1891.93
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1893.12
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1894.02
+            }
+          ],
+          "lastGoodShot": 4,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 1889.9,
+          "tEnd": 1895,
+          "confidence": {
+            "ending": 0.54
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1917.62
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1918.79
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1920.59
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1921.78
+            }
+          ],
+          "lastGoodShot": 4,
+          "ending": {
+            "type": "winner",
+            "player": "P0003"
+          },
+          "tStart": 1916.5,
+          "tEnd": 1922.8,
+          "confidence": {
+            "ending": 0.98
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1942.29
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1943.25
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1944.82
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1945.75
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1946.91
+            },
+            {
+              "n": 6,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1947.96
+            },
+            {
+              "n": 7,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1949.45
+            },
+            {
+              "n": 8,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1950.93
+            },
+            {
+              "n": 9,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1952.33
+            },
+            {
+              "n": 10,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1953.83
+            },
+            {
+              "n": 11,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1955.38
+            },
+            {
+              "n": 12,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1957.03
+            },
+            {
+              "n": 13,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1958.69
+            }
+          ],
+          "lastGoodShot": 12,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0001",
+            "missLocation": "net"
+          },
+          "tStart": 1941.2,
+          "tEnd": 1959.7,
+          "confidence": {
+            "ending": 0.96
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1979.76
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1980.92
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1982.55
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1983.71
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 1985.14
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1986.7
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 1988.34
+            },
+            {
+              "n": 8,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 1990.12
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 1990.74
+            }
+          ],
+          "lastGoodShot": 9,
+          "ending": {
+            "type": "winner",
+            "player": "P0003"
+          },
+          "tStart": 1978.6,
+          "tEnd": 1991.7,
+          "confidence": {
+            "ending": 0.65
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2017.24
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2018.22
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2019.63
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2020.57
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2022.07
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2022.63
+            }
+          ],
+          "lastGoodShot": 6,
+          "ending": {
+            "type": "winner",
+            "player": "P0002"
+          },
+          "tStart": 2016.2,
+          "tEnd": 2023.6,
+          "confidence": {
+            "ending": 0.62
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2047.71
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2048.86
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2049.94
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2050.88
+            }
+          ],
+          "lastGoodShot": 3,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 2046.6,
+          "tEnd": 2051.9,
+          "confidence": {
+            "ending": 0.53
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2072.47
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2073.4
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2074.42
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2075.42
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2076.35
+            },
+            {
+              "n": 6,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2077.3
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2078.79
+            },
+            {
+              "n": 8,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2080.2
+            },
+            {
+              "n": 9,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2080.83
+            },
+            {
+              "n": 10,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2082.47
+            },
+            {
+              "n": 11,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2084.18
+            },
+            {
+              "n": 12,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2085.97
+            },
+            {
+              "n": 13,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2087.59
+            },
+            {
+              "n": 14,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2089.01
+            }
+          ],
+          "lastGoodShot": 13,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0001",
+            "missLocation": "wide_left"
+          },
+          "tStart": 2071.5,
+          "tEnd": 2090,
+          "confidence": {
+            "ending": 0.94
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2116.83
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2118.02
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2119.67
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2120.63
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2121.58
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2122.57
+            },
+            {
+              "n": 7,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2124.11
+            },
+            {
+              "n": 8,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2125.88
+            },
+            {
+              "n": 9,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2127.43
+            },
+            {
+              "n": 10,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2129.01
+            },
+            {
+              "n": 11,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2130.8
+            },
+            {
+              "n": 12,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2132.32
+            },
+            {
+              "n": 13,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2133.75
+            },
+            {
+              "n": 14,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2135.37
+            },
+            {
+              "n": 15,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2135.95
+            },
+            {
+              "n": 16,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2137.67
+            }
+          ],
+          "lastGoodShot": 15,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0001",
+            "missLocation": "wide_left"
+          },
+          "tStart": 2115.7,
+          "tEnd": 2138.7,
+          "confidence": {
+            "ending": 0.69
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2161.42
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2162.45
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2163.47
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2164.64
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2165.66
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2166.7
+            },
+            {
+              "n": 7,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2167.69
+            },
+            {
+              "n": 8,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2169.15
+            },
+            {
+              "n": 9,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2170.78
+            },
+            {
+              "n": 10,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2172.43
+            }
+          ],
+          "lastGoodShot": 10,
+          "ending": {
+            "type": "winner",
+            "player": "P0001"
+          },
+          "tStart": 2160.4,
+          "tEnd": 2173.4,
+          "confidence": {
+            "ending": 0.97
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2196.54
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2197.69
+            },
+            {
+              "n": 3,
+              "hitter": "P0001",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2199.12
+            },
+            {
+              "n": 4,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2200.15
+            },
+            {
+              "n": 5,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2200.66
+            }
+          ],
+          "lastGoodShot": 4,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 2195.6,
+          "tEnd": 2201.7,
+          "confidence": {
+            "ending": 0.77
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2227.83
+            }
+          ],
+          "lastGoodShot": 0,
+          "ending": {
+            "type": "serve_fault",
+            "player": "P0002",
+            "missLocation": "wide_right"
+          },
+          "tStart": 2226.8,
+          "tEnd": 2228.8,
+          "confidence": {
+            "ending": 0.98
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2247.5
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2248.57
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2249.64
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2250.83
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2251.86
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 2246.5,
+          "tEnd": 2252.9,
+          "confidence": {
+            "ending": 0.84
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2278.31
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2279.5
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2281.06
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2282.02
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2283.17
+            }
+          ],
+          "lastGoodShot": 4,
+          "ending": {
+            "type": "forced_error",
+            "player": "P0004",
+            "missLocation": "net"
+          },
+          "tStart": 2277.2,
+          "tEnd": 2284.2,
+          "confidence": {
+            "ending": 0.94
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2308.36
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2309.35
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drive",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2310.32
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2311.44
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2312.51
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2313.7
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "long"
+          },
+          "tStart": 2307.3,
+          "tEnd": 2314.7,
+          "confidence": {
+            "ending": 0.73
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2334.81
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2335.87
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2336.83
+            }
+          ],
+          "lastGoodShot": 3,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 2333.7,
+          "tEnd": 2337.8,
+          "confidence": {
+            "ending": 0.9
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2356.91
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2357.85
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "lob",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2358.95
+            }
+          ],
+          "lastGoodShot": 2,
+          "ending": {
+            "type": "two_bounce_violation",
+            "player": "P0004"
+          },
+          "tStart": 2356,
+          "tEnd": 2360,
+          "confidence": {
+            "ending": 0.79
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2385.11
+            },
+            {
+              "n": 2,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2386.16
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drop",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2387.57
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2388.7
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2389.63
+            },
+            {
+              "n": 6,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2391.29
+            },
+            {
+              "n": 7,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2393.01
+            },
+            {
+              "n": 8,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2394.8
+            },
+            {
+              "n": 9,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2396.22
+            },
+            {
+              "n": 10,
+              "hitter": "P0004",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2396.82
+            }
+          ],
+          "lastGoodShot": 10,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 2384,
+          "tEnd": 2397.8,
+          "confidence": {
+            "ending": 0.55
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2423.66
+            },
+            {
+              "n": 2,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2424.81
+            },
+            {
+              "n": 3,
+              "hitter": "P0002",
+              "type": "drive",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2425.76
+            },
+            {
+              "n": 4,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2426.73
+            },
+            {
+              "n": 5,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2428.36
+            },
+            {
+              "n": 6,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2430.04
+            },
+            {
+              "n": 7,
+              "hitter": "P0002",
+              "type": "speedup",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2430.69
+            },
+            {
+              "n": 8,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2432.36
+            },
+            {
+              "n": 9,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2434.08
+            },
+            {
+              "n": 10,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2435.54
+            },
+            {
+              "n": 11,
+              "hitter": "P0001",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2436.96
+            },
+            {
+              "n": 12,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2438.74
+            },
+            {
+              "n": 13,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2440.18
+            },
+            {
+              "n": 14,
+              "hitter": "P0004",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2441.75
+            }
+          ],
+          "lastGoodShot": 14,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 2422.7,
+          "tEnd": 2442.8,
+          "confidence": {
+            "ending": 0.5
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2462.72
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2463.63
+            },
+            {
+              "n": 3,
+              "hitter": "P0004",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2465.08
+            },
+            {
+              "n": 4,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2466.12
+            },
+            {
+              "n": 5,
+              "hitter": "P0004",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2467.14
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "winner",
+            "player": "P0004"
+          },
+          "tStart": 2461.8,
+          "tEnd": 2468.1,
+          "confidence": {
+            "ending": 0.85
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2490.09
+            },
+            {
+              "n": 2,
+              "hitter": "P0002",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "left",
+              "t": 2491.17
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "lob",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2492.28
+            }
+          ],
+          "lastGoodShot": 3,
+          "ending": {
+            "type": "winner",
+            "player": "P0003"
+          },
+          "tStart": 2488.9,
+          "tEnd": 2493.3,
+          "confidence": {
+            "ending": 0.4
+          },
+          "review": {
+            "flagged": true,
+            "edited": false
+          }
+        },
+        {
+          "shots": [
+            {
+              "n": 1,
+              "hitter": "P0003",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2514.18
+            },
+            {
+              "n": 2,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2515.21
+            },
+            {
+              "n": 3,
+              "hitter": "P0003",
+              "type": "drop",
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2516.93
+            },
+            {
+              "n": 4,
+              "hitter": "P0001",
+              "type": null,
+              "wing": "forehand",
+              "courtSide": "right",
+              "t": 2517.93
+            },
+            {
+              "n": 5,
+              "hitter": "P0003",
+              "type": "dink",
+              "wing": "backhand",
+              "courtSide": "right",
+              "t": 2519.7
+            },
+            {
+              "n": 6,
+              "hitter": "P0002",
+              "type": "dink",
+              "wing": "forehand",
+              "courtSide": "left",
+              "t": 2521.13
+            }
+          ],
+          "lastGoodShot": 5,
+          "ending": {
+            "type": "unforced_error",
+            "player": "P0002",
+            "missLocation": "net"
+          },
+          "tStart": 2513.1,
+          "tEnd": 2522.1,
+          "confidence": {
+            "ending": 0.96
+          },
+          "review": {
+            "flagged": false,
+            "edited": false
+          }
+        }
+      ]
+    }
+  ]
+}
