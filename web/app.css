@@ -157,7 +157,7 @@ tr.alt td:first-child{background:var(--panel)}
 td.lt,th.lt{text-align:left!important}
 .form label.check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px}.form label.check input{min-height:0;width:20px;height:20px}
 /* Review: shots and ending on the left, video on the right (sticky, so it stays beside the shots) */
-.rv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,38%);gap:24px;align-items:start}
+.rv-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(min(320px,100%),38%);gap:24px;align-items:start}
 .rv-side{position:sticky;top:8px}
 .rv-side .video{margin-bottom:8px}
 .rv-main section{margin-bottom:18px}
@@ -200,11 +200,25 @@ th.n .sortb{align-items:flex-end}
 .drill{border:2px solid var(--purple);border-radius:14px;padding:14px 16px;margin:18px 0;background:var(--bg)}
 .drill-h{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .drill-h h2{margin:0}
-.drill-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,44%);gap:18px;align-items:start;margin-top:10px}
+.drill-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(min(320px,100%),44%);gap:18px;align-items:start;margin-top:10px}
 .drill-list{max-height:70vh;overflow:auto}
 .drill-v{position:sticky;top:8px}
 .dr{display:grid;grid-template-columns:auto 110px minmax(0,1fr) minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:4px 0;border-top:1px solid var(--line);font-size:13px}
-@media(max-width:700px){.dr{grid-template-columns:auto 1fr auto}.dr>span:nth-of-type(3){display:none}}
+@media(max-width:700px){.dr{grid-template-columns:auto auto minmax(0,1fr) auto}.dr>span:nth-of-type(3){display:none}}
 .dr .jump{margin:0;min-height:32px;padding:3px 10px;font-size:13px}
 .dr .mini{text-decoration:none;min-height:28px;display:inline-flex;align-items:center}
 @media(max-width:900px){.drill-g{grid-template-columns:1fr}.drill-v{order:-1;position:static}}
+/* Video always fits the screen: full width of its column, never taller than the screen (phone portrait or landscape) */
+video.video{display:block;width:100%;max-width:100%;height:auto;max-height:calc(100svh - 24px);padding:0;object-fit:contain}
+.rv-side,.drill-v{min-width:0}
+@media(max-width:900px){.rv-grid,.drill-g{grid-template-columns:minmax(0,1fr)}}
+/* Phone turned sideways: shots on the left, video on the right, video stays in view while scrolling */
+@media(orientation:landscape) and (max-height:520px){
+  .rv-grid{grid-template-columns:minmax(0,1fr) minmax(0,48%);gap:12px}
+  .rv-side{order:0;position:sticky;top:4px}
+  .drill-g{grid-template-columns:minmax(0,1fr) minmax(0,48%);gap:12px}
+  .drill-v{order:0;position:sticky;top:4px}
+  .drill-list{max-height:none}
+  .dr{grid-template-columns:auto auto minmax(0,1fr) auto}.dr>span:nth-of-type(3){display:none}
+  video.video{max-height:calc(100svh - 16px)}
+}
