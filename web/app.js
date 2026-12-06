@@ -121,6 +121,14 @@ async function saveOwner() {
 }
 
 // ---------- match view ----------
+// The match video, played inside the app (streamed from Drive through sw.js), else a link to it in Drive.
+function videoBox(m, start, fallback) {
+  const src = m.video?.url || DB.backend?.videoSrc?.(m);
+  const t = start != null ? `#t=${Math.max(0, start - 1)}` : '';
+  if (src) return `<video id="vid" class="video" controls playsinline preload="metadata" src="${esc(src)}${t}"></video>`;
+  const vlink = DB.backend?.videoLink(m);
+  return `<div class="video" id="vid">${vlink ? `<a class="vlink" href="${esc(vlink)}" target="_blank" rel="noopener">Open the video in Google Drive</a>` : esc(fallback)}</div>`;
+}
 function matchView(id) {
   const rm = DB.rm.get(id);
   if (!rm) return `<div class="band wrap empty">No match with id ${esc(id)}.</div>`;
@@ -132,10 +140,7 @@ function matchView(id) {
   const flagged = rm.games.flatMap((gm) => gm.rallies).filter((e) => e.rally.review?.flagged).length;
   const errs = rm.issues.filter((i) => i.severity === 'error').length;
   const pairStats = (t) => st.pairs[pairKey(...m.teams[t])]?.stats;
-  const vlink = DB.backend?.videoLink(m);
-  const vid = m.video?.url
-    ? `<video id="vid" class="video" controls preload="metadata" src="${esc(m.video.url)}"></video>`
-    : `<div class="video" id="vid">${vlink ? `<a class="vlink" href="${esc(vlink)}" target="_blank" rel="noopener">Open the video in Google Drive</a>` : 'Video plays here once this match comes from your Google Drive. Pick a rally below to jump to its moment.'}</div>`;
+  const vid = videoBox(m, null, 'Video plays here once this match comes from your Google Drive. Pick a rally below to jump to its moment.');
 
   const lgsBars = (t) => {
     const won = rallies.filter((e) => e.derived.winnerTeam === t);
@@ -538,7 +543,8 @@ function reviewView() {
       <button class="jump" data-act="next" ${R.pos >= R.queue.length - 1 ? 'disabled' : ''}>Skip</button></div>
     <div class="grid2">
       <section>
-        <div class="video" id="vid">Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.</div>
+        ${videoBox(m, Number(x.tStart) || 0, `Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.`)}
+        ${x.tStart != null ? `<p><button class="jump" data-t="${Number(x.tStart) || 0}">Replay this rally</button></p>` : ''}
         <p>${nm(d.server)} serves (server ${d.serverNumber}) to ${nm(d.returner)}.</p>
         <div class="why">${conf ? `<p><b>Why it's here:</b> the system is only ${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(i.message)}</p>`).join('') : '<p class="ok">No consistency problems.</p>'}</div>
       </section>
@@ -999,7 +1005,21 @@ function route() {
     html = reviewView();
   }
   else { html = '<div class="band wrap empty">Page not found.</div>'; }
+  // Keep a playing video across redraws (each tap in review redraws the page) when the new page shows the same video.
+  const oldVid = document.querySelector('video#vid');
+  const wasPlaying = oldVid && !oldVid.paused;
   view.innerHTML = (DB.error ? `<div class="band wrap"><div class="flagbar errbar">${esc(DB.error)} <button class="hbtn" id="dismissErr">Dismiss</button></div></div>` : '') + html;
+  const newVid = document.querySelector('video#vid');
+  const base = (v) => v.getAttribute('src').split('#')[0];
+  const at = (v) => v.dataset.at ?? (v.getAttribute('src').split('#t=')[1] || '');
+  if (oldVid && newVid && base(oldVid) === base(newVid)) {
+    const t = at(newVid);
+    const moved = t !== at(oldVid);
+    newVid.replaceWith(oldVid);
+    oldVid.dataset.at = t;
+    if (moved && t) oldVid.currentTime = Number(t);  // review moved to another rally: go to its start
+    if (wasPlaying && oldVid.paused) oldVid.play().catch(() => {});
+  }
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
@@ -1040,7 +1060,7 @@ view.addEventListener('click', (ev) => {
   if (j) {
     const v = document.getElementById('vid');
     const t = Number(j.dataset.t);
-    if (v?.tagName === 'VIDEO') { v.currentTime = t; v.play().catch(() => {}); }
+    if (v?.tagName === 'VIDEO') { v.currentTime = Math.max(0, t - 1); v.play().catch(() => {}); }
     else if (v) v.textContent = `With video loaded, playback would start at ${mt(t)}.`;
     v?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
@@ -1070,6 +1090,14 @@ view.addEventListener('change', (ev) => {
   }
   if (t.dataset.pf) { ui.playerFilter[t.dataset.pf] = t.value; route(); }
 });
+
+// Video playback helper (see sw.js): it asks the page for the Google sign-in when it needs one.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'need-token') e.ports[0]?.postMessage({ token: driveAuth.token() }); });
+  // The first visit has no helper yet; once it takes over, redraw so videos can play in the app.
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (DB.backend?.kind === 'drive') route(); });
+}
 
 load().catch(async (e) => {
   const msg = e.code === 'auth' ? e.message : `Could not load your Drive data: ${e.message}`;

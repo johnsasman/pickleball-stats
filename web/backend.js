@@ -41,6 +41,7 @@ export function sampleBackend() {
     async saveCorrection(m) { if (!local.set(`pbs-match-${m.id}`, m)) throw new Error('This browser would not save.'); },
     async dropCorrection(id) { local.del(`pbs-match-${id}`); return get(`data/${id}.json`); },
     async saveConfig() {},
+    videoSrc() { return null; },
     videoLink() { return null; },
   };
 }
@@ -64,6 +65,7 @@ function loadGis() {
 }
 
 export const driveAuth = {
+  token: () => (auth.token && auth.expires > Date.now() + 60_000 ? auth.token : null),
   hasToken: () => !!auth.token && auth.expires > Date.now() + 60_000,
   wasConnected: () => local.get('pbs-drive', false),
   // Must be called from a click so the browser allows Google's sign-in popup.
@@ -152,6 +154,7 @@ export function driveBackend() {
   const F = {};       // folder ids
   const files = {};   // app file ids by name, so saves update in place
   const videos = {};  // video file name -> webViewLink
+  const videoIds = {}; // video file name -> Drive file id, for playing inside the app
   const originals = {};
   return {
     kind: 'drive',
@@ -169,8 +172,8 @@ export function driveBackend() {
         jsonFiles(F.app), jsonFiles(F.matches), jsonFiles(F.corr), vidsIn(F.inbox), vidsIn(fp), vidsIn(fv),
       ]);
       for (const f of appFiles) files[f.name] = f.id;
-      for (const v of [...inboxV, ...procV]) videos[v.name] = v.webViewLink;
-      for (const v of playV) videos[`playback:${v.name}`] = v.webViewLink;
+      for (const v of [...inboxV, ...procV]) { videos[v.name] = v.webViewLink; videoIds[v.name] = v.id; }
+      for (const v of playV) { videos[`playback:${v.name}`] = v.webViewLink; videoIds[`playback:${v.name}`] = v.id; }
       const readApp = async (name, d) => (files[name] ? readJson(files[name]) : d);
       const [players, pending, config, courts, deleted] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {}), readApp('courts.json', null), readApp('deleted.json', [])]);
       const gone = new Set(deleted);
@@ -200,6 +203,11 @@ export function driveBackend() {
       const k = `corrections/${id}.json`;
       if (files[k]) { await gfetch(`${API}/files/${files[k]}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); delete files[k]; }
       return readJson(originals[id]);
+    },
+    // In-app playback goes through sw.js. Prefer the notebook's 720p MP4 copy: iPhone originals (HEVC .mov) don't play in every browser.
+    videoSrc(m) {
+      const id = (m.video?.playback && videoIds[`playback:${m.video.playback}`]) || (/\.mp4$/i.test(m.video?.fileName ?? '') && videoIds[m.video.fileName]) || null;
+      return id && navigator.serviceWorker?.controller ? `drive-video/${id}` : null;
     },
     videoLink(m) {
       return (m.video?.playback && videos[`playback:${m.video.playback}`]) || (m.video?.fileName && videos[m.video.fileName]) || null;
