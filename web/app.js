@@ -614,8 +614,12 @@ function reviewAct(btn) {
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
   else if (act === 'ins') {
     const a = x.shots[i]; const b = x.shots[i + 1];
-    const t = a.t != null ? +(b?.t != null ? (a.t + b.t) / 2 : a.t + 1).toFixed(2) : null;
-    x.shots.splice(i + 1, 0, { n: i + 2, t, hitter: null, type: null, wing: null, courtSide: a.courtSide });
+    // If the video is paused between the two shots, use its time: a real hit time is what lets the notebook learn
+    // which sounds it missed. Otherwise guess the midpoint.
+    const vt = document.querySelector('video#vid')?.currentTime;
+    const fromVideo = vt != null && a.t != null && vt > a.t && (b?.t == null || vt < b.t) && vt - a.t < 5;
+    const t = fromVideo ? +vt.toFixed(2) : a.t != null ? +(b?.t != null ? (a.t + b.t) / 2 : a.t + 1).toFixed(2) : null;
+    x.shots.splice(i + 1, 0, { n: i + 2, t, tFrom: fromVideo ? 'video' : 'guess', added: true, hitter: null, type: null, wing: null, courtSide: a.courtSide });
     fixTeams(i + 1);
   } else if (act === 'del') { x.shots.splice(i, 1); fixTeams(i); }
   else if (act === 'lgs') {
