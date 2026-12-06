@@ -217,9 +217,41 @@ class InferenceTests(unittest.TestCase):
             scores = [(s["A"], s["B"]) for s in node_validate(match)["finalScores"]]
             self.assertEqual(scores, [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth])
 
+    def test_video_starting_mid_game(self):
+        good = 0
+        for seed in range(1, 5):
+            data = node("synth", str(seed))
+            m, truth = data["match"], data["truth"]
+            rng = random.Random(seed)
+            clips = []
+            for gi, (g, tg) in enumerate(zip(m["games"], truth)):
+                for ri, (r, tr) in enumerate(zip(g["rallies"], tg["rallies"])):
+                    if gi == 0 and ri < 9:
+                        continue  # the camera started at rally 10
+                    clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": [{"t": s["t"]} for s in r["shots"]], "obs": observe(tr, r["shots"], rng)})
+            from pipeline.identity import label_looks
+            label_looks(clips)
+            # the score call when the camera started, as the player would type it at setup
+            mid = node_score_call(m, 9)
+            setup = {"id": m["id"], "date": m["date"], "teams": TEAMS, "format": {**m["format"], "gamesToWin": 2}, "firstGameStart": None, "midGame": True, "midGameStart": mid}
+            match, _ = infer_match(clips, setup)
+            got = [(x["A"], x["B"]) for x in node_validate(match)["finalScores"]]
+            good += got == [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth]
+        self.assertGreaterEqual(good, 3, f"mid-game start: final scores right in {good}/4")
+
     def test_junk_clips_are_ignored(self):
         match, summary, *_ = self.run_seed(4, junk=4, drop=0)
         self.assertGreaterEqual(summary["ignoredClips"], 3)
+
+
+def node_score_call(m, rally_index):
+    """Score call before rally N of game 1, replayed with the Python scoring."""
+    g = m["games"][0]
+    st = start_state(TEAMS, g["start"]["servingTeam"], g["start"]["right"])
+    for r in g["rallies"][:rally_index]:
+        st = apply(st, "servers" if r["lastGoodShot"] % 2 == 1 else "receivers", TEAMS)
+    i = 0 if st.serving == "A" else 1
+    return {"servingTeam": st.serving, "call": f"{st.score[i]}-{st.score[1 - i]}-{st.number}"}
 
 
 def node_validate(match):

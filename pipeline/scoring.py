@@ -21,11 +21,19 @@ class State(NamedTuple):
     winner: str | None = None
 
 
-def start_state(teams: dict, serving: str, right: dict) -> State:
+def start_state(teams: dict, serving: str, right: dict, score=(0, 0), number: int = 2, server: str | None = None) -> State:
     for t in "AB":
         if right[t] not in teams[t]:
             raise ValueError(f"{right[t]} is not on team {t}")
-    return State(serving, 2, right[serving], (0, 0), (right["A"], right["B"]))
+    return State(serving, number, server or right[serving], tuple(score), (right["A"], right["B"]))
+
+
+def start_record(s: State) -> dict:
+    """The match file's game start for a state (plain 0-0-2 starts keep the short form)."""
+    rec = {"servingTeam": s.serving, "right": {"A": s.right[0], "B": s.right[1]}}
+    if s.score != (0, 0) or s.number != 2 or s.server != rec["right"][s.serving]:
+        rec.update({"score": {"A": s.score[0], "B": s.score[1]}, "serverNumber": s.number, "server": s.server})
+    return rec
 
 
 def partner(teams: dict, pid: str) -> str:

@@ -681,7 +681,11 @@ function setupView() {
       <div class="grid2"><div><h3>Camera-side team</h3>${slot('A', 0)}${slot('A', 1)}</div><div><h3>Far-side team</h3>${slot('B', 0)}${slot('B', 1)}</div></div>
       ${shirtClash ? '<p class="flag">Two players have the same shirt color. Different colors are what lets the video tell them apart.</p>' : ''}
     </section>
-    <section><h2>First game</h2><div class="row">
+    <section><h2>First game</h2>
+      <label class="check"><input type="checkbox" data-s="midGame"${S.midGame ? ' checked' : ''}> The video starts in the middle of a game</label>
+      ${S.midGame ? `<div class="row"><label>Serving when the video starts<select data-s="mgServing"><option value="">Not sure</option><option value="A"${S.mgServing === 'A' ? ' selected' : ''}>Camera-side team</option><option value="B"${S.mgServing === 'B' ? ' selected' : ''}>Far-side team</option></select></label>
+      <label>Score call at that serve<input data-s="mgCall" placeholder="4-2-1" value="${esc(S.mgCall || '')}"></label></div>
+      <p class="dim">Serving team's score, then the other team's, then server 1 or 2. The video can see who stands where but not the score itself, so this call is what lets it keep score. You can skip the two choices below.</p>` : ''}<div class="row">
       <label>First server<select data-s="firstServer" ${all4 ? '' : 'disabled'}><option value="">Choose</option>${chosen.map((p) => `<option value="${esc(p)}"${S.firstServer === p ? ' selected' : ''}>${nm(p)}</option>`).join('')}</select></label>
       <label>Receiving team: who starts on the right?<select data-s="receiverRight" ${recv.length ? '' : 'disabled'}><option value="">Choose</option>${recv.map((p) => `<option value="${esc(p)}"${S.receiverRight === p ? ' selected' : ''}>${nm(p)}</option>`).join('')}</select></label></div>
       <p class="dim">The first server always starts on the right, at 0-0-2. Later games are picked up from the video.</p>
@@ -713,6 +717,8 @@ function setupInput(t) {
   if (k.startsWith('np-')) { S.newP[k.slice(3)] = t.value; return false; }
   if (['date', 'startTime', 'temperatureF', 'answer', 'notes'].includes(k)) { S[k] = t.value; return false; }
   if (k === 'courtId') { S.courtId = t.value; return true; }
+  if (k === 'midGame') { S.midGame = t.checked; return true; }
+  if (k === 'mgServing' || k === 'mgCall') { S[k] = t.value; return false; }
   if (k === 'pointsToWin' || k === 'gamesToWin') { S[k] = Number(t.value); return false; }
   if (k === 'slot') {
     const [team, i] = [t.dataset.k[0], Number(t.dataset.k[1])];
@@ -768,12 +774,13 @@ function saveSetup() {
   if (!S.date) errs.push('Add the date.');
   if (!S.courtId) errs.push('Choose the court.');
   if (S.courtId === '__new' && !S.newCourt.name.trim()) errs.push('Add the new court\'s name.');
-  if (!S.firstServer) errs.push('Choose who serves first.');
-  if (!S.receiverRight) errs.push('Choose which receiver starts on the right.');
+  if (!S.midGame && !S.firstServer) errs.push('Choose who serves first.');
+  if (!S.midGame && !S.receiverRight) errs.push('Choose which receiver starts on the right.');
+  if (S.midGame && S.mgCall && !/^\s*\d+\s*-\s*\d+\s*-\s*[12]\s*$/.test(S.mgCall)) errs.push('Write the score call like 4-2-1 (the last number is 1 or 2).');
   if (S.answer && !/^\s*\d+\s*-\s*\d+(\s*,\s*\d+\s*-\s*\d+)*\s*$/.test(S.answer)) errs.push('Write the final scores like 11-8, 9-11, 11-6.');
   S.errors = errs;
   if (errs.length) return;
-  const servingTeam = S.slots.A.includes(S.firstServer) ? 'A' : 'B';
+  const servingTeam = S.firstServer ? (S.slots.A.includes(S.firstServer) ? 'A' : 'B') : null;
   if (S.courtId === '__new') {
     const F = S.newCourt;
     const same = DB.courts.find((c) => normName(c.name) === normName(F.name));
@@ -792,7 +799,9 @@ function saveSetup() {
     cameraSide: 'A',
     shirts: Object.fromEntries(ids.map((p) => [p, S.shirts[p] || null])),
     format: { pointsToWin: S.pointsToWin, winBy: 2, gamesToWin: S.gamesToWin },
-    firstGameStart: { servingTeam, right: { [servingTeam]: S.firstServer, [other(servingTeam)]: S.receiverRight } },
+    midGame: !!S.midGame,
+    midGameStart: S.midGame && (S.mgServing || S.mgCall) ? { servingTeam: S.mgServing || null, call: (S.mgCall || '').replace(/\s/g, '') || null } : null,
+    firstGameStart: servingTeam && S.receiverRight ? { servingTeam, right: { [servingTeam]: S.firstServer, [other(servingTeam)]: S.receiverRight } } : null,
     video: S.video ? { fileName: S.video.fileName, size: S.video.size, durationSec: S.video.durationSec } : null,
     answerKey: S.answer ? { scores: S.answer.split(',').map((x) => x.trim().split('-').map(Number)), notes: S.notes } : (S.notes ? { scores: null, notes: S.notes } : null),
     games: [],

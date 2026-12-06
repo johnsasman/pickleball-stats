@@ -73,3 +73,15 @@ test('replay flags rallies recorded after the game ended', () => {
   assert.equal(rm.games[0].complete, true);
   assert.ok(rm.issues.some((i) => /after game 1 ended/.test(i.message)));
 });
+
+test('a game can start mid-game from a recorded score and server', async () => {
+  const { replayMatch } = await import('../engine/index.js');
+  const m = { id: 'X', teams: { A: ['a1', 'a2'], B: ['b1', 'b2'] }, format: { pointsToWin: 11, winBy: 2 },
+    games: [{ start: { servingTeam: 'B', right: { A: 'a1', B: 'b2' }, score: { A: 10, B: 9 }, serverNumber: 1, server: 'b1' },
+      rallies: [{ shots: [{ n: 1, hitter: 'b1' }], lastGoodShot: 1, ending: { type: 'winner', player: 'b1' } }] }] };
+  const rm = replayMatch(m);
+  const d = rm.games[0].rallies[0].derived;
+  assert.equal(d.scoreCall, '9-10-1');
+  assert.equal(d.server, 'b1');
+  assert.deepEqual(rm.games[0].finalScore, { A: 10, B: 10 });
+});

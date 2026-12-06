@@ -155,3 +155,4 @@ tr.alt td:first-child{background:var(--panel)}
 .typ{font-weight:600}
 .seglab{align-self:center;margin-right:4px;font-size:14px}
 td.lt,th.lt{text-align:left!important}
+.form label.check{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:16px}.form label.check input{min-height:0;width:20px;height:20px}

@@ -33,11 +33,15 @@ export function initialGameState(match, game) {
     if (r !== p1 && r !== p2) throw new Error(`Game start: right-side player ${r} is not on team ${team}`);
     pos[team] = { right: r, left: r === p1 ? p2 : p1 };
   }
+  // A game normally starts at 0-0-2 with the right-side player serving. A video that starts mid-game
+  // records the score, server number and server it picked up from.
+  const server = game.start.server ?? pos[servingTeam].right;
+  if (!match.teams[servingTeam].includes(server)) throw new Error(`Game start: server ${server} is not on team ${servingTeam}`);
   return {
     servingTeam,
-    serverNumber: 2,
-    server: pos[servingTeam].right,
-    score: { A: 0, B: 0 },
+    serverNumber: game.start.serverNumber ?? 2,
+    server,
+    score: { A: game.start.score?.A ?? 0, B: game.start.score?.B ?? 0 },
     pos,
     over: false,
     winnerTeam: null,

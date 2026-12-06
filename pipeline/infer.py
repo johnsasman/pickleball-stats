@@ -15,7 +15,7 @@ import math
 from dataclasses import dataclass, asdict
 
 from .identity import apply_mapping
-from .scoring import State, apply, other, snapshot, start_state
+from .scoring import State, apply, other, snapshot, start_record, start_state
 
 
 @dataclass
@@ -78,9 +78,29 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
     teams = setup["teams"]
     fmt = {"pointsToWin": 11, "winBy": 2, "gamesToWin": 2, **(setup.get("format") or {})}
     ptw, wb, gtw = fmt["pointsToWin"], fmt["winBy"], fmt["gamesToWin"]
-    fg = setup["firstGameStart"]
-    s0 = start_state(teams, fg["servingTeam"], fg["right"])
-    nodes = {((), s0): (0.0, None, None)}  # key -> (logp, prev key, action)
+    fg = setup.get("firstGameStart")
+    if fg and not setup.get("midGame"):
+        nodes = {((), start_state(teams, fg["servingTeam"], fg["right"])): (0.0, None, None)}  # key -> (logp, prev key, action)
+    else:
+        # The video starts mid-game. Who stands where is worked out from the video. The score can't be: only its
+        # parity shows in the positions. So use the score call entered at setup ("4-2-1", serving team first) if
+        # there is one, otherwise allow any score (then only the answer key can pin it down).
+        mg = setup.get("midGameStart") or {}
+        call = [int(x) for x in str(mg.get("call") or "").replace(" ", "").split("-") if x.isdigit()]
+        nodes = {}
+        for serving, right in _starts(teams):
+            if mg.get("servingTeam") and serving != mg["servingTeam"]:
+                continue
+            for number in (1, 2):
+                if len(call) == 3 and number != call[2]:
+                    continue
+                for server in teams[serving]:
+                    for a in range(ptw):
+                        for b in range(ptw):
+                            mine, theirs = (a, b) if serving == "A" else (b, a)
+                            if len(call) >= 2 and (mine, theirs) != (call[0], call[1]):
+                                continue
+                            nodes[((), start_state(teams, serving, right, (a, b), number, server))] = (0.0, None, None)
     history = []
     for clip in clips:
         obs = clip.get("obs")
@@ -147,12 +167,16 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
         return [], 0.0
     best = max(history[-1], key=lambda k: history[-1][k][0] + final_bonus(k))
     best_score = history[-1][best][0] + final_bonus(best)
+    first = None
     actions = []
     for i in range(len(history) - 1, -1, -1):
         lp, prev, act = history[i][best]
         actions.append(act)
         best = prev
+        first = prev
     actions.reverse()
+    if actions:
+        actions[0] = {**actions[0], "startState": first[1]}
     return actions, best_score
 
 
@@ -308,8 +332,8 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
     p = p or InferParams()
     teams = setup["teams"]
     fmt = {"pointsToWin": 11, "winBy": 2, "gamesToWin": 2, **(setup.get("format") or {})}
-    fg = setup["firstGameStart"]
-    s = start_state(teams, fg["servingTeam"], fg["right"])
+    s = actions[0]["startState"] if actions and actions[0].get("startState") else start_state(teams, setup["firstGameStart"]["servingTeam"], setup["firstGameStart"]["right"])
+    s0 = s
     has_key = bool((setup.get("answerKey") or {}).get("scores"))
     ignored, seq = [], []
     # 1) the chosen sequence of rallies, with the scoring state before each
@@ -327,7 +351,7 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
         s = apply(s, act["winner"], teams, fmt["pointsToWin"], fmt["winBy"])
     margins = _margins(seq, teams, fmt, p, has_key)
     # 2) the rallies themselves
-    games = [{"start": {"servingTeam": fg["servingTeam"], "right": dict(fg["right"])}, "rallies": []}]
+    games = [{"start": start_record(s0), "rallies": []}]
     missed = 0
     for e, mg in zip(seq, margins):
         if e["newGame"]:
