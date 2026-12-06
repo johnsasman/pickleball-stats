@@ -188,3 +188,6 @@ td.lt,th.lt{text-align:left!important}
 .slim h1 .meta{font-family:Inter,system-ui,sans-serif;font-size:14px;font-weight:400;margin-left:10px}
 .slim p.meta{margin:2px 0 0;font-size:13px}
 .review .rv-nav{margin-bottom:10px}
+.rv-struct{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:14px}
+.rv-struct label{display:inline-flex;gap:6px;align-items:center}
+.rv-struct select{font:inherit;font-size:14px;padding:3px 6px}

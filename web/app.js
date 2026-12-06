@@ -481,6 +481,44 @@ function refresh(m) {
 }
 const needsReview = (rm, e) => (e.rally.review?.flagged && !e.rally.review?.reviewed)
   || rm.issues.some((i) => i.severity === 'error' && i.game === e.derived.gameIndex && i.rally === e.derived.rallyIndex);
+// Fix rally boundaries the sound got wrong: split one rally in two, merge two, or drop a clip that was only noise.
+// Edits the match itself (not the draft), then re-scores and reopens review at the same spot. Both halves are flagged.
+function restructure(m, g, r, op, at) {
+  const rallies = m.games[g].rallies;
+  const renum = (shots) => shots.map((s, i) => ({ ...s, n: i + 1 }));
+  const flag = (x) => ({ ...x, review: { ...(x.review || {}), flagged: true, reviewed: false, edited: true } });
+  const x = rallies[r];
+  if (op === 'split' && at >= 1 && at < x.shots.length) {
+    const a = x.shots.slice(0, at); const b = x.shots.slice(at);
+    const first = flag({ ...x, shots: renum(a), tEnd: a[a.length - 1].t != null ? +(a[a.length - 1].t + 1.5).toFixed(2) : x.tEnd, lastGoodShot: Math.min(x.lastGoodShot, a.length), ending: { type: null, player: null } });
+    const second = flag({ ...x, shots: renum(b), tStart: b[0].t != null ? +Math.max(0, b[0].t - 1.5).toFixed(2) : x.tStart, lastGoodShot: Math.max(0, x.lastGoodShot - at), ending: x.ending });
+    rallies.splice(r, 1, first, second);
+  } else if (op === 'merge' && r < rallies.length - 1) {
+    const y = rallies[r + 1];
+    rallies.splice(r, 2, flag({ ...x, shots: renum([...x.shots, ...y.shots]), tEnd: y.tEnd, lastGoodShot: y.lastGoodShot ? x.shots.length + y.lastGoodShot : x.shots.length, ending: y.ending }));
+  } else if (op === 'dropyes') {
+    rallies.splice(r, 1);
+    if (!rallies.length && m.games.length > 1) m.games.splice(g, 1);
+  } else return;
+  m.edited = true;
+  (m.structureEdits ??= []).push({ op, game: g, rally: r, at: op === 'split' ? at : undefined, when: new Date().toISOString() });
+  refresh(m);
+  // Shots now on the wrong team (the serve moved) lose their hitter so review asks again.
+  const rm = DB.rm.get(m.id);
+  for (const gm of rm.games) for (const e of gm.rallies) {
+    (e.rally.shots || []).forEach((s, i) => {
+      if (s.hitter && teamOfShot(i + 1, e.derived.servingTeam) !== teamOf(m, s.hitter)) s.hitter = null;
+      // Shot types depend on the shot's number (third-shot types only on shot 3; dinks and speed-ups from shot 4).
+      const ok = i === 2 ? ['drop', 'drive', 'lob'] : i >= 3 ? ['dink', 'speedup', 'lob'] : [];
+      if (s.type && !ok.includes(s.type)) s.type = null;
+    });
+  }
+  refresh(m);
+  persist(DB.backend.saveCorrection(m));
+  const keep = Math.min(r, m.games[Math.min(g, m.games.length - 1)].rallies.length - 1);
+  startReview(m.id, Math.min(g, m.games.length - 1), Math.max(0, keep));
+  route();
+}
 function startReview(matchId, g, r) {
   ui.review = null;
   const rm = DB.rm.get(matchId);
@@ -500,6 +538,7 @@ function loadDraft() {
   const m = DB.rm.get(R.matchId).match;
   const [g, r] = R.queue[R.pos] ?? [];
   R.draft = g == null ? null : structuredClone(m.games[g]?.rallies[r] ?? null);
+  R.confirmDrop = false;
 }
 function reviewView() {
   const R = ui.review;
@@ -556,7 +595,11 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
-          <div class="shotlist">${shots.map(shotRow).join('')}</div></section>
+          <div class="shotlist">${shots.map(shotRow).join('')}</div>
+          <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
+            ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
+            ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}
+            ${ui.review.confirmDrop ? '<span class="flag">Delete this rally as noise?</span> <button class="mini" data-act="dropyes">Yes, not a rally</button> <button class="mini" data-act="dropno">Keep</button>' : '<button class="mini" data-act="drop">Not a rally</button>'}</div></section>
         <section><h2>How it ended</h2>
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
@@ -650,6 +693,11 @@ function reviewAct(btn) {
     R.queue.splice(R.pos, 1);
     if (R.pos >= R.queue.length) R.pos = Math.max(0, R.queue.length - 1);
     loadDraft();
+  } else if (['split', 'merge', 'dropyes'].includes(act)) {
+    restructure(m, g, r, act, Number(document.querySelector('[data-splitat]')?.value || 0));
+    return;
+  } else if (act === 'drop' || act === 'dropno') {
+    R.confirmDrop = act === 'drop';
   } else if (act === 'swap') {
     // Exchange the two partners' ids everywhere in the games (shots, endings, game starts). Teams keep the same members.
     const [a, b] = m.teams[v];
