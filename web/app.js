@@ -274,8 +274,10 @@ function summary(pid, ms) {
   const rms = ms.map((m) => DB.rm.get(m.id));
   const s = computeStats(rms).players[pid];
   const games = rms.reduce((a, rm) => a + rm.games.length, 0);
-  const wins = ms.filter((m) => matchWinner(DB.rm.get(m.id)) === teamOf(m, pid)).length;
-  return { s, games, wins, losses: ms.length - wins, matches: ms.length };
+  // Records are in games, not matches.
+  const wins = rms.reduce((a, rm) => a + rm.games.filter((g) => g.winnerTeam === teamOf(rm.match, pid)).length, 0);
+  const losses = rms.reduce((a, rm) => a + rm.games.filter((g) => g.winnerTeam && g.winnerTeam !== teamOf(rm.match, pid)).length, 0);
+  return { s, games, wins, losses, matches: ms.length };
 }
 const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', 'Third Shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs']];
 const LOCH = { net: 'Net', short: 'Short', wide_left: 'WL', wide_right: 'WR', long: 'Long' };
@@ -305,7 +307,7 @@ function pageColumns(page) {
   const g = (x, v) => (x.games ? (v / x.games).toFixed(1) : '–');
   const locs = (get, list) => list.map((l) => C(LOCH[l], (x) => get(x)[l]));
   const kind = (key, single, list) => [
-    C('Rallies', (x) => x.ralliesWon + x.ralliesLost), C(`# With ${single}`, (x) => x[key].rallies), C(`Pct With ${single}`, (x) => P(x[key].rallies, x.ralliesWon + x.ralliesLost), 'sep'),
+    C('Rallies', (x) => x.ralliesWon + x.ralliesLost), C(`w/${single}`, (x) => x[key].rallies), C('Pct', (x) => P(x[key].rallies, x.ralliesWon + x.ralliesLost), 'sep'),
     C(`${single}s`, (x) => x[key].count), C('Winners', (x) => x[key].winners), C('Errors', (x) => x[key].errors, list ? '' : 'sep'),
     ...locs((x) => x[key].errLoc, list).map((c, i, a) => (i === a.length - 1 ? { ...c, cls: 'sep' } : c)),
     C('Ult W', (x) => x[key].ralliesWon), C('Pct', (x) => P(x[key].ralliesWon, x[key].rallies)), C('Ult L', (x) => x[key].rallies - x[key].ralliesWon),
@@ -314,9 +316,9 @@ function pageColumns(page) {
     case 'results': return [C('G', (x) => x.games), C('W', (x) => x.gameWins), C('L', (x) => x.gameLosses), C('Pct', (x) => P(x.gameWins, x.gameWins + x.gameLosses)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
       ...[['Total Rallies', (x) => [x.ralliesWon, x.ralliesLost]], ['Serve Rallies', (x) => [x.serveRallies.won, x.serveRallies.lost]], ['Return Rallies', (x) => [x.returnRallies.won, x.returnRallies.lost]]]
         .flatMap(([grp, wlf]) => [C('W', (x) => wlf(x)[0], '', grp), C('L', (x) => wlf(x)[1], '', grp), C('Pct', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
-    case 'detail': return [C('G', (x) => x.games), C('Winners', (x) => x.winners), C('BB', (x) => x.bodyBags), C('W/G', (x) => g(x, x.winners), 'sep'),
+    case 'detail': return [C('G', (x) => x.games), C('Winners', (x) => x.winners), C('BB', (x) => x.bodyBags), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp), C('W/G', (x) => g(x, x.winners), 'sep'),
       C('Errors', (x) => x.errors), C('E/G', (x) => g(x, x.errors)), C('UE', (x) => x.unforced), C('UE/G', (x) => g(x, x.unforced)), C('W/UE', (x) => ratio(x.winners, x.unforced), 'sep'),
-      C('Viol', (x) => x.violations), C('SUE', (x) => x.setupErrors), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp)];
+      C('Viol', (x) => x.violations), C('SUE', (x) => x.setupErrors)];
     case 'serving': return [C('G', (x) => x.games), C('Serves', (x) => x.serving.serves), C('Aces', (x) => x.serving.aces), C('Ace %', (x) => P(x.serving.aces, x.serving.serves)),
       C('Faults', (x) => x.serving.faults), C('Fault %', (x) => P(x.serving.faults, x.serving.serves)), ...locs((x) => x.serving.faultLoc, ['net', 'short', 'wide_left', 'wide_right', 'long']),
       C('Wins', (x) => x.serving.won), C('Win %', (x) => P(x.serving.won, x.serving.serves), 'sep'), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 1, (x) => x.serving.ends)];
@@ -389,15 +391,15 @@ function playerView(pid) {
   const splitRows = (ids, key) => [...ids].map((q) => {
     const y = summary(pid, playerMatches(pid, { [key]: q }));
     return { q, y };
-  }).sort((a, b) => b.y.matches - a.y.matches).map(({ q, y }) => tr([plink(q), n(y.matches), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.pointWinRateOnServe)), n(pct(y.s.rates.returnRallyWinRate)), n(per(y.s.endings.unforcedErrorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
-  const splitHead = ['', N('Matches'), N('Record'), N('Rallies won'), N('Pts won on serve'), N('Return rallies won'), N('Unforced errors / game'), N('Winners / game')];
+  }).sort((a, b) => b.y.games - a.y.games).map(({ q, y }) => tr([plink(q), n(y.games), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.pointWinRateOnServe)), n(pct(y.s.rates.returnRallyWinRate)), n(per(y.s.endings.unforcedErrorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
+  const splitHead = ['', N('G'), N('W-L'), N('Rallies Won'), N('Pts Won On Serve'), N('Return Rallies Won'), N('UE/G'), N('W/G')];
   if (!s) return `<div class="band board"><div class="wrap"><h1>${nm(pid)}</h1></div></div><div class="band wrap"><div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}</div><p class="empty">No matches fit these filters.</p></div>`;
   const tb = s.thirdShot.byType;
   const locMax = Math.max(1, ...MISS_LOCATIONS.map((l) => s.endings.missesByLocation[l]));
   const cats = Object.keys(CAT).filter((c) => s.shots.byCategory[c]);
   const cell = (c, k) => s.shots.byCategory[c][k];
-  return `<div class="band board"><div class="wrap"><p class="meta">${[p.hand === 'left' ? 'Left-handed' : 'Right-handed', p.birthYear ? `born ${esc(p.birthYear)}` : ''].filter(Boolean).join(' · ')} · ${x.matches} matches · ${x.games} games${f.partner || f.opponent || f.setting ? ' (filtered)' : ''}</p><h1>${photo(pid, 'big')}${nm(pid)}</h1>
-    <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in matches</span></div></div></div></div>
+  return `<div class="band board"><div class="wrap"><p class="meta">${[p.hand === 'left' ? 'Left-handed' : 'Right-handed', p.birthYear ? `born ${esc(p.birthYear)}` : ''].filter(Boolean).join(' · ')} · ${x.games} games${f.partner || f.opponent || f.setting ? ' (filtered)' : ''}</p><h1>${photo(pid, 'big')}${nm(pid)}</h1>
+    <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in games</span></div></div></div></div>
   <div class="band"><div class="wrap">
     <div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}<label>Setting<select data-pf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>
     <div class="tiles">
@@ -422,7 +424,11 @@ function playerView(pid) {
         tr(['Won with last good shot 2 / 4 / 6+', n(['2', '4', '6+'].map((k) => s.return.ralliesWonByLastGoodShot[k]).join(' / '))]),
       ])}</section>
     </div>
-    <section><h2>Third shot</h2>${table(['Type', N('Shots'), N('Missed'), N('Miss rate'), N('Last good shot'), N('Point win after')], ['drop', 'drive', 'lob', 'untyped'].filter((t) => tb[t].count).map((t) => tr([t === 'untyped' ? 'Untyped' : t[0].toUpperCase() + t.slice(1), n(tb[t].count), n(tb[t].errors), n(pct(s.rates.thirdShotErrorRateByType[t])), n(tb[t].lastGoodShot), n(pct(s.rates.thirdShotPointWinRateByType[t]))])))}</section>
+    <section><h2>Third Shots</h2>${(() => {
+      const t3 = playerPages(ms.map((m) => DB.rm.get(m.id)))[pid].third;
+      const cols = pageColumns('third').slice(1); // the row label is the type
+      return gtable(cols, THIRD_TYPES.filter(([t]) => t !== 'lob' || t3.lob.count).map(([t, label]) => ({ label: `<span class="typ">${label}</span>`, x: { t: t3, type: t }, attrs: t === 'all' ? 'class="grpend"' : '' })), { first: 'Type' });
+    })()}</section>
     <div class="grid2">
       <section><h2>Kitchen</h2>${table(['', N('Shots'), N('Missed'), N('Last good shot'), N('Team won rally after')], [
         tr(['Dinks', n(s.dink.count), n(s.dink.errors), n(s.dink.won), n('–')]),
