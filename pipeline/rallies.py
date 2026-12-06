@@ -34,9 +34,13 @@ class ActivityParams:
     quiet_gap_sec: float = 1.8    # a shorter gap ends one if the players are not in ready stance across it
     gap_act: float = 0.16
     trim_act: float = 0.14        # trailing sounds with nobody in ready stance are not part of the rally
-    keep_act: float = 0.5         # a clip whose busiest 2 s stay below this is noise, not a rally
+    keep_act: float = 0.4         # a clip whose busiest 2 s (inside the clip) stay below this is noise, not a rally
     serve_pops: int = 4           # a short quiet clip just before a rally is its serve and return (players upright)
-    serve_sec: float = 3.0
+    serve_sec: float = 2.5
+    serve_min_gap: float = 0.5    # ...but only if its sounds are spaced like shots, not a ball bounced before serving
+    juggle_max_gap: float = 0.45  # 4+ sounds this close and this evenly spaced: a ball bounced on a paddle between points
+    juggle_spread: float = 0.06
+    min_shot_gap: float = 0.45    # two sounds closer than this in a rally are one shot (bounce + hit, echo): keep the louder
 
 
 def _act_fn(timeline):
@@ -57,11 +61,29 @@ def _act_fn(timeline):
     return act
 
 
+def drop_juggling(ps: list[dict], p: ActivityParams) -> list[dict]:
+    """Remove runs of 4+ sounds at a steady, very short spacing (a ball bounced on a paddle between points)."""
+    import numpy as np
+    out, i = [], 0
+    while i < len(ps):
+        j = i
+        while j + 1 < len(ps) and ps[j + 1]["t"] - ps[j]["t"] <= p.juggle_max_gap:
+            j += 1
+        run = ps[i:j + 1]
+        gaps = np.diff([q["t"] for q in run])
+        if len(run) >= 4 and float(np.std(gaps)) <= p.juggle_spread:
+            pass  # drop the run
+        else:
+            out.extend(run)
+        i = j + 1
+    return out
+
+
 def segment_with_activity(pops: list[dict], timeline: list, p: ActivityParams | None = None, rp: RallyParams | None = None):
     """Return (clips, dropped). Falls back to sound-only segment() when the timeline is empty or flat."""
     p, rp = p or ActivityParams(), rp or RallyParams()
     act = _act_fn(timeline)
-    ps = sorted(pops, key=lambda q: q["t"])
+    ps = drop_juggling(sorted(pops, key=lambda q: q["t"]), p)
     if act is None or not ps:
         return segment(pops, rp), []
     groups = [[ps[0]]]
@@ -81,9 +103,10 @@ def segment_with_activity(pops: list[dict], timeline: list, p: ActivityParams | 
             pieces.append(tail)
 
     def busiest(g):
-        best, t = 0.0, g[0]["t"] - 0.5
-        while t <= g[-1]["t"] + 0.5:
-            best = max(best, act(t - 1, t + 1))
+        a, b = g[0]["t"], g[-1]["t"] + 0.5
+        best, t = 0.0, a
+        while t <= b:
+            best = max(best, act(max(a, t - 1), min(b, t + 1)))
             t += 0.25
         return best
     scored = [(g, busiest(g)) for g in pieces]
@@ -94,10 +117,21 @@ def segment_with_activity(pops: list[dict], timeline: list, p: ActivityParams | 
         # A short quiet piece right before a rally is its serve and return (the server and receiver stand upright).
         if i > 0:
             d, ds = scored[i - 1]
-            if ds < p.keep_act and len(d) <= p.serve_pops and d[-1]["t"] - d[0]["t"] <= p.serve_sec and 0 < g[0]["t"] - d[-1]["t"] <= p.serve_sec:
+            spaced = all(y["t"] - x["t"] >= p.serve_min_gap for x, y in zip(d, d[1:]))
+            if ds < p.keep_act and 2 <= len(d) <= p.serve_pops and spaced and d[-1]["t"] - d[0]["t"] <= p.serve_sec and 0 < g[0]["t"] - d[-1]["t"] <= p.serve_sec:
                 g = d + g
                 used.add(i - 1)
         kept.append(g)
     dropped = [g for i, (g, s) in enumerate(scored) if s < p.keep_act and i not in used]
+    def thin(g):
+        out = [g[0]]
+        for q in g[1:]:
+            if q["t"] - out[-1]["t"] < p.min_shot_gap:
+                if q.get("rise", 0) > out[-1].get("rise", 0):
+                    out[-1] = q
+            else:
+                out.append(q)
+        return out
+    kept = [thin(g) for g in kept]
     mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
     return [mk(g) for g in kept if len(g) >= rp.min_pops], [mk(g) for g in dropped]

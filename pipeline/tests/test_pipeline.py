@@ -419,6 +419,15 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(got, [(0.5, r1[-1]), (22.2, 40.0)])
         self.assertEqual(sum(len(d["pops"]) for d in dropped), len(noise))
 
+    def test_paddle_juggling_and_bounce_hit_pairs(self):
+        from pipeline.rallies import segment_with_activity
+        rally = [1.0, 2.0, 2.3, 3.1, 4.0, 5.0]           # 2.0 and 2.3: bounce then hit -> one shot
+        juggle = [20.0, 20.31, 20.62, 20.93, 21.24]       # ball bounced on a paddle between points, players in stance
+        pops = [{"t": t, "rise": 15 + (t == 2.3)} for t in rally + juggle]
+        timeline = [[t / 4, 2 if (0.5 <= t / 4 <= 6 or 19.5 <= t / 4 <= 21.5) else 0] for t in range(0, 4 * 25)]
+        clips, _ = segment_with_activity(pops, timeline)
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in clips], [[1.0, 2.3, 3.1, 4.0, 5.0]])
+
     def test_falls_back_to_sound_only_without_a_timeline(self):
         from pipeline.rallies import segment_with_activity, segment
         pops = [{"t": t} for t in (1, 2, 3, 10, 11)]
