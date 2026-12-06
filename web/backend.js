@@ -29,7 +29,7 @@ export function sampleBackend() {
       for (const p of local.get('pbs-players-added', [])) { const i = players.findIndex((q) => q.id === p.id); if (i >= 0) players[i] = p; else players.push(p); }
       const deleted = local.get('pbs-deleted', []);
       const matches = (await Promise.all(idx.matches.filter((id) => !deleted.includes(id)).map((id) => get(`data/${id}.json`)))).map((m) => local.get(`pbs-match-${m.id}`, null) ?? m);
-      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []), courts: local.get('pbs-courts', null), deleted };
+      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []), courts: local.get('pbs-courts', null), deleted, model: local.get('pbs-model', null) };
     },
     async savePlayers(players) {
       // Sample mode keeps every player record (including edits to the sample players) in this browser.
@@ -175,7 +175,7 @@ export function driveBackend() {
       for (const v of [...inboxV, ...procV]) { videos[v.name] = v.webViewLink; videoIds[v.name] = v.id; }
       for (const v of playV) { videos[`playback:${v.name}`] = v.webViewLink; videoIds[`playback:${v.name}`] = v.id; }
       const readApp = async (name, d) => (files[name] ? readJson(files[name]) : d);
-      const [players, pending, config, courts, deleted] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {}), readApp('courts.json', null), readApp('deleted.json', [])]);
+      const [players, pending, config, courts, deleted, model] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {}), readApp('courts.json', null), readApp('deleted.json', []), readApp('model.json', null)]);
       const gone = new Set(deleted);
       const corr = Object.fromEntries(corrFiles.map((f) => [f.name, f.id]));
       for (const f of corrFiles) files[`corrections/${f.name}`] = f.id;
@@ -187,7 +187,7 @@ export function driveBackend() {
         matches.push(corr[`${m.id}.json`] ? await readJson(corr[`${m.id}.json`]) : m);
       }));
       const done = new Set(matches.map((m) => m.id));
-      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id) && !gone.has(p.id)), courts, deleted };
+      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id) && !gone.has(p.id)), courts, deleted, model };
     },
     async savePlayers(players) { files['players.json'] = await writeJson(F.app, 'players.json', players, files['players.json']); },
     async savePending(pending) { files['setups.json'] = await writeJson(F.app, 'setups.json', pending, files['setups.json']); },

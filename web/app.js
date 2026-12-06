@@ -60,6 +60,7 @@ async function load() {
   DB.matches = d.matches.sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
   DB.courts = d.courts ?? seedCourts();
   DB.deleted = d.deleted ?? [];
+  DB.model = d.model ?? null;
   DB.rm = new Map();
   for (const m of DB.matches) {
     const rm = replayMatch(m);
@@ -579,6 +580,7 @@ function reviewView() {
 }
 function tools(m) {
   return `<section class="tools"><h3>Your corrections for this match</h3><p class="lead">${m.edited ? `This match includes your corrections${DB.backend?.kind === 'drive' ? ', saved in your Drive' : ', saved in this browser'}.` : 'No corrections saved yet.'}</p>
+    <label class="check"><input type="checkbox" data-learn="1"${m.learn === false ? '' : ' checked'}> Use this match's corrections to tune the system (untick for test clips or unusual videos)</label>
     <h3>Partners mixed up?</h3><p class="lead">If the video swapped two partners for the whole match (every shot of one credited to the other), swap them here. It changes every rally of this match, and tapping it again swaps them back.</p>
     <p>${['A', 'B'].map((t) => `<button class="jump" data-act="swap" data-v="${t}">Swap ${nm(m.teams[t][0])} and ${nm(m.teams[t][1])}</button>`).join(' ')}</p>
     <button class="jump" data-act="copy">Copy the corrected match file</button> ${m.edited ? '<button class="jump" data-act="discard">Discard all corrections</button>' : ''}<span id="copyNote" class="dim"></span></section>`;
@@ -899,7 +901,21 @@ function adminHome() {
       <a class="tile go-tile" href="#admin-match"><div class="num">+</div><div class="lab">Add a match after you record it</div></a>
       <a class="tile go-tile" href="#admin-players"><div class="num">${DB.players.size}</div><div class="lab">Players</div></a>
       <a class="tile go-tile" href="#admin-courts"><div class="num">${DB.courts.length}</div><div class="lab">Courts</div></a>
-    </div></div></div>`;
+    </div>${learningSection()}</div></div>`;
+}
+
+// What the notebook learned from review corrections (App/model.json, written on each notebook run).
+function learningSection() {
+  const M = DB.model;
+  const head = '<section style="margin-top:28px"><h2>Learning From Your Corrections</h2>';
+  if (!M) return `${head}<p class="lead">Each time the notebook runs, it compares the matches you reviewed with what it had guessed, and tunes itself. Nothing reviewed yet.</p></section>`;
+  const v = (x) => n(x == null ? '–' : `${x}%`);
+  const rows = M.report.matches.map((m) => tr([esc(m.id), n(m.reviewedRallies), v(m.winnerRightPct), v(m.shotCountRightPct), v(m.hittersRightPct), v(m.thirdShotTypeRightPct)]));
+  const LBL = { rise_db: 'Paddle-sound loudness (dB)', drive_max_gap: 'Drive: next hit within (s)', drop_min_gap: 'Drop: next hit after (s)', lob_min_gap: 'Lob: next hit after (s)', dink_min_gap: 'Dink: gaps at least (s)', q_server_side: 'Server-side reading accuracy', q_server_id: 'Server reading accuracy' };
+  const set = Object.entries(M.settings).map(([k, x]) => tr([LBL[k] ?? esc(k), n(+(+M.defaults[k]).toFixed(2)), n(+(+x).toFixed(2))]));
+  return `${head}<p class="lead">Updated ${esc(new Date(M.updated).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }))} from ${M.basedOn.reviewedRallies} reviewed rallies. "System Had Right" compares its first guess with your fixes, on the rallies you reviewed (mostly ones it flagged, so this understates overall accuracy).</p>
+    ${table(['Match', N('Reviewed'), N('Winners Right'), N('Shot Counts Right'), N('Hitters Right'), N('Third-Shot Types Right')], rows)}
+    <h3 style="margin-top:18px">Settings</h3><p class="lead">Each setting moves from its default only as far as the evidence supports.</p>${table(['Setting', N('Default'), N('Now')], set)}</section>`;
 }
 
 function adminPlayersView() {
@@ -1111,6 +1127,11 @@ view.addEventListener('input', (ev) => {
 });
 view.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset.learn && ui.review) {
+    const m = DB.rm.get(ui.review.matchId)?.match;
+    if (m) { m.learn = t.checked; persist(DB.backend.saveCorrection(m)); }
+    return;
+  }
   if (t.dataset.s && (t.tagName === 'SELECT' || t.type === 'file')) { if (setupInput(t)) route(); return; }
   if (t.dataset.ap === 'photo' && t.files?.[0]) {
     shrinkImage(t.files[0]).then((url) => { ui.adminP.form.photo = url; route(); }).catch((e) => { ui.adminP.errors = [e.message]; route(); });

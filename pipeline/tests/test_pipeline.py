@@ -345,3 +345,56 @@ class RunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LearnTests(unittest.TestCase):
+    def test_learns_from_corrections(self):
+        import copy
+        from pipeline import learn
+        rng = random.Random(3)
+        with tempfile.TemporaryDirectory() as root:
+            for d in ("App/corrections", "Data/matches", "Data/logs"):
+                os.makedirs(os.path.join(root, d))
+            ids = []
+            for seed in (1, 2, 3):
+                truth = node("synth", str(seed))["match"]
+                mid = f"M00{seed}"
+                truth["id"] = mid
+                orig = copy.deepcopy(truth)
+                cands = []
+                for g in orig["games"]:
+                    for r in g["rallies"]:
+                        for s in r["shots"]:
+                            cands.append({"t": s["t"], "rise": round(rng.uniform(17, 30), 1)})
+                        for _ in range(2):  # bounces and other courts, quieter
+                            cands.append({"t": round(rng.uniform(r["tStart"], r["tEnd"]), 2), "rise": round(rng.uniform(8, 15), 1)})
+                        if len(r["shots"]) >= 3 and r["shots"][2].get("type") in ("drop", "drive") and rng.random() < 0.3:
+                            r["shots"][2]["type"] = "drive" if r["shots"][2]["type"] == "drop" else "drop"
+                corr = copy.deepcopy(truth)
+                for g in corr["games"]:
+                    for r in g["rallies"]:
+                        r["review"] = {"flagged": False, "reviewed": True}
+                for path, obj in ((f"Data/matches/{mid}.json", orig), (f"App/corrections/{mid}.json", corr),
+                                  (f"Data/logs/{mid}.debug.json", {"candidates": cands, "clips": []})):
+                    with open(os.path.join(root, path), "w") as f:
+                        json.dump(obj, f)
+                ids.append(mid)
+            # A match marked "don't learn" is skipped
+            with open(os.path.join(root, "App/corrections/M009.json"), "w") as f:
+                json.dump({**corr, "id": "M009", "learn": False}, f)
+            model = learn.update(root)
+            self.assertEqual(model["basedOn"]["matches"], ids)
+            st = model["settings"]
+            self.assertGreater(st["rise_db"], learn.DEFAULTS["rise_db"])  # the quiet sounds were all not hits
+            self.assertLess(st["rise_db"], 17)
+            for m in model["report"]["matches"]:
+                self.assertEqual(m["winnerRightPct"], 100)
+                self.assertLess(m["thirdShotTypeRightPct"], 100)
+            self.assertTrue(os.path.exists(os.path.join(root, "App", "model.json")))
+            from pipeline.audio import PopParams
+            from pipeline.infer import InferParams
+            pp, ip = PopParams(), InferParams()
+            changed = learn.apply_settings(model, pp, ip)
+            self.assertEqual(pp.rise_db, st["rise_db"])
+            self.assertTrue(any(c.startswith("rise_db") for c in changed))
+            self.assertTrue(learn.describe(model))

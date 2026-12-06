@@ -142,7 +142,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         wav = extract_audio(video, os.path.join(work, "audio.wav"))
         x, sr = load_wav(wav)
         pp, rp = PopParams(), RallyParams()
-        pops = detect_pops(x, sr, pp)
+        ip = InferParams()
+        from .learn import apply_settings
+        learned = apply_settings(getattr(args, "model", None), pp, ip)
+        if learned:
+            log("Using settings learned from your corrections: " + ", ".join(learned), logf)
+        # Keep quieter candidate sounds too (in the debug file) so later corrections can show where the cut-off belongs.
+        cands = detect_pops(x, sr, PopParams(**{**pp.__dict__, "rise_db": pp.rise_db - 6}))
+        pops = [p for p in cands if p["rise"] >= pp.rise_db]
         clips = segment(pops, rp)
         log(f"Found {len(pops)} paddle pops in {len(clips)} clips.", logf)
         if not clips:
@@ -159,7 +166,6 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         if not args.no_vision:
             from .identity import label_looks
             log(f"Telling partners apart by appearance: {label_looks(clips)}", logf)
-        ip = InferParams()
         match, summary = infer_match(clips, setup, ip)
         match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4"}
         match["processing"] = {
@@ -180,7 +186,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             f"{summary['missedRallies']} rallies the audio missed; {summary['flagged']} flagged for review.", logf)
         if key_msg:
             log(key_msg, logf)
-        debug = {"pops": pops, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
+        debug = {"pops": pops, "candidates": cands, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
         if args.dry_run:
             log("Dry run: nothing written to Drive except this log.", logf)
             logf.close()
@@ -202,6 +208,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="process but don't write match files or move videos")
     ap.add_argument("--limit", type=int, default=0, help="process at most this many matches")
     ap.add_argument("--no-vision", action="store_true", help="audio only (much less accurate; for testing)")
+    ap.add_argument("--no-learn", action="store_true", help="ignore what was learned from review corrections")
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
         sys.exit(f"Can't find {args.root}. Open the web app once and connect Google Drive so it creates the folders.")
@@ -210,6 +217,18 @@ def main(argv=None):
     notes = tidy + notes
     for n in notes:
         log(n)
+    # Learn from every match reviewed so far, before processing new ones (App/model.json).
+    args.model = None
+    if not getattr(args, "no_learn", False):
+        from . import learn
+        try:
+            args.model = learn.update(args.root) if not args.dry_run else (lambda ms: ms and {"settings": learn.fit(ms)[0]})(learn.labelled_matches(args.root))
+            if args.model and args.model.get("report"):
+                for line in learn.describe(args.model):
+                    log(line)
+        except Exception as e:  # learning must never stop processing
+            log(f"Skipped learning from corrections: {type(e).__name__}: {e}")
+            args.model = None
     if not pairs:
         log("Nothing to process.")
         return 0
