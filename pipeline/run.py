@@ -26,7 +26,7 @@ from .audio import PopParams, detect_pops, extract_audio, load_wav, params_dict 
 from .infer import InferParams, infer_match, params_dict as infer_params
 from .rallies import RallyParams, segment
 
-VIDEO_EXT = (".mov", ".mp4", ".m4v")
+VIDEO_EXT = (".mov", ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".hevc")
 
 
 def log(msg, fh=None):
@@ -62,11 +62,14 @@ def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
     vids = sorted(f for f in os.listdir(inbox) if f.lower().endswith(VIDEO_EXT)) if os.path.isdir(inbox) else []
     todo = [s for s in setups if s.get("id") not in done]
     pairs, used = [], set()
+    # Match names loosely: Drive and phones can change case or add " (1)" to a name.
+    norm = lambda n: os.path.splitext(n)[0].lower().replace(" (1)", "").strip()
     for s in todo:
         name = (s.get("video") or {}).get("fileName")
-        if name and name in vids:
-            pairs.append((s, os.path.join(inbox, name)))
-            used.add(name)
+        hit = next((v for v in vids if v not in used and name and (v == name or norm(v) == norm(name))), None)
+        if hit:
+            pairs.append((s, os.path.join(inbox, hit)))
+            used.add(hit)
     left_s = [s for s in todo if s not in [p[0] for p in pairs]]
     left_v = [v for v in vids if v not in used]
     if len(left_s) == 1 and len(left_v) == 1:
@@ -76,7 +79,10 @@ def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
         for s in left_s:
             notes.append(f"Match {s['id']} ({s.get('date')}): its video {(s.get('video') or {}).get('fileName')!r} is not in the Inbox yet.")
         for v in left_v:
-            notes.append(f"Video {v} in the Inbox has no match set up for it. Add it under New match in the app.")
+            notes.append(f"Video {v} in the Inbox has no match set up for it. Add it under Admin > Add a match in the app (connected to Google Drive).")
+        if not todo:
+            notes.append("No match setups waiting in App/setups.json. Matches added while the app showed 'Sample data' are saved only in that browser: connect Google Drive in the app and add the match again.")
+        notes.append("Videos the notebook can see in the Inbox: " + (", ".join(vids) or "none"))
     return pairs, notes
 
 
