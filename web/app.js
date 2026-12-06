@@ -59,6 +59,7 @@ async function load() {
   DB.pending = d.pending;
   DB.matches = d.matches.sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
   DB.courts = d.courts ?? seedCourts();
+  DB.deleted = d.deleted ?? [];
   DB.rm = new Map();
   for (const m of DB.matches) {
     const rm = replayMatch(m);
@@ -204,7 +205,27 @@ function matchView(id) {
       <div class="grid2"><div><h3>${teamNames(m, 'A')}</h3>${lgsBars('A')}</div><div><h3>${teamNames(m, 'B')}</h3>${lgsBars('B')}</div></div></section>
     <section><h2>Rallies</h2><p class="lead">${rallies.length} rallies. Open one for its shots, issues and a jump to the video.</p>
       <div>${rallies.map(rallyRow).join('')}</div></section>
+    <section><h2>Delete match</h2><p class="lead">Removes the match from the app. The next notebook run moves its files to Pickleball/Deleted in your Drive, so nothing is lost. To process the video again, move it from Processed back to Inbox and add the match again.</p><p>${delControl(m.id, 'match')}</p></section>
   </div></div>`;
+}
+
+// ---------- deleting a match ----------
+// Two taps, no browser dialog: the first shows the question, the second deletes.
+function delControl(id, what) {
+  if (ui.confirmDel !== id) return `<button class="mini" data-del="${esc(id)}">Delete</button>`;
+  return `<span class="flag">Delete this ${what}? ${what === 'match' ? 'Its stats leave every page.' : ''}</span> <button class="mini" data-delyes="${esc(id)}">Yes, delete</button> <button class="mini" data-delno="1">Keep it</button>`;
+}
+function deleteMatch(id) {
+  ui.confirmDel = null;
+  DB.deleted = [...new Set([...DB.deleted, id])];
+  const wasPending = DB.pending.some((m) => m.id === id);
+  DB.matches = DB.matches.filter((m) => m.id !== id);
+  DB.pending = DB.pending.filter((m) => m.id !== id);
+  DB.rm.delete(id);
+  persist(DB.backend.saveDeleted(DB.deleted));
+  if (wasPending) persist(DB.backend.savePending(DB.pending));
+  location.hash = '#matches';
+  route();
 }
 
 // ---------- matches list ----------
@@ -254,7 +275,7 @@ function matchesView() {
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
       ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
-    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video'], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>'])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
+    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>', delControl(m.id, 'setup')])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
     ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
@@ -790,7 +811,7 @@ function saveSetup() {
   }
   const court = DB.courts.find((c) => c.id === S.courtId);
   const m = {
-    id: nextId('M', [...DB.matches, ...DB.pending].map((x) => x.id)),
+    id: nextId('M', [...DB.matches, ...DB.pending].map((x) => x.id).concat(DB.deleted)),
     status: 'awaiting_video',
     date: S.date, startTime: S.startTime || null,
     venue: { courtId: court.id, setting: court.setting, court: court.name, city: court.city, state: court.state },
@@ -993,6 +1014,9 @@ window.addEventListener('hashchange', () => {
 view.addEventListener('click', (ev) => {
   if (ev.target.id === 'dismissErr') { DB.error = null; route(); return; }
   if (ev.target.dataset.clearmf) { ui.matchFilter = {}; route(); return; }
+  if (ev.target.dataset.del) { ev.stopPropagation(); ui.confirmDel = ev.target.dataset.del; route(); return; }
+  if (ev.target.dataset.delno) { ui.confirmDel = null; route(); return; }
+  if (ev.target.dataset.delyes) { deleteMatch(ev.target.dataset.delyes); return; }
   const pp = ev.target.closest('[data-pp]');
   if (pp) { ui.pp[pp.dataset.pp] = pp.dataset.v; route(); return; }
   const pt = ev.target.closest('[data-ptype]');

@@ -52,6 +52,21 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
+def tidy_deleted(root: str) -> list[str]:
+    """Move files of matches deleted in the app (App/deleted.json) to Pickleball/Deleted/. Nothing is erased."""
+    notes = []
+    gone = read_json(os.path.join(root, "App", "deleted.json"), [])
+    dest = os.path.join(root, "Deleted")
+    for mid in gone:
+        for sub, ext in (("matches", ".json"), ("video", ".mp4"), ("logs", ".txt"), ("logs", ".debug.json")):
+            src = os.path.join(root, "Data", sub, f"{mid}{ext}")
+            if os.path.exists(src):
+                os.makedirs(dest, exist_ok=True)
+                shutil.move(src, os.path.join(dest, f"{mid}{ext}" if sub != "video" else f"{mid}.playback.mp4"))
+                notes.append(f"Moved {sub}/{mid}{ext} to Deleted/ (match deleted in the app).")
+    return notes
+
+
 def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
     """Pair pending setups with Inbox videos. Returns (pairs, notes)."""
     notes = []
@@ -60,7 +75,8 @@ def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
     done = {f[:-5] for f in os.listdir(matches_dir) if f.endswith(".json")} if os.path.isdir(matches_dir) else set()
     inbox = os.path.join(root, "Inbox")
     vids = sorted(f for f in os.listdir(inbox) if f.lower().endswith(VIDEO_EXT)) if os.path.isdir(inbox) else []
-    todo = [s for s in setups if s.get("id") not in done]
+    gone = set(read_json(os.path.join(root, "App", "deleted.json"), []))
+    todo = [s for s in setups if s.get("id") not in done and s.get("id") not in gone]
     pairs, used = [], set()
     # Match names loosely: Drive and phones can change case or add " (1)" to a name.
     norm = lambda n: os.path.splitext(n)[0].lower().replace(" (1)", "").strip()
@@ -189,7 +205,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
         sys.exit(f"Can't find {args.root}. Open the web app once and connect Google Drive so it creates the folders.")
+    tidy = [] if args.dry_run else tidy_deleted(args.root)
     pairs, notes = find_work(args.root)
+    notes = tidy + notes
     for n in notes:
         log(n)
     if not pairs:

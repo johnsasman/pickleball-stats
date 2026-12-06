@@ -27,8 +27,9 @@ export function sampleBackend() {
       const idx = await get('data/index.json');
       const players = await get('data/players.json');
       for (const p of local.get('pbs-players-added', [])) { const i = players.findIndex((q) => q.id === p.id); if (i >= 0) players[i] = p; else players.push(p); }
-      const matches = (await Promise.all(idx.matches.map((id) => get(`data/${id}.json`)))).map((m) => local.get(`pbs-match-${m.id}`, null) ?? m);
-      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []), courts: local.get('pbs-courts', null) };
+      const deleted = local.get('pbs-deleted', []);
+      const matches = (await Promise.all(idx.matches.filter((id) => !deleted.includes(id)).map((id) => get(`data/${id}.json`)))).map((m) => local.get(`pbs-match-${m.id}`, null) ?? m);
+      return { owner: idx.owner, sample: !!idx.sample, players, matches, pending: local.get('pbs-pending', []), courts: local.get('pbs-courts', null), deleted };
     },
     async savePlayers(players) {
       // Sample mode keeps every player record (including edits to the sample players) in this browser.
@@ -36,6 +37,7 @@ export function sampleBackend() {
     },
     async savePending(pending) { if (!local.set('pbs-pending', pending)) throw new Error('This browser would not save.'); },
     async saveCourts(courts) { if (!local.set('pbs-courts', courts)) throw new Error('This browser would not save.'); },
+    async saveDeleted(ids) { if (!local.set('pbs-deleted', ids)) throw new Error('This browser would not save.'); },
     async saveCorrection(m) { if (!local.set(`pbs-match-${m.id}`, m)) throw new Error('This browser would not save.'); },
     async dropCorrection(id) { local.del(`pbs-match-${id}`); return get(`data/${id}.json`); },
     async saveConfig() {},
@@ -170,22 +172,25 @@ export function driveBackend() {
       for (const v of [...inboxV, ...procV]) videos[v.name] = v.webViewLink;
       for (const v of playV) videos[`playback:${v.name}`] = v.webViewLink;
       const readApp = async (name, d) => (files[name] ? readJson(files[name]) : d);
-      const [players, pending, config, courts] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {}), readApp('courts.json', null)]);
+      const [players, pending, config, courts, deleted] = await Promise.all([readApp('players.json', []), readApp('setups.json', []), readApp('config.json', {}), readApp('courts.json', null), readApp('deleted.json', [])]);
+      const gone = new Set(deleted);
       const corr = Object.fromEntries(corrFiles.map((f) => [f.name, f.id]));
       for (const f of corrFiles) files[`corrections/${f.name}`] = f.id;
       const matches = [];
       await Promise.all(matchFiles.map(async (f) => {
         const m = await readJson(f.id);
-        if (!m?.id) return;
+        if (!m?.id || gone.has(m.id)) return;
         originals[m.id] = f.id;
         matches.push(corr[`${m.id}.json`] ? await readJson(corr[`${m.id}.json`]) : m);
       }));
       const done = new Set(matches.map((m) => m.id));
-      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id)), courts };
+      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id) && !gone.has(p.id)), courts, deleted };
     },
     async savePlayers(players) { files['players.json'] = await writeJson(F.app, 'players.json', players, files['players.json']); },
     async savePending(pending) { files['setups.json'] = await writeJson(F.app, 'setups.json', pending, files['setups.json']); },
     async saveCourts(courts) { files['courts.json'] = await writeJson(F.app, 'courts.json', courts, files['courts.json']); },
+    // The app can't delete files the notebook wrote (drive.file scope), so it lists deleted ids; the notebook tidies up.
+    async saveDeleted(ids) { files['deleted.json'] = await writeJson(F.app, 'deleted.json', ids, files['deleted.json']); },
     async saveConfig(cfg) { files['config.json'] = await writeJson(F.app, 'config.json', cfg, files['config.json']); },
     async saveCorrection(m) {
       const k = `corrections/${m.id}.json`;
