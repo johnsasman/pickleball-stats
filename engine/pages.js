@@ -19,7 +19,7 @@ function blank() {
   return {
     matches: new Set(), games: 0, matchWins: 0, matchLosses: 0, gameWins: 0, gameLosses: 0, pf: 0, pa: 0,
     ralliesWon: 0, ralliesLost: 0, serveRallies: { won: 0, lost: 0 }, returnRallies: { won: 0, lost: 0 },
-    winners: 0, bodyBags: 0, errors: 0, unforced: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0,
+    lsWins: 0, winners: 0, bodyBags: 0, errors: 0, unforced: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0,
     serving: { serves: 0, aces: 0, faults: 0, faultLoc: locs(), won: 0, ends: ends(2, 7) },
     returning: { returns: 0, unreturned: 0, errLoc: locs(), won: 0, ends: ends(2, 7) },
     // Third shots by type; 'all' is every third shot. wonOnShot = rallies won with this shot as the last good shot.
@@ -64,6 +64,8 @@ export function playerPages(replayed, filters = {}) {
           const blk = d.servingTeam === team(pid) ? x.serveRallies : x.returnRallies;
           blk[won ? 'won' : 'lost'] += 1;
         }
+        // LS winner: hitter of the last good shot
+        if (N >= 1 && shots[N - 1]?.hitter != null && (!(filters.wing || filters.side) || keep(shots[N - 1], filters))) get(shots[N - 1].hitter).lsWins += 1;
         // Endings, filtered by the shot that made them
         if (e.player != null) {
           const x = get(e.player);

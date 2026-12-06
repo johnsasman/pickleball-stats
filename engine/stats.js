@@ -37,6 +37,8 @@ export function emptyStats() {
     dink: { count: 0, errors: 0, errorsByLocation: locCounts(), won: 0, rallies: 0, ralliesWon: 0 },
     speedup: { count: 0, errors: 0, errorsByLocation: locCounts(), won: 0, ralliesWonAfter: 0 },
     endings: {
+      // LS winner: the player who hit the rally's last good shot, so their team won the rally (whatever the ending type).
+      lsWinners: 0,
       winners: 0, forcedErrors: 0, unforcedErrors: 0, serveFaults: 0,
       kitchenViolations: 0, twoBounceViolations: 0, otherViolations: 0, unforcedErrorTotal: 0,
       missesByLocation: locCounts(),
@@ -168,6 +170,9 @@ function addRally(get, rally, d, teamsOfMatch) {
     get(pos.right).ralliesByStartSide.right += 1;
     get(pos.left).ralliesByStartSide.left += 1;
   }
+
+  // LS winner: hitter of the last good shot (none on a serve fault)
+  if (N >= 1 && shots[N - 1]?.hitter != null) get(shots[N - 1].hitter).endings.lsWinners += 1;
 
   // Endings
   if (e.player != null && ENDING_KEY[e.type]) {

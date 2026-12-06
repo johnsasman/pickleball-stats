@@ -239,6 +239,36 @@ class InferenceTests(unittest.TestCase):
             good += got == [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth]
         self.assertGreaterEqual(good, 3, f"mid-game start: final scores right in {good}/4")
 
+    def test_mid_game_server_entry_keeps_players_straight(self):
+        # Without the server and right receiver, partners can come out swapped (nothing in the video names them).
+        # The entry anchors only the first serve, so a bad reading there can still swap a team: expect most seeds right.
+        good = []
+        for seed in range(1, 5):
+            data = node("synth", str(seed))
+            m, truth = data["match"], data["truth"]
+            rng = random.Random(seed)
+            clips, true_hitters = [], {}
+            for gi, (g, tg) in enumerate(zip(m["games"], truth)):
+                for ri, (r, tr) in enumerate(zip(g["rallies"], tg["rallies"])):
+                    if gi == 0 and ri < 9:
+                        continue
+                    clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": [{"t": s["t"]} for s in r["shots"]], "obs": observe(tr, r["shots"], rng)})
+                    true_hitters[r["tStart"]] = [s["hitter"] for s in r["shots"]]
+            from pipeline.identity import label_looks
+            label_looks(clips)
+            setup = {"id": m["id"], "date": m["date"], "teams": TEAMS, "format": {**m["format"], "gamesToWin": 2}, "firstGameStart": None, "midGame": True, "midGameStart": node_score_call(m, 9)}
+            match, _ = infer_match(clips, setup)
+            ok = tot = 0
+            for g in match["games"]:
+                for r in g["rallies"]:
+                    th = true_hitters.get(r.get("tStart"))
+                    if not th or len(th) != len(r["shots"]):
+                        continue
+                    for s, h in zip(r["shots"], th):
+                        tot += 1; ok += s.get("hitter") == h
+            good.append(ok / max(tot, 1) > 0.8)
+        self.assertGreaterEqual(sum(good), 3, f"players kept straight in {sum(good)}/4 seeds")
+
     def test_junk_clips_are_ignored(self):
         match, summary, *_ = self.run_seed(4, junk=4, drop=0)
         self.assertGreaterEqual(summary["ignoredClips"], 3)
@@ -251,7 +281,7 @@ def node_score_call(m, rally_index):
     for r in g["rallies"][:rally_index]:
         st = apply(st, "servers" if r["lastGoodShot"] % 2 == 1 else "receivers", TEAMS)
     i = 0 if st.serving == "A" else 1
-    return {"servingTeam": st.serving, "call": f"{st.score[i]}-{st.score[1 - i]}-{st.number}"}
+    return {"servingTeam": st.serving, "call": f"{st.score[i]}-{st.score[1 - i]}-{st.number}", "server": st.server, "receiverRight": st.right[1 - i]}
 
 
 def node_validate(match):

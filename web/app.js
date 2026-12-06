@@ -167,6 +167,7 @@ function matchView(id) {
     ['Returns / Wins / Faults', (x) => slash(x.return.returnsFaced, x.return.ralliesWonOnReturn, x.return.returnErrors)],
     ['Third-Shot Drives / Pts Won', (x) => slash(x.thirdShot.byType.drive.count, x.thirdShot.byType.drive.pointsWon)],
     ['Third-Shot Drops / Pts Won', (x) => slash(x.thirdShot.byType.drop.count, x.thirdShot.byType.drop.pointsWon)],
+    ['LS Winners', (x) => x.endings.lsWinners],
     ['Winners', (x) => x.endings.winners],
     ['Forced Errors', (x) => x.endings.forcedErrors],
     ['Unforced Errors', (x) => x.endings.unforcedErrorTotal],
@@ -342,7 +343,7 @@ function pageColumns(page) {
     case 'results': return [C('G', (x) => x.games), C('W', (x) => x.gameWins), C('L', (x) => x.gameLosses), C('Pct', (x) => P(x.gameWins, x.gameWins + x.gameLosses)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
       ...[['Total Rallies', (x) => [x.ralliesWon, x.ralliesLost]], ['Serve Rallies', (x) => [x.serveRallies.won, x.serveRallies.lost]], ['Return Rallies', (x) => [x.returnRallies.won, x.returnRallies.lost]]]
         .flatMap(([grp, wlf]) => [C('W', (x) => wlf(x)[0], '', grp), C('L', (x) => wlf(x)[1], '', grp), C('Pct', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
-    case 'detail': return [C('G', (x) => x.games), C('Winners', (x) => x.winners), C('BB', (x) => x.bodyBags), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp), C('W/G', (x) => g(x, x.winners), 'sep'),
+    case 'detail': return [C('G', (x) => x.games), C('LS Win', (x) => x.lsWins), C('Winners', (x) => x.winners), C('BB', (x) => x.bodyBags), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp), C('LSW/G', (x) => g(x, x.lsWins)), C('W/G', (x) => g(x, x.winners), 'sep'),
       C('Errors', (x) => x.errors), C('E/G', (x) => g(x, x.errors)), C('UE', (x) => x.unforced), C('UE/G', (x) => g(x, x.unforced)), C('W/UE', (x) => ratio(x.winners, x.unforced), 'sep'),
       C('Viol', (x) => x.violations), C('SUE', (x) => x.setupErrors)];
     case 'serving': return [C('G', (x) => x.games), C('Serves', (x) => x.serving.serves), C('Aces', (x) => x.serving.aces), C('Ace %', (x) => P(x.serving.aces, x.serving.serves)),
@@ -351,7 +352,7 @@ function pageColumns(page) {
     case 'returning': return [C('G', (x) => x.games), C('Returns', (x) => x.returning.returns), C('Unreturned', (x) => x.returning.unreturned), C('Unreturned %', (x) => P(x.returning.unreturned, x.returning.returns)),
       ...locs((x) => x.returning.errLoc, ['net', 'wide_left', 'wide_right', 'long']), C('Wins', (x) => x.returning.won), C('Win %', (x) => P(x.returning.won, x.returning.returns), 'sep'),
       ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 0, (x) => x.returning.ends)];
-    case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'), C('Total', (x) => x.t.all.count),
+    case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'), C('Total', (x) => x.t[x.type].count),
       C('Drops / Drives', (x) => (x.type === 'all' ? `${x.t.drop.count} / ${x.t.drive.count}` : x.t[x.type].count)),
       C('Drop / Drive %', (x) => (x.type === 'all' ? `${P(x.t.drop.count, x.t.all.count)} / ${P(x.t.drive.count, x.t.all.count)}` : P(x.t[x.type].count, x.t[x.type].count)), 'sep'),
       C('Ult Win', (x) => x.t[x.type].wins), C('Ult Win %', (x) => P(x.t[x.type].wins, x.t[x.type].count), 'sep'),
@@ -366,7 +367,7 @@ function pageColumns(page) {
 }
 const PAGE_NOTES = {
   results: 'G, W, L and Pct are games. PF and PA are points for and against. Serve and return rallies count every rally the player\'s team served or received.',
-  detail: 'BB is body bags. Errors are every rally lost on this player\'s shot or violation. UE includes serve faults and violations. W/UE is winners per unforced error. SUE is set-up errors. Set-up errors, body bags, Erne and ATP are tagged in review.',
+  detail: 'LS Win counts rallies where this player hit the last good shot, so their team won it, whether by a clean winner or an opponent\'s error. BB is body bags. Errors are every rally lost on this player\'s shot or violation. UE includes serve faults and violations. W/UE is winners per unforced error. SUE is set-up errors. Set-up errors, body bags, Erne and ATP are tagged in review.',
   serving: 'An ace is any serve that is not returned, including return errors. Ends After counts every rally on this player\'s serve by its last good shot, won (W) or lost (L).',
   returning: 'Returns are serves that landed in. Unreturned includes serves the returner never touched. Ends After counts every rally by its last good shot, won (W) or lost (L).',
   third: 'Ult Win is rallies the team went on to win after the third shot. Ends After counts every rally with this player\'s third shot by its last good shot, won (W) or lost (L).',
@@ -578,6 +579,8 @@ function reviewView() {
 }
 function tools(m) {
   return `<section class="tools"><h3>Your corrections for this match</h3><p class="lead">${m.edited ? `This match includes your corrections${DB.backend?.kind === 'drive' ? ', saved in your Drive' : ', saved in this browser'}.` : 'No corrections saved yet.'}</p>
+    <h3>Partners mixed up?</h3><p class="lead">If the video swapped two partners for the whole match (every shot of one credited to the other), swap them here. It changes every rally of this match, and tapping it again swaps them back.</p>
+    <p>${['A', 'B'].map((t) => `<button class="jump" data-act="swap" data-v="${t}">Swap ${nm(m.teams[t][0])} and ${nm(m.teams[t][1])}</button>`).join(' ')}</p>
     <button class="jump" data-act="copy">Copy the corrected match file</button> ${m.edited ? '<button class="jump" data-act="discard">Discard all corrections</button>' : ''}<span id="copyNote" class="dim"></span></section>`;
 }
 function reviewAct(btn) {
@@ -641,6 +644,18 @@ function reviewAct(btn) {
     R.queue.splice(R.pos, 1);
     if (R.pos >= R.queue.length) R.pos = Math.max(0, R.queue.length - 1);
     loadDraft();
+  } else if (act === 'swap') {
+    // Exchange the two partners' ids everywhere in the games (shots, endings, game starts). Teams keep the same members.
+    const [a, b] = m.teams[v];
+    const tmp = '\u0000swap\u0000';
+    const q = (id) => JSON.stringify(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const text = JSON.stringify(m.games).replace(new RegExp(q(a), 'g'), JSON.stringify(tmp)).replace(new RegExp(q(b), 'g'), JSON.stringify(a)).replace(new RegExp(q(tmp), 'g'), JSON.stringify(b));
+    m.games = JSON.parse(text);
+    m.edited = true;
+    (m.playerSwaps ??= []).push({ team: v, players: [a, b], at: new Date().toISOString() });
+    refresh(m);
+    persist(DB.backend.saveCorrection(m));
+    if (R.queue.length) loadDraft();
   } else if (act === 'copy') {
     navigator.clipboard.writeText(JSON.stringify(m, null, 2))
       .then(() => { document.getElementById('copyNote').textContent = ' Copied.'; })
@@ -723,12 +738,11 @@ function setupView() {
     </section>
     <section><h2>First game</h2>
       <label class="check"><input type="checkbox" data-s="midGame"${S.midGame ? ' checked' : ''}> The video starts in the middle of a game</label>
-      ${S.midGame ? `<div class="row"><label>Serving when the video starts<select data-s="mgServing"><option value="">Not sure</option><option value="A"${S.mgServing === 'A' ? ' selected' : ''}>Camera-side team</option><option value="B"${S.mgServing === 'B' ? ' selected' : ''}>Far-side team</option></select></label>
-      <label>Score call at that serve<input data-s="mgCall" placeholder="4-2-1" value="${esc(S.mgCall || '')}"></label></div>
-      <p class="dim">Serving team's score, then the other team's, then server 1 or 2. The video can see who stands where but not the score itself, so this call is what lets it keep score. You can skip the two choices below.</p>` : ''}<div class="row">
-      <label>First server<select data-s="firstServer" ${all4 ? '' : 'disabled'}><option value="">Choose</option>${chosen.map((p) => `<option value="${esc(p)}"${S.firstServer === p ? ' selected' : ''}>${nm(p)}</option>`).join('')}</select></label>
-      <label>Receiving team: who starts on the right?<select data-s="receiverRight" ${recv.length ? '' : 'disabled'}><option value="">Choose</option>${recv.map((p) => `<option value="${esc(p)}"${S.receiverRight === p ? ' selected' : ''}>${nm(p)}</option>`).join('')}</select></label></div>
-      <p class="dim">The first server always starts on the right, at 0-0-2. Later games are picked up from the video.</p>
+      ${S.midGame ? `<div class="row"><label>Score call at the first serve in the video<input data-s="mgCall" placeholder="4-2-1" value="${esc(S.mgCall || '')}"></label></div>
+      <p class="dim">Serving team's score, then the other team's, then server 1 or 2. The video shows who stands where but not the score or names, so these entries are what keep the score and the players straight.</p>` : ''}<div class="row">
+      <label>${S.midGame ? 'Who serves first in the video' : 'First server'}<select data-s="firstServer" ${all4 ? '' : 'disabled'}><option value="">Choose</option>${chosen.map((p) => `<option value="${esc(p)}"${S.firstServer === p ? ' selected' : ''}>${nm(p)}</option>`).join('')}</select></label>
+      <label>${S.midGame ? 'Receiving team: who is on the right at that serve?' : 'Receiving team: who starts on the right?'}<select data-s="receiverRight" ${recv.length ? '' : 'disabled'}><option value="">Choose</option>${recv.map((p) => `<option value="${esc(p)}"${S.receiverRight === p ? ' selected' : ''}>${nm(p)}</option>`).join('')}</select></label></div>
+      ${S.midGame ? '' : '<p class="dim">The first server always starts on the right, at 0-0-2. Later games are picked up from the video.</p>'}
       <div class="row"><label>Games to<select data-s="pointsToWin">${[11, 15, 21].map((x) => `<option${S.pointsToWin === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
       <label>Match format<select data-s="gamesToWin"><option value="1"${S.gamesToWin === 1 ? ' selected' : ''}>One game</option><option value="2"${S.gamesToWin === 2 ? ' selected' : ''}>Best of 3</option><option value="3"${S.gamesToWin === 3 ? ' selected' : ''}>Best of 5</option></select></label></div>
     </section>
@@ -758,7 +772,7 @@ function setupInput(t) {
   if (['date', 'startTime', 'temperatureF', 'answer', 'notes'].includes(k)) { S[k] = t.value; return false; }
   if (k === 'courtId') { S.courtId = t.value; return true; }
   if (k === 'midGame') { S.midGame = t.checked; return true; }
-  if (k === 'mgServing' || k === 'mgCall') { S[k] = t.value; return false; }
+  if (k === 'mgCall') { S[k] = t.value; return false; }
   if (k === 'pointsToWin' || k === 'gamesToWin') { S[k] = Number(t.value); return false; }
   if (k === 'slot') {
     const [team, i] = [t.dataset.k[0], Number(t.dataset.k[1])];
@@ -814,8 +828,8 @@ function saveSetup() {
   if (!S.date) errs.push('Add the date.');
   if (!S.courtId) errs.push('Choose the court.');
   if (S.courtId === '__new' && !S.newCourt.name.trim()) errs.push('Add the new court\'s name.');
-  if (!S.midGame && !S.firstServer) errs.push('Choose who serves first.');
-  if (!S.midGame && !S.receiverRight) errs.push('Choose which receiver starts on the right.');
+  if (!S.firstServer) errs.push(S.midGame ? 'Choose who serves first in the video.' : 'Choose who serves first.');
+  if (!S.receiverRight) errs.push(S.midGame ? 'Choose which receiver is on the right at that serve.' : 'Choose which receiver starts on the right.');
   if (S.midGame && S.mgCall && !/^\s*\d+\s*-\s*\d+\s*-\s*[12]\s*$/.test(S.mgCall)) errs.push('Write the score call like 4-2-1 (the last number is 1 or 2).');
   if (S.answer && !/^\s*\d+\s*-\s*\d+(\s*,\s*\d+\s*-\s*\d+)*\s*$/.test(S.answer)) errs.push('Write the final scores like 11-8, 9-11, 11-6.');
   S.errors = errs;
@@ -840,8 +854,8 @@ function saveSetup() {
     shirts: Object.fromEntries(ids.map((p) => [p, S.shirts[p] || null])),
     format: { pointsToWin: S.pointsToWin, winBy: 2, gamesToWin: S.gamesToWin },
     midGame: !!S.midGame,
-    midGameStart: S.midGame && (S.mgServing || S.mgCall) ? { servingTeam: S.mgServing || null, call: (S.mgCall || '').replace(/\s/g, '') || null } : null,
-    firstGameStart: servingTeam && S.receiverRight ? { servingTeam, right: { [servingTeam]: S.firstServer, [other(servingTeam)]: S.receiverRight } } : null,
+    midGameStart: S.midGame ? { servingTeam, server: S.firstServer, receiverRight: S.receiverRight, call: (S.mgCall || '').replace(/\s/g, '') || null } : null,
+    firstGameStart: !S.midGame && servingTeam && S.receiverRight ? { servingTeam, right: { [servingTeam]: S.firstServer, [other(servingTeam)]: S.receiverRight } } : null,
     video: S.video ? { fileName: S.video.fileName, size: S.video.size, durationSec: S.video.durationSec } : null,
     answerKey: S.answer ? { scores: S.answer.split(',').map((x) => x.trim().split('-').map(Number)), notes: S.notes } : (S.notes ? { scores: null, notes: S.notes } : null),
     games: [],

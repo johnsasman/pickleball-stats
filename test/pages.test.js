@@ -37,3 +37,18 @@ test('forehand and backhand split the shot counts', () => {
     assert.equal(fh[pid].ralliesWon, all[pid].ralliesWon); // results ignore the shot filter
   }
 });
+
+test('LS winners: one per rally not lost on a serve fault, always on the winning team', () => {
+  const pages = playerPages(rms);
+  const st = computeStats(rms).players;
+  let rallies = 0; let faults = 0;
+  for (const rm of rms) for (const g of rm.games) for (const e of g.rallies) {
+    rallies += 1;
+    if (e.rally.lastGoodShot === 0) faults += 1;
+    else assert.ok(rm.match.teams[e.derived.winnerTeam].includes(e.rally.shots[e.rally.lastGoodShot - 1].hitter));
+  }
+  const ids = [...teams.A, ...teams.B];
+  for (const pid of ids) assert.equal(pages[pid].lsWins, st[pid].endings.lsWinners);
+  assert.equal(ids.reduce((a, p) => a + pages[p].lsWins, 0), rallies - faults);
+  for (const pid of ids) assert.ok(pages[pid].lsWins >= pages[pid].winners);
+});

@@ -88,13 +88,23 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
         mg = setup.get("midGameStart") or {}
         call = [int(x) for x in str(mg.get("call") or "").replace(" ", "").split("-") if x.isdigit()]
         nodes = {}
+        # The server and the receiver on the right (if entered) pin down who is who; the appearance labels alone
+        # can't, because nothing in the video says which of two partners is which player.
+        want_server = mg.get("server")
+        want_serving = mg.get("servingTeam") or next((t for t in "AB" if want_server in teams[t]), None)
+        recv_right = mg.get("receiverRight")
         for serving, right in _starts(teams):
-            if mg.get("servingTeam") and serving != mg["servingTeam"]:
+            if want_serving and serving != want_serving:
+                continue
+            recv = "B" if serving == "A" else "A"
+            if recv_right and recv_right in teams[recv] and right[recv] != recv_right:
                 continue
             for number in (1, 2):
                 if len(call) == 3 and number != call[2]:
                     continue
                 for server in teams[serving]:
+                    if want_server and server != want_server:
+                        continue
                     for a in range(ptw):
                         for b in range(ptw):
                             mine, theirs = (a, b) if serving == "A" else (b, a)
