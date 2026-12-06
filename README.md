@@ -1,4 +1,4 @@
-# Pickleball Stats
+# Level 5 Pickleball
 
 This is a personal app that turns iPhone video of doubles pickleball into match stats. Videos and match data live in
 the owner's Google Drive, and this repository holds only code and invented sample data.
