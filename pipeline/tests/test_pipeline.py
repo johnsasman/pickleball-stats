@@ -398,3 +398,39 @@ class LearnTests(unittest.TestCase):
             self.assertEqual(pp.rise_db, st["rise_db"])
             self.assertTrue(any(c.startswith("rise_db") for c in changed))
             self.assertTrue(learn.describe(model))
+
+
+class ActivityTests(unittest.TestCase):
+    def test_stance_timeline_splits_glued_rallies_and_drops_noise(self):
+        from pipeline.rallies import segment_with_activity
+        # Rally 1: hits every ~0.8 s to 11 s; noise pops 14-20 s; rally 2 serve at 22 s (players upright for the
+        # serve and return), a 3.9 s quiet dink stretch inside it, ending at 40 s.
+        r1 = [0.5 + 0.8 * i for i in range(14)]
+        noise = [14.2, 15.0, 16.0, 17.0, 18.3, 19.5, 20.1]
+        r2 = [22.2, 22.8, 23.8, 25.9, 26.9, 27.8, 28.6, 29.5, 30.3, 31.2, 35.1, 36.0, 37.0, 38.1, 39.0, 40.0]
+        pops = [{"t": t, "rise": 18} for t in r1 + noise + r2]
+        def ready(t):
+            if 1 <= t <= 12 or 26.5 <= t <= 40.5:
+                return 2
+            return 0
+        timeline = [[t / 4, ready(t / 4)] for t in range(0, 4 * 45)]
+        clips, dropped = segment_with_activity(pops, timeline)
+        got = [(c["pops"][0]["t"], c["pops"][-1]["t"]) for c in clips]
+        self.assertEqual(got, [(0.5, r1[-1]), (22.2, 40.0)])
+        self.assertEqual(sum(len(d["pops"]) for d in dropped), len(noise))
+
+    def test_falls_back_to_sound_only_without_a_timeline(self):
+        from pipeline.rallies import segment_with_activity, segment
+        pops = [{"t": t} for t in (1, 2, 3, 10, 11)]
+        self.assertEqual(segment_with_activity(pops, [])[0], segment(pops))
+
+    def test_ready_stance(self):
+        from pipeline.vision import ready_stance
+        kp = np.zeros((17, 3)); kp[:, 2] = 0.9
+        kp[11, :2], kp[12, :2] = (100, 200), (120, 200)      # hips
+        kp[13, :2], kp[14, :2] = (70, 250), (150, 250)       # knees out and bent
+        kp[15, :2], kp[16, :2] = (80, 300), (140, 300)       # feet wide
+        self.assertTrue(ready_stance(kp))
+        kp[13, :2], kp[14, :2] = (100, 250), (120, 250)      # straight legs, feet together: walking/standing
+        kp[15, :2], kp[16, :2] = (100, 300), (120, 300)
+        self.assertFalse(ready_stance(kp))

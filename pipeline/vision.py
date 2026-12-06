@@ -28,9 +28,35 @@ class VisionParams:
     after_sec: float = 0.08
     serve_look_sec: float = 0.4  # positions for the serve are read this long before the serve pop
     min_height_frac: float = 0.04  # ignore people shorter than this fraction of the frame height
+    activity_fps: float = 4.0      # frames per second sampled for the rally-activity timeline
+    activity_imgsz: int = 960
 
 
 # ---------- geometry (pure functions) ----------
+
+L_KNEE, R_KNEE = 13, 14
+
+
+def _angle(a, b, c) -> float:
+    v1, v2 = a - b, c - b
+    return float(np.degrees(np.arccos(np.clip(v1 @ v2 / (np.linalg.norm(v1) * np.linalg.norm(v2) + 1e-9), -1, 1))))
+
+
+def ready_stance(kp) -> bool:
+    """Knees bent and feet wide: how players stand while the ball is in play (not walking or waiting)."""
+    bends = [_angle(kp[h, :2], kp[k, :2], kp[a, :2]) for h, k, a in ((L_HIP, L_KNEE, L_ANK), (R_HIP, R_KNEE, R_ANK))
+             if min(kp[h, 2], kp[k, 2], kp[a, 2]) > 0.4]
+    if not bends or min(kp[L_ANK, 2], kp[R_ANK, 2], kp[L_HIP, 2], kp[R_HIP, 2]) <= 0.4:
+        return False
+    width = abs(kp[L_ANK, 0] - kp[R_ANK, 0]) / (abs(kp[L_HIP, 0] - kp[R_HIP, 0]) + 1e-6)
+    return float(np.mean(bends)) < 160 and width > 1.6
+
+
+def ready_count(people: list[dict], frame_h: float, min_frac: float = 0.06) -> int:
+    """How many of the four biggest people are in a ready stance."""
+    top = sorted(people, key=lambda q: -q["height"])[:4]
+    return sum(1 for q in top if q["height"] >= min_frac * frame_h and ready_stance(q["kp"]))
+
 
 def _pt(kp, i):
     return None if kp[i, 2] < KP_MIN else kp[i, :2]
@@ -189,6 +215,7 @@ class VideoAnalyzer:
         import cv2  # imported here so the pure helpers work without OpenCV
         self.cv2 = cv2
         self.p = params or VisionParams()
+        self.video_path = video_path
         self.cap = cv2.VideoCapture(video_path)
         if not self.cap.isOpened():
             raise RuntimeError(f"Could not open video {video_path}")
@@ -222,6 +249,31 @@ class VideoAnalyzer:
             torso, legs = torso_lab(rgb, kp), legs_lab(rgb, kp)
             look = None if torso is None or legs is None else [round(float(v), 1) for v in (*torso, *legs)]
             out.append({"box": b.tolist(), "kp": kp, "height": h, "foot": foot_point(kp, b), "lab": torso, "look": look})
+        return out
+
+    def activity(self, progress=None) -> list[list[float]]:
+        """[[t, ready players]] sampled through the whole video, for telling rallies from the time between them."""
+        cap = self.cv2.VideoCapture(self.video_path)
+        fps = cap.get(self.cv2.CAP_PROP_FPS) or 30.0
+        n = int(cap.get(self.cv2.CAP_PROP_FRAME_COUNT) or 0)
+        step = max(1, round(fps / self.p.activity_fps))
+        out, i = [], 0
+        while cap.grab():
+            if i % step == 0:
+                ok, frame = cap.retrieve()
+                if ok:
+                    res = self.model(frame, imgsz=self.p.activity_imgsz, conf=self.p.det_conf, verbose=False)[0]
+                    people = []
+                    if res.keypoints is not None and res.boxes is not None and len(res.boxes):
+                        kc = res.keypoints.conf.cpu().numpy() if res.keypoints.conf is not None else None
+                        for b, xy, c in zip(res.boxes.xyxy.cpu().numpy(), res.keypoints.xy.cpu().numpy(), kc if kc is not None else [None] * len(res.boxes)):
+                            c = np.ones(len(xy)) if c is None else c
+                            people.append({"height": float(b[3] - b[1]), "kp": np.concatenate([xy, c[:, None]], axis=1)})
+                    out.append([round(i / fps, 2), ready_count(people, frame.shape[0])])
+                if progress and n and (i // step) % 600 == 0:
+                    progress(i / n)
+            i += 1
+        cap.release()
         return out
 
     def slots_at(self, t: float) -> dict:

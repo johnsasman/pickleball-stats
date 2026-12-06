@@ -24,7 +24,7 @@ import time
 from . import __version__
 from .audio import PopParams, detect_pops, extract_audio, load_wav, params_dict as audio_params
 from .infer import InferParams, infer_match, params_dict as infer_params
-from .rallies import RallyParams, segment
+from .rallies import ActivityParams, RallyParams, segment, segment_with_activity
 
 VIDEO_EXT = (".mov", ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".hevc")
 
@@ -150,15 +150,27 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         # Keep quieter candidate sounds too (in the debug file) so later corrections can show where the cut-off belongs.
         cands = detect_pops(x, sr, PopParams(**{**pp.__dict__, "rise_db": pp.rise_db - 6}))
         pops = [p for p in cands if p["rise"] >= pp.rise_db]
-        clips = segment(pops, rp)
-        log(f"Found {len(pops)} paddle pops in {len(clips)} clips.", logf)
-        if not clips:
+        if not pops:
             logf.close()
             raise RuntimeError("No paddle sounds found. Check that the video has sound; nothing was written and the video stays in the Inbox.")
+        timeline, dropped = [], []
         if not args.no_vision:
             from .vision import VideoAnalyzer
             make = analyzer_factory or (lambda: VideoAnalyzer(proxy))
             va = make()
+            # Rally boundaries: sounds alone run rallies together (bounces, other courts), so also watch whether the
+            # players are in ready stance through the whole video.
+            if hasattr(va, "activity"):
+                log("Watching the players through the whole video to find where rallies start and end...", logf)
+                timeline = va.activity(progress=lambda f: log(f"  {round(100 * f)}% watched", logf))
+            clips, dropped = segment_with_activity(pops, timeline, ActivityParams(), rp)
+        else:
+            clips = segment(pops, rp)
+        log(f"Found {len(pops)} paddle pops; {len(clips)} rally clips" + (f", {len(dropped)} noise clips set aside." if dropped else "."), logf)
+        if not clips:
+            logf.close()
+            raise RuntimeError("No rallies found in the sounds. Nothing was written and the video stays in the Inbox.")
+        if not args.no_vision:
             for i, c in enumerate(clips):
                 c["obs"] = va.analyze_rally(c)
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
@@ -186,7 +198,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             f"{summary['missedRallies']} rallies the audio missed; {summary['flagged']} flagged for review.", logf)
         if key_msg:
             log(key_msg, logf)
-        debug = {"pops": pops, "candidates": cands, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
+        debug = {"pops": pops, "candidates": cands, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
         if args.dry_run:
             log("Dry run: nothing written to Drive except this log.", logf)
             logf.close()
