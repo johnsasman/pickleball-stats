@@ -182,3 +182,9 @@ td.lt,th.lt{text-align:left!important}
   .rv-grid{grid-template-columns:1fr}
   .rv-side{order:-1;position:static}
 }
+.sjump{margin:0;font:inherit;font-size:13px;font-weight:700;min-height:30px;padding:2px 8px;border-radius:7px;white-space:nowrap}
+.band.slim{padding-top:12px;padding-bottom:12px}
+.slim h1{font-size:26px;margin:0}
+.slim h1 .meta{font-family:Inter,system-ui,sans-serif;font-size:14px;font-weight:400;margin-left:10px}
+.slim p.meta{margin:2px 0 0;font-size:13px}
+.review .rv-nav{margin-bottom:10px}

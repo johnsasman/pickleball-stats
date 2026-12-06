@@ -505,8 +505,8 @@ function reviewView() {
   if (!rm) return '<div class="band wrap empty">Nothing to review.</div>';
   const m = rm.match;
   const left = rm.games.flatMap((gm) => gm.rallies).filter((e) => needsReview(rm, e)).length;
-  const head = `<div class="band board"><div class="wrap"><p class="meta">${fmtDate(m)} · ${teamNames(m, 'A')} vs ${teamNames(m, 'B')}</p><h1>Review rallies</h1>
-    <p class="meta" style="margin-top:8px">${left} still need a look. ${DB.backend?.kind === 'drive' ? 'Fixes save to your Google Drive.' : 'Fixes save in this browser until you connect Google Drive.'}</p></div></div>`;
+  const head = `<div class="band board slim"><div class="wrap"><h1>Review rallies <span class="meta">${fmtDate(m)} · ${teamNames(m, 'A')} vs ${teamNames(m, 'B')}</span></h1>
+    <p class="meta">${left} still need a look. ${DB.backend?.kind === 'drive' ? 'Fixes save to your Google Drive.' : 'Fixes save in this browser until you connect Google Drive.'}</p></div></div>`;
   if (!R.queue.length || !R.draft) {
     return `${head}<div class="band wrap"><p class="empty">${R.note ? `${esc(R.note)} ` : ''}All flagged rallies in this match are reviewed.</p><p><a href="#match-${esc(m.id)}">Back to the match</a></p>${tools(m)}</div>`;
   }
@@ -532,7 +532,11 @@ function reviewView() {
   const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
   const shotRow = (s, i) => {
     const n = i + 1;
-    return `<div class="shot1${x.lastGoodShot === n ? ' lgs' : ''}"><span class="sn num" title="${n === 1 ? 'Serve' : n === 2 ? 'Return' : `Shot ${n}`}">${n}${n === 1 ? ' S' : n === 2 ? ' R' : ''}</span><span class="st dim num">${s.t != null ? mt(s.t) : ''}</span>
+    const lbl = `${n}${n === 1 ? ' S' : n === 2 ? ' R' : ''}`;
+    const what = n === 1 ? 'the serve' : n === 2 ? 'the return' : `shot ${n}`;
+    return `<div class="shot1${x.lastGoodShot === n ? ' lgs' : ''}">${s.t != null
+      ? `<button class="jump sjump sn num" data-t="${Number(s.t)}" data-lead="1.5" title="Play the video from just before ${what}">▶ ${lbl}</button><span class="st dim num">${mt(s.t)}</span>`
+      : `<span class="sn num">${lbl}</span><span class="st dim num"></span>`}
       <span class="sg">${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${teamOf(m, p)}`, nm(p))).join('')}</span>
       <span class="sg">${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t)).join('')}</span>
       <span class="sg">${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'FH', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'BH', s.wing === 'backhand', '', 'Backhand')}</span>
@@ -549,7 +553,7 @@ function reviewView() {
       <button class="jump" data-act="next" ${R.pos >= R.queue.length - 1 ? 'disabled' : ''}>Skip</button></div>
     <div class="rv-grid">
       <div class="rv-main">
-        <section><h2>Shots</h2><p class="lead">Who hit each shot, its type, forehand or backhand, and court side. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
+        <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
           <div class="shotlist">${shots.map(shotRow).join('')}</div></section>
         <section><h2>How it ended</h2>
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
@@ -1069,9 +1073,11 @@ view.addEventListener('click', (ev) => {
   if (j) {
     const v = document.getElementById('vid');
     const t = Number(j.dataset.t);
-    if (v?.tagName === 'VIDEO') { v.currentTime = Math.max(0, t - 1); v.play().catch(() => {}); }
-    else if (v) v.textContent = `With video loaded, playback would start at ${mt(t)}.`;
-    v?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const lead = j.dataset.lead != null ? Number(j.dataset.lead) : 1;
+    if (v?.tagName === 'VIDEO') { v.currentTime = Math.max(0, t - lead); v.play().catch(() => {}); }
+    else if (v) v.textContent = `With video loaded, playback would start at ${mt(Math.max(0, t - lead))}.`;
+    const box = v?.getBoundingClientRect();
+    if (box && (box.top < 0 || box.bottom > window.innerHeight)) v.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
   const r = ev.target.closest('tr.go');
