@@ -120,20 +120,34 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(types[6], "speedup")
 
 
-def observe(truth_rally, shots, rng, q_team=0.9, q_server=0.75, q_right=0.85):
-    """Fake what the video would report for one rally, with errors at the given rates."""
-    others = lambda x, pool: rng.choice([p for p in pool if p != x])
-    team = truth_rally["servingTeam"] if rng.random() < q_team else ("B" if truth_rally["servingTeam"] == "A" else "A")
-    server = truth_rally["server"] if rng.random() < q_server else others(truth_rally["server"], TEAMS["A"] + TEAMS["B"])
-    right = {t: (truth_rally["right"][t] if rng.random() < q_right else others(truth_rally["right"][t], TEAMS[t])) for t in "AB"}
+def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9):
+    """Fake what the video reports for one rally: the serving team, the server's side, and wrist speeds by
+    court slot ("A:right"), with errors at the given rates. No player identities, like the real pipeline."""
+    flip = lambda t: "B" if t == "A" else "A"
+    team = truth_rally["servingTeam"] if rng.random() < q_team else flip(truth_rally["servingTeam"])
+    side = truth_rally["serverSide"] if rng.random() < q_side else ("left" if truth_rally["serverSide"] == "right" else "right")
+    slot_of = {}
+    for t in "AB":
+        r = truth_rally["right"][t]
+        slot_of[r] = f"{t}:right"
+        slot_of[next(p for p in TEAMS[t] if p != r)] = f"{t}:left"
     sobs = []
     for s in shots:
-        speeds = {p: round(rng.uniform(0.0, 0.08), 3) for p in TEAMS["A"] + TEAMS["B"]}
-        if rng.random() < 0.9:
-            speeds[s["hitter"]] = round(rng.uniform(0.2, 0.5), 3)
-        sobs.append({"t": s["t"], "speeds": speeds, "wings": {s["hitter"]: s.get("wing")},
-                     "sides": {s["hitter"]: s.get("courtSide")}, "idConf": {p: 0.85 for p in speeds}})
-    return {"servingTeam": team, "servingTeamConf": 0.85, "server": server, "right": right, "shots": sobs}
+        speeds = {k: round(rng.uniform(0.0, 0.08), 3) for k in ("A:right", "A:left", "B:right", "B:left")}
+        if rng.random() < q_hit:
+            speeds[slot_of[s["hitter"]]] = round(rng.uniform(0.2, 0.5), 3)
+        sobs.append({"t": s["t"], "speeds": speeds, "wings": {slot_of[s["hitter"]]: s.get("wing")}, "seen": 4})
+    # Appearance: each player has a base look (torso + legs Lab); every sighting is noisy, sometimes badly.
+    look = {}
+    for pid, slot in slot_of.items():
+        base = LOOKS[pid]
+        noise = 12 if rng.random() < 0.1 else 4
+        look[slot] = [b + rng.gauss(0, noise) for b in base]
+    return {"servingTeam": team, "servingTeamConf": 0.85, "serverSide": side, "shots": sobs, "seen": 4, "look": look}
+
+
+# Partners differ in at least some clothing, but not always by much.
+LOOKS = {"P1": [60, 10, 20, 40, 0, 0], "P2": [55, 0, 5, 30, 5, 5], "P3": [70, -5, 30, 35, 0, -10], "P4": [50, 15, 15, 45, 5, -5]}
 
 
 @unittest.skipUnless(HAS_NODE, "node not installed")
@@ -158,6 +172,8 @@ class InferenceTests(unittest.TestCase):
         setup = {"id": m["id"], "date": m["date"], "teams": TEAMS, "format": {**m["format"], "gamesToWin": 2},
                  "firstGameStart": m["games"][0]["start"], "video": None,
                  "answerKey": {"scores": [[t["finalScore"]["A"], t["finalScore"]["B"]] for t in truth]} if answer_key else None}
+        from pipeline.identity import label_looks
+        label_looks(clips)
         match, summary = infer_match(clips, setup)
         return match, summary, truth, truth_kept, clips
 

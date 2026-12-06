@@ -1,7 +1,8 @@
 """Find the four players in the video and work out who hit each shot, with which wing, from which side.
 
 Uses a pose model (YOLO pose from the ultralytics package) on a few frames around each paddle pop.
-Player identity comes from shirt color. Team A is the team nearest the camera.
+Players are placed in court slots (team A is nearest the camera; left/right from each team's own view).
+The scoring turns slots into names, since the rules say who stands where at every serve.
 
 The geometry helpers below take plain keypoint arrays, so they can be tested without a model or a video.
 Keypoints follow the COCO order: 5/6 shoulders, 9/10 wrists, 11/12 hips, 15/16 ankles (left/right of the person).
@@ -104,6 +105,25 @@ def serving_team_from_depth(players: dict, teams: dict, near_team: str = "A") ->
     return ("B" if receiving == "A" else "A"), round(conf, 2)
 
 
+def legs_lab(frame_rgb: np.ndarray, kp) -> np.ndarray | None:
+    """Median color between the hips and knees (shorts, skirt or leggings)."""
+    pts = [_pt(kp, i) for i in (L_HIP, R_HIP, 13, 14)]
+    if any(p is None for p in pts):
+        return None
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, x1, y0, y1 = int(min(xs)), int(max(xs)), int(min(ys)), int(max(ys))
+    crop = frame_rgb[max(0, y0):max(0, y1), max(0, x0):max(0, x1 + 1)]
+    if crop.size < 12:
+        return None
+    return rgb_to_lab(np.median(crop.reshape(-1, 3), axis=0))
+
+
+def serving_team_from_slots(slots: dict) -> tuple[str | None, float]:
+    if len(slots) < 4:
+        return None, 0.0
+    return serving_team_from_depth(slots, {"A": ["A:right", "A:left"], "B": ["B:right", "B:left"]})
+
+
 def torso_lab(frame_rgb: np.ndarray, kp) -> np.ndarray | None:
     pts = [_pt(kp, i) for i in (L_SH, R_SH, L_HIP, R_HIP)]
     if any(p is None for p in pts):
@@ -138,10 +158,34 @@ def identify(people: list[dict], shirts: dict, teams: dict, near_team: str = "A"
     return out
 
 
+def split_teams(people: list[dict], near_team: str = "A") -> dict:
+    """Assign the four players to court slots without knowing who is who.
+
+    Takes the four biggest people (the players are usually the largest figures in a fixed baseline view),
+    puts the two lowest in the image on the near team, and splits each team into left/right by image x.
+    Returns {"A:right": person, "A:left": ..., "B:right": ..., "B:left": ...}. The scoring later turns
+    slots into names, because the rules say who stands on which side at every serve.
+    """
+    big = sorted(people, key=lambda p: -p["height"])[:4]
+    if len(big) < 4:
+        return {}
+    by_y = sorted(big, key=lambda p: -p["foot"][1])
+    far = "B" if near_team == "A" else "A"
+    out = {}
+    for team, pair in ((near_team, by_y[:2]), (far, by_y[2:])):
+        a, b = pair
+        sa = court_side(team, a["foot"][0], b["foot"][0], near_team)
+        if sa is None:
+            continue
+        out[f"{team}:{sa}"] = a
+        out[f"{team}:{'left' if sa == 'right' else 'right'}"] = b
+    return out
+
+
 # ---------- video + model ----------
 
 class VideoAnalyzer:
-    def __init__(self, video_path: str, shirts: dict, teams: dict, params: VisionParams | None = None, model=None):
+    def __init__(self, video_path: str, shirts: dict | None = None, teams: dict | None = None, params: VisionParams | None = None, model=None):
         import cv2  # imported here so the pure helpers work without OpenCV
         self.cv2 = cv2
         self.p = params or VisionParams()
@@ -175,60 +219,43 @@ class VideoAnalyzer:
             if h < self.p.min_height_frac * H:
                 continue
             kp = np.concatenate([xy, c[:, None]], axis=1)
-            out.append({"box": b.tolist(), "kp": kp, "height": h, "foot": foot_point(kp, b), "lab": torso_lab(rgb, kp)})
+            torso, legs = torso_lab(rgb, kp), legs_lab(rgb, kp)
+            look = None if torso is None or legs is None else [round(float(v), 1) for v in (*torso, *legs)]
+            out.append({"box": b.tolist(), "kp": kp, "height": h, "foot": foot_point(kp, b), "lab": torso, "look": look})
         return out
 
-    def players_at(self, t: float) -> dict:
+    def slots_at(self, t: float) -> dict:
         key = round(t, 2)
         if key not in self._cache:
             frame = self.frame_at(t)
-            self._cache[key] = {} if frame is None else identify(self.people(frame), self.shirts, self.teams)
+            self._cache[key] = {} if frame is None else split_teams(self.people(frame))
             if len(self._cache) > 64:
                 self._cache.pop(next(iter(self._cache)))
         return self._cache[key]
 
-    def _team_of(self, pid):
-        return "A" if pid in self.teams["A"] else "B"
-
-    def _sides(self, players: dict) -> dict:
-        out = {}
-        for t, pids in self.teams.items():
-            for i, pid in enumerate(pids):
-                me, mate = players.get(pid), players.get(pids[1 - i])
-                if me is not None:
-                    out[pid] = court_side(t, me["foot"][0], mate["foot"][0] if mate else None)
-        return out
-
     def analyze_pop(self, t: float) -> dict:
-        p0, p1 = self.players_at(t - self.p.before_sec), self.players_at(t + self.p.after_sec)
+        s0, s1 = self.slots_at(t - self.p.before_sec), self.slots_at(t + self.p.after_sec)
         speeds, wings = {}, {}
-        for pid in set(p0) & set(p1):
-            h = (p0[pid]["height"] + p1[pid]["height"]) / 2
-            v, w = wrist_motion(p0[pid]["kp"], p1[pid]["kp"], h)
-            speeds[pid] = round(v, 3)
+        for slot in set(s0) & set(s1):
+            h = (s0[slot]["height"] + s1[slot]["height"]) / 2
+            v, w = wrist_motion(s0[slot]["kp"], s1[slot]["kp"], h)
+            speeds[slot] = round(v, 3)
             if w is not None:
-                wings[pid] = wing_of(p1[pid]["kp"], w) or wing_of(p0[pid]["kp"], w)
-        sides = self._sides(p1 or p0)
-        ids = {pid: p["idConf"] for pid, p in (p1 or p0).items()}
-        return {"t": t, "speeds": speeds, "wings": wings, "sides": sides, "idConf": ids}
+                wings[slot] = wing_of(s1[slot]["kp"], w) or wing_of(s0[slot]["kp"], w)
+        return {"t": t, "speeds": speeds, "wings": wings, "seen": len(s1 or s0)}
 
     def analyze_rally(self, rally: dict) -> dict:
         pops = rally["pops"]
-        before = self.players_at(pops[0]["t"] - self.p.serve_look_sec)
-        team, tconf = serving_team_from_depth(before, self.teams)
-        sides = self._sides(before)
-        right = {t: next((p for p in pids if sides.get(p) == "right"), None) for t, pids in self.teams.items()}
+        before = self.slots_at(pops[0]["t"] - self.p.serve_look_sec)
+        team, tconf = serving_team_from_slots(before)
         shots = [self.analyze_pop(p["t"]) for p in pops]
-        server = None
+        server_side = None
         if team:
-            sp = {pid: v for pid, v in shots[0]["speeds"].items() if self._team_of(pid) == team}
+            sp = {k: v for k, v in shots[0]["speeds"].items() if k.startswith(team + ":")}
             if sp:
-                server = max(sp, key=sp.get)
-        return {
-            "servingTeam": team, "servingTeamConf": tconf,
-            "server": server, "serverSide": sides.get(server) if server else None,
-            "right": right, "shots": shots, "seen": len(before),
-        }
+                server_side = max(sp, key=sp.get).split(":")[1]
+        look = {slot: p["look"] for slot, p in before.items() if p.get("look")}
+        return {"servingTeam": team, "servingTeamConf": tconf, "serverSide": server_side, "shots": shots, "seen": len(before), "look": look}
 
 
 def params_dict(p: VisionParams) -> dict:

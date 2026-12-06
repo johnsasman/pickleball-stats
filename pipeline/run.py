@@ -134,12 +134,15 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             raise RuntimeError("No paddle sounds found. Check that the video has sound; nothing was written and the video stays in the Inbox.")
         if not args.no_vision:
             from .vision import VideoAnalyzer
-            make = analyzer_factory or (lambda: VideoAnalyzer(proxy, setup.get("shirts") or {}, setup["teams"]))
+            make = analyzer_factory or (lambda: VideoAnalyzer(proxy))
             va = make()
             for i, c in enumerate(clips):
                 c["obs"] = va.analyze_rally(c)
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
+        if not args.no_vision:
+            from .identity import label_looks
+            log(f"Telling partners apart by appearance: {label_looks(clips)}", logf)
         ip = InferParams()
         match, summary = infer_match(clips, setup, ip)
         match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4"}
@@ -149,6 +152,11 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             "params": {"audio": audio_params(pp), "rallies": rp.__dict__, "infer": infer_params(ip)},
             "summary": {k: v for k, v in summary.items() if k != "ignored"},
         }
+        if summary["rallies"] == 0:
+            logf.close()
+            raise RuntimeError(f"Found {len(clips)} clips of paddle sounds but could not score any of them as rallies "
+                               f"(the video showed all four players in {sum(1 for c in clips if (c.get('obs') or {}).get('seen', 0) >= 4)} of them). "
+                               "Nothing was written; the video stays in the Inbox.")
         key_msg = check_answer_key(match)
         if key_msg:
             match["processing"]["answerKeyCheck"] = key_msg

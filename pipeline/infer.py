@@ -14,6 +14,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, asdict
 
+from .identity import apply_mapping
 from .scoring import State, apply, other, snapshot, start_state
 
 
@@ -23,6 +24,7 @@ class InferParams:
     p_missed: float = 0.08        # prior that a real rally was missed entirely before a clip
     q_server_id: float = 0.75     # how often the video names the right server, when it names one
     q_right: float = 0.80         # how often it gets who stands on the right
+    q_server_side: float = 0.85   # how often it gets which side the server stands on
     beam: int = 1500
     drop_min_gap: float = 1.25    # shot 3 to shot 4 longer than this: drop
     drive_max_gap: float = 0.90   # shorter than this: drive
@@ -46,12 +48,16 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
     if t:
         q = min(max(obs.get("servingTeamConf", 0.7), 0.5), 0.97)
         lr += _log(q / 0.5) if t == snap["servingTeam"] else _log((1 - q) / 0.5)
+    side = obs.get("serverSide")
+    if side:
+        lr += _log(p.q_server_side / 0.5) if side == snap["serverSide"] else _log((1 - p.q_server_side) / 0.5)
     s = obs.get("server")
     if s:
         lr += _log(p.q_server_id / 0.25) if s == snap["server"] else _log((1 - p.q_server_id) / 3 / 0.25)
     for team, pid in (obs.get("right") or {}).items():
         if pid:
-            lr += _log(p.q_right / 0.5) if pid == snap["right"][team] else _log((1 - p.q_right) / 0.5)
+            q = min(max((obs.get("lookConf") or {}).get(team, p.q_right), 0.5), 0.95)
+            lr += _log(q / 0.5) if pid == snap["right"][team] else _log((1 - q) / 0.5)
     return lr
 
 
@@ -63,6 +69,10 @@ def _starts(teams):
 
 
 def decode(clips: list[dict], setup: dict, p: InferParams | None = None) -> list[dict]:
+    return decode_scored(clips, setup, p)[0]
+
+
+def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[list[dict], float]:
     """Return one action per clip: {'kind': 'junk'} or {'kind': 'real', 'winner', 'hidden': [...], 'newGame': start|None}."""
     p = p or InferParams()
     teams = setup["teams"]
@@ -75,10 +85,10 @@ def decode(clips: list[dict], setup: dict, p: InferParams | None = None) -> list
     for clip in clips:
         obs = clip.get("obs")
         new = {}
-        seen = bool(obs and (obs.get("servingTeam") or obs.get("server")))
+        seen = bool(obs and (obs.get("servingTeam") or obs.get("server") or obs.get("serverSide")))
         # A clip where the video saw no serve set-up is as likely noise as a rally.
-        junk_prior = _log(p.p_junk if seen else 0.5)
-        real_prior = _log(1 - p.p_junk if seen else 0.5)
+        junk_prior = _log(p.p_junk if seen else 0.2)
+        real_prior = _log(1 - p.p_junk if seen else 0.8)
 
         def push(key, lp, prev, act):
             if key not in new or new[key][0] < lp:
@@ -134,18 +144,41 @@ def decode(clips: list[dict], setup: dict, p: InferParams | None = None) -> list
         return 3.0 if max(wins.values()) >= gtw else (1.0 if s.over else 0.0)
 
     if not history:
-        return []
+        return [], 0.0
     best = max(history[-1], key=lambda k: history[-1][k][0] + final_bonus(k))
+    best_score = history[-1][best][0] + final_bonus(best)
     actions = []
     for i in range(len(history) - 1, -1, -1):
         lp, prev, act = history[i][best]
         actions.append(act)
         best = prev
     actions.reverse()
-    return actions
+    return actions, best_score
 
 
 # ---------- building the match file ----------
+
+def _to_players(d: dict, snap: dict, teams: dict) -> dict:
+    """Video readings keyed by court slot ("A:right") become keyed by player, using who the scoring says
+    started the rally on that side. Readings already keyed by player pass through."""
+    out = {}
+    for k, v in (d or {}).items():
+        if ":" in k:
+            team, side = k.split(":")
+            r = snap["right"][team]
+            k = r if side == "right" else next(p for p in teams[team] if p != r)
+        out[k] = v
+    return out
+
+
+def _slot_names(snap, teams):
+    out = {}
+    for team in "AB":
+        r = snap["right"][team]
+        out[f"{team}:right"] = r
+        out[f"{team}:left"] = next(p for p in teams[team] if p != r)
+    return out
+
 
 def _hitter(team_pids, shot_obs):
     if not shot_obs:
@@ -192,6 +225,9 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float) ->
     for k in range(1, n + 1):
         team = serving if k % 2 else receiving
         so = sobs[k - 1] if k - 1 < len(sobs) else None
+        if so:
+            so = {**so, "speeds": _to_players(so.get("speeds"), snap, teams), "wings": _to_players(so.get("wings"), snap, teams),
+                  "sides": _to_players(so.get("sides"), snap, teams) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams).items()}}
         if k == 1:
             h, c = snap["server"], 0.95
         elif k == 2:
@@ -328,6 +364,20 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
 
 def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[dict, dict]:
     p = p or InferParams()
+    teams = setup["teams"]
+    if any("rightLook" in (c.get("obs") or {}) for c in clips):
+        # Which "look" is which player is unknown: try all four pairings and keep the one the rules like best.
+        best = None
+        for a0 in teams["A"]:
+            for b0 in teams["B"]:
+                apply_mapping(clips, teams, {"A": a0, "B": b0})
+                actions, score = decode_scored(clips, setup, p)
+                if best is None or score > best[0]:
+                    best = (score, {"A": a0, "B": b0}, actions)
+        apply_mapping(clips, teams, best[1])
+        match, summary = build_match(clips, setup, best[2], p)
+        summary["looks"] = best[1]
+        return match, summary
     return build_match(clips, setup, decode(clips, setup, p), p)
 
 
