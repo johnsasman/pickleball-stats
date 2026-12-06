@@ -150,13 +150,14 @@ function drillPanel(rm, g) {
       : `${r.shots?.length ?? 0} shots`;
     const end = `${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''} · ${(() => { const T = m.teams[d.winnerTeam]; const f = T.map((q) => DB.players.get(q)?.firstName || ''); return (f[0] && f[1] && f[0] !== f[1] ? f.map(esc) : T.map(nm)).join(' & '); })()} won`;
     const t = it.t ?? r.tStart ?? 0;
-    return `<div class="dr"><button class="jump" data-t="${Number(t)}" data-lead="${it.shot > 0 ? 1.5 : 0}">▶ ${mt(Math.max(0, Number(t) - (it.shot > 0 ? 1.5 : 0)))}</button>
+    const lead = it.shot > 0 ? 1.5 : 1; // the label is where the video lands: just before the shot or the serve
+    return `<div class="dr"><button class="jump" data-t="${Number(t)}" data-lead="${lead}">▶ ${mt(Math.max(0, Number(t) - lead))}</button>
       <span class="num">G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}</span><span class="dim">${end}</span>
       <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
   };
   return `<section class="drill"><div class="drill-h"><h2>${esc(part)} · ${whoName} <span class="dim">(${items.length})</span></h2><button class="mini" data-drillclose="1">Close</button></div>
     <div class="drill-g"><div class="drill-list">${items.map(row).join('') || '<p class="dim">Nothing to show.</p>'}</div>
-    <div class="drill-v">${videoBox(m, null, 'Video plays here once this match comes from your Google Drive. Pick an item to jump to its moment.')}</div></div></section>`;
+    <div class="drill-v">${videoBox(m, items.length ? Number(items[0].t ?? items[0].rally.tStart ?? 0) - (items[0].shot > 0 ? 0.5 : 0) : null, 'Video plays here once this match comes from your Google Drive. Pick an item to jump to its moment.')}</div></div></section>`;
 }
 function matchView(id) {
   const rm = DB.rm.get(id);
@@ -217,7 +218,7 @@ function matchView(id) {
     const issues = rm.issues.filter((x) => x.game === d.gameIndex && x.rally === d.rallyIndex).map((x) => `<p class="flag">${esc(namedMsg(x.message, m))}</p>`).join('');
     return `<details class="rally"><summary><span class="num">${d.rallyIndex + 1}</span><span>G${d.gameIndex + 1} ${esc(d.scoreCall)}</span><span>${nm(d.server)}</span><span class="n hide-s">${r.shots?.length ?? 0}</span><span class="hide-s">${endTxt}</span><span>${r.review?.flagged ? '<span class="flag" title="Flagged for review">!</span>' : ''}</span></summary>
       <div class="shots"><p>${endTxt}. Rally won by ${teamNames(m, d.winnerTeam)} (last good shot ${r.lastGoodShot}).</p>${issues}
-      <button class="jump" data-t="${Number(r.tStart) || 0}">Jump to ${mt(Number(r.tStart) || 0)} in the video</button> <a class="jump" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix this rally</a>
+      <button class="jump" data-t="${Number(r.tStart) || 0}">Jump to ${mt(Math.max(0, (Number(r.tStart) || 0) - 1))} in the video</button> <a class="jump" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix this rally</a>
       ${table(['#', 'Time', 'Hitter', 'Shot', 'Wing', 'Side', ''].map((h, i) => (i < 2 ? N(h) : h)), shots)}</div></details>`;
   };
 
@@ -1227,7 +1228,12 @@ view.addEventListener('click', (ev) => {
     const v = document.getElementById('vid');
     const t = Number(j.dataset.t);
     const lead = j.dataset.lead != null ? Number(j.dataset.lead) : 1;
-    if (v?.tagName === 'VIDEO') { v.currentTime = Math.max(0, t - lead); v.play().catch(() => {}); }
+    if (v?.tagName === 'VIDEO') {
+      const at = Math.max(0, t - lead);
+      // iPhone ignores a seek before the video has loaded its header: seek again once it has.
+      if (v.readyState < 1) v.addEventListener('loadedmetadata', () => { v.currentTime = at; }, { once: true });
+      v.currentTime = at; v.play().catch(() => {});
+    }
     else if (v) v.textContent = `With video loaded, playback would start at ${mt(Math.max(0, t - lead))}.`;
     const box = v?.getBoundingClientRect();
     if (box && (box.top < 0 || box.bottom > window.innerHeight)) v.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1266,7 +1272,9 @@ view.addEventListener('change', (ev) => {
 
 // Video playback helper (see sw.js): it asks the page for the Google sign-in when it needs one.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // (pbs-sw-api lets a local test point the helper at a stand-in for Google's server)
+  const api = (() => { try { return localStorage.getItem('pbs-sw-api'); } catch { return null; } })();
+  navigator.serviceWorker.register(api ? `sw.js?api=${encodeURIComponent(api)}` : 'sw.js').catch(() => {});
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'need-token') e.ports[0]?.postMessage({ token: driveAuth.token() }); });
   // The first visit has no helper yet; once it takes over, redraw so videos can play in the app.
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (DB.backend?.kind === 'drive') route(); });
