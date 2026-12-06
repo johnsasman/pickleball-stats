@@ -524,15 +524,21 @@ function reviewView() {
   const teamPlayers = (n) => m.teams[teamOfShot(n, d.servingTeam)];
   const chip = (attrs, label, on, cls = '') => `<button class="chip ${cls}" ${attrs} aria-pressed="${!!on}">${label}</button>`;
   const typeOpts = (n) => (n === 3 ? ['drop', 'drive', 'lob'] : n >= 4 ? ['dink', 'speedup', 'lob'] : []);
+  // One compact line per shot: number and time, hitter, type, wing, side, specials, add/remove.
+  const first0 = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid;
+  // First names keep the line short; use full names when partners share a first name.
+  const first = (pid) => { const mates = m.teams[teamOf(m, pid)]; return mates.filter((q) => first0(q) === first0(pid)).length > 1 ? nm(pid) : esc(first0(pid)); };
+  const TYPE_LBL = { drop: 'Drop', drive: 'Drive', lob: 'Lob', dink: 'Dink', speedup: 'SU' };
+  const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
   const shotRow = (s, i) => {
     const n = i + 1;
-    return `<div class="shot"><div class="shot-h"><b class="num">Shot ${n}</b> <span class="dim">${s.t != null ? mt(s.t) : ''}${n === 1 ? ' · serve' : n === 2 ? ' · return' : ''}</span>
-      <span class="shot-x"><button class="mini" data-act="ins" data-i="${i}">Add shot after</button>${shots.length > 1 ? `<button class="mini" data-act="del" data-i="${i}">Remove</button>` : ''}</span></div>
-      <div class="chips">${teamPlayers(n).map((p) => chip(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, nm(p), s.hitter === p, `t${teamOf(m, p)}`)).join('')}</div>
-      ${typeOpts(n).length ? `<div class="chips">${typeOpts(n).map((t) => chip(`data-act="type" data-i="${i}" data-v="${t}"`, t === 'speedup' ? 'speed-up' : t, s.type === t)).join('')}</div>` : ''}
-      <div class="chips">${chip(`data-act="wing" data-i="${i}" data-v="forehand"`, 'forehand', s.wing === 'forehand')}${chip(`data-act="wing" data-i="${i}" data-v="backhand"`, 'backhand', s.wing === 'backhand')}
-      ${chip(`data-act="side" data-i="${i}" data-v="left"`, 'left side', s.courtSide === 'left')}${chip(`data-act="side" data-i="${i}" data-v="right"`, 'right side', s.courtSide === 'right')}
-      ${n >= 3 ? `${chip(`data-act="special" data-i="${i}" data-v="erne"`, 'Erne', s.special === 'erne')}${chip(`data-act="special" data-i="${i}" data-v="atp"`, 'ATP', s.special === 'atp')}` : ''}</div></div>`;
+    return `<div class="shot1${x.lastGoodShot === n ? ' lgs' : ''}"><span class="sn num" title="${n === 1 ? 'Serve' : n === 2 ? 'Return' : `Shot ${n}`}">${n}${n === 1 ? ' S' : n === 2 ? ' R' : ''}</span><span class="st dim num">${s.t != null ? mt(s.t) : ''}</span>
+      <span class="sg">${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${teamOf(m, p)}`, nm(p))).join('')}</span>
+      <span class="sg">${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t)).join('')}</span>
+      <span class="sg">${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'FH', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'BH', s.wing === 'backhand', '', 'Backhand')}</span>
+      <span class="sg">${sc(`data-act="side" data-i="${i}" data-v="left"`, 'LC', s.courtSide === 'left', '', 'Left side of the court')}${sc(`data-act="side" data-i="${i}" data-v="right"`, 'RC', s.courtSide === 'right', '', 'Right side of the court')}</span>
+      <span class="sg">${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'Erne', s.special === 'erne')}${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'ATP', s.special === 'atp')}` : ''}</span>
+      <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
   const e = x.ending || {};
   const CONF = { ending: 'how the rally ended', hitters: 'who hit each shot', shots: 'the shot count', types: 'the shot types' };
@@ -541,14 +547,11 @@ function reviewView() {
     <div class="rv-nav"><button class="jump" data-act="prev" ${R.pos === 0 ? 'disabled' : ''}>Previous</button>
       <span><b>${R.pos + 1}</b> of ${R.queue.length} · Game ${g + 1}, rally ${r + 1} · <span class="num">${esc(d.scoreCall)}</span></span>
       <button class="jump" data-act="next" ${R.pos >= R.queue.length - 1 ? 'disabled' : ''}>Skip</button></div>
-    <div class="grid2">
-      <section>
-        ${videoBox(m, Number(x.tStart) || 0, `Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.`)}
-        ${x.tStart != null ? `<p><button class="jump" data-t="${Number(x.tStart) || 0}">Replay this rally</button></p>` : ''}
-        <p>${nm(d.server)} serves (server ${d.serverNumber}) to ${nm(d.returner)}.</p>
-        <div class="why">${conf ? `<p><b>Why it's here:</b> the system is only ${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(i.message)}</p>`).join('') : '<p class="ok">No consistency problems.</p>'}</div>
-      </section>
-      <section><h2>How it ended</h2>
+    <div class="rv-grid">
+      <div class="rv-main">
+        <section><h2>Shots</h2><p class="lead">Who hit each shot, its type, forehand or backhand, and court side. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
+          <div class="shotlist">${shots.map(shotRow).join('')}</div></section>
+        <section><h2>How it ended</h2>
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
         <h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>
@@ -558,8 +561,14 @@ function reviewView() {
         <p class="result">${teamNames(m, wt)} win the rally. ${outcome}${flipped ? ' <b>This changes who won, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
       </section>
+      </div>
+      <aside class="rv-side">
+        ${videoBox(m, Number(x.tStart) || 0, `Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.`)}
+        ${x.tStart != null ? `<p><button class="jump" data-t="${Number(x.tStart) || 0}">Replay this rally</button></p>` : ''}
+        <p>${nm(d.server)} serves (server ${d.serverNumber}) to ${nm(d.returner)}.</p>
+        <div class="why">${conf ? `<p><b>Why it's here:</b> the system is only ${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(i.message)}</p>`).join('') : '<p class="ok">No consistency problems.</p>'}</div>
+      </aside>
     </div>
-    <section><h2>Shots</h2><p class="lead">Pick who hit each shot, and its type, wing and side. Add or remove shots if a hit was missed or double-counted.</p>${shots.map(shotRow).join('')}</section>
     ${tools(m)}
   </div></div>`;
 }
