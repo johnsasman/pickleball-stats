@@ -117,11 +117,12 @@ export function generateMatch({ seed = 1, id = `M${seed}`, date = '2026-12-12', 
     while (!state.over) {
       const snap = snapshot(state);
       const rally = simulateRally(r, snap, match, skill, hands);
-      // Timing: a pop every ~1s, slower for dinks and drops, faster for speed-ups.
+      // Timing: a pop every ~1s. The gap AFTER a shot is its flight time: long after dinks and drops, short after
+      // speed-ups (the ball reaches the opponent fast).
       rally.tStart = +clock.toFixed(1);
       for (const s of rally.shots) {
+        s.t = +(clock + 1).toFixed(2);
         clock += s.type === 'dink' || s.type === 'drop' ? 1.4 + r() * 0.4 : s.type === 'speedup' ? 0.5 + r() * 0.2 : 0.9 + r() * 0.3;
-        s.t = +clock.toFixed(2);
       }
       rally.tEnd = +(clock + 1).toFixed(1);
       clock += 18 + r() * 10;

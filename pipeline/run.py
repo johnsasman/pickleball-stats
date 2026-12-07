@@ -114,14 +114,13 @@ def check_answer_key(match: dict) -> str | None:
     key = (match.get("answerKey") or {}).get("scores")
     if not key:
         return None
-    from .scoring import apply, start_state
+    from .scoring import apply, rally_winner, start_state
     got = []
     fmt = match["format"]
     for g in match["games"]:
         s = start_state(match["teams"], g["start"]["servingTeam"], g["start"]["right"])
         for r in g["rallies"]:
-            lgs = r["lastGoodShot"]
-            w = "servers" if lgs % 2 == 1 else "receivers"
+            w = rally_winner(r)
             s = apply(s, w, match["teams"], fmt["pointsToWin"], fmt["winBy"]) if not s.over else s
         got.append(list(s.score))
     return ("Scores match the answer key: " if got == key else "Scores do NOT match the answer key. ") + \
@@ -175,6 +174,18 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                 c["obs"] = va.analyze_rally(c)
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
+        words = []
+        if not getattr(args, "no_speech", False):
+            from .speech import calls_for_clips, transcribe
+            log("Listening for the score calls before each serve...", logf)
+            try:
+                words = transcribe(wav)
+            except Exception as e:  # speech is a bonus: never fail a match over it
+                log(f"  speech recognition unavailable ({e.__class__.__name__}); carrying on without score calls", logf)
+            if words:
+                ptw = int((setup.get("format") or {}).get("pointsToWin", 11))
+                n_calls = calls_for_clips(words, clips, points_to_win=ptw)
+                log(f"  heard a score call before {n_calls} of {len(clips)} clips", logf)
         if not args.no_vision:
             from .identity import label_looks
             log(f"Telling partners apart by appearance: {label_looks(clips)}", logf)
@@ -198,7 +209,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             f"{summary['missedRallies']} rallies the audio missed; {summary['flagged']} flagged for review.", logf)
         if key_msg:
             log(key_msg, logf)
-        debug = {"pops": pops, "candidates": cands, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
+        debug = {"pops": pops, "candidates": cands, "words": words, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
         if args.dry_run:
             log("Dry run: nothing written to Drive except this log.", logf)
             logf.close()
@@ -220,6 +231,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="process but don't write match files or move videos")
     ap.add_argument("--limit", type=int, default=0, help="process at most this many matches")
     ap.add_argument("--no-vision", action="store_true", help="audio only (much less accurate; for testing)")
+    ap.add_argument("--no-speech", action="store_true", help="don't listen for spoken score calls")
     ap.add_argument("--no-learn", action="store_true", help="ignore what was learned from review corrections")
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):

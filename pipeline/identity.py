@@ -49,8 +49,47 @@ def label_looks(clips: list[dict], iters: int = 6) -> dict:
             obs.setdefault("rightLook", {})[team] = rl
             # how sure: a clear margin on this rally and partners that look different overall
             obs.setdefault("lookConf", {})[team] = round(float(min(0.95, 0.5 + margin * 2) * min(1.0, sep / 20)), 2) if sep > 0 else 0.5
+        _lock_sides(clips, team, m0, m1)
         report[team] = {"sightings": len(pairs), "separation": round(sep, 1)}
     return report
+
+
+def _lock_sides(clips: list[dict], team: str, m0, m1, min_margin: float = 0.12) -> None:
+    """Follow each team's left/right through every rally, so hits go to whoever is really on that side.
+
+    Partners keep their sides through almost every point. The exception is planned (stacking: they switch right
+    after the serve or return) or rare (a lob chase). So the arrangement starts as it was at the serve and only flips
+    when two hits in a row clearly show the partners the other way round. Each shot gets
+    obs["shots"][k]["swapped"][team] = True when the partners stand opposite to how they stood at the serve.
+    """
+    for c in clips:
+        obs = c.get("obs") or {}
+        shots = obs.get("shots") or []
+        serve_rl = (obs.get("rightLook") or {}).get(team)
+        if serve_rl is None or not shots:
+            continue
+        mr, ml = (m0, m1) if serve_rl == 0 else (m1, m0)  # who was on the right / left at the serve
+        reads = []
+        for so in shots:
+            lk = so.get("looks") or {}
+            r, l = _vec(lk.get(f"{team}:right")), _vec(lk.get(f"{team}:left"))
+            if r is None or l is None:
+                reads.append(None)
+                continue
+            keep = np.linalg.norm(r - mr) + np.linalg.norm(l - ml)
+            swap = np.linalg.norm(r - ml) + np.linalg.norm(l - mr)
+            margin = abs(keep - swap) / (keep + swap + 1e-6)
+            reads.append(None if margin < min_margin else bool(swap < keep))
+        state = False
+        out = []
+        for k in range(len(shots)):
+            if k >= 2 and reads[k] is not None and reads[k] != state:
+                nxt = next((x for x in reads[k + 1:] if x is not None), None)
+                if nxt == reads[k]:
+                    state = reads[k]
+            out.append(state if k >= 2 else False)
+        for so, sw in zip(shots, out):
+            so.setdefault("swapped", {})[team] = sw
 
 
 def apply_mapping(clips: list[dict], teams: dict, mapping: dict) -> None:

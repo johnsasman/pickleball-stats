@@ -3,7 +3,19 @@ import assert from 'node:assert/strict';
 import { generateMatch, replayMatch, computeStats, drillItems, pairKey } from '../engine/index.js';
 
 const teams = { A: ['P1', 'P2'], B: ['P3', 'P4'] };
-const rms = Array.from({ length: 8 }, (_, i) => replayMatch(generateMatch({ seed: i + 11, id: `M${i}`, teams })));
+// Synthetic matches carry no review-only tags, so add some: set-up errors, body bags, ATPs and Ernes.
+const tag = (m) => {
+  let k = 0;
+  for (const g of m.games) for (const r of g.rallies) {
+    k += 1;
+    const e = r.ending || {};
+    if (k % 5 === 0 && (e.type === 'winner' || e.type === 'forced_error') && r.lastGoodShot >= 2) e.setupError = true;
+    if (k % 3 === 0 && e.type === 'winner') e.bodyBag = true;
+    if (k % 7 === 0 && r.shots.length >= 4) r.shots[3].special = k % 2 ? 'atp' : 'erne';
+  }
+  return m;
+};
+const rms = Array.from({ length: 8 }, (_, i) => replayMatch(tag(generateMatch({ seed: i + 11, id: `M${i}`, teams }))));
 
 // The same numbers the match page shows (player value, team value).
 const STAT = {
@@ -13,7 +25,7 @@ const STAT = {
   returns: [(x) => x.return.returnsFaced], returnWins: [(x) => x.return.ralliesWonOnReturn], returnFaults: [(x) => x.return.returnErrors],
   drives: [(x) => x.thirdShot.byType.drive.count], drivesWon: [(x) => x.thirdShot.byType.drive.pointsWon],
   drops: [(x) => x.thirdShot.byType.drop.count], dropsWon: [(x) => x.thirdShot.byType.drop.pointsWon],
-  lsWinners: [(x) => x.endings.lsWinners], winners: [(x) => x.endings.winners], forcedErrors: [(x) => x.endings.forcedErrors],
+  lsWinners: [(x) => x.endings.lsWinners], setupErrors: [(x) => x.endings.setupErrors], bodyBags: [(x) => x.endings.bodyBags], atps: [(x) => x.endings.atps], ernes: [(x) => x.endings.ernes], winners: [(x) => x.endings.winners], forcedErrors: [(x) => x.endings.forcedErrors],
   unforcedErrors: [(x) => x.endings.unforcedErrorTotal],
   dinkRallies: [(x) => x.dink.rallies], dinks: [(x) => x.dink.count], dinkWins: [(x) => x.dink.ralliesWon], dinkLosses: [(x) => x.dink.rallies - x.dink.ralliesWon],
   speedUps: [(x) => x.speedup.count], speedUpsWon: [(x) => x.speedup.ralliesWonAfter],

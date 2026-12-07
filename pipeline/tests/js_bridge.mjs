@@ -11,7 +11,7 @@ if (cmd === 'synth') {
   const rm = replayMatch(m);
   const truth = rm.games.map((g) => ({
     finalScore: g.finalScore,
-    rallies: g.rallies.map(({ derived: d }) => ({ servingTeam: d.servingTeam, server: d.server, serverSide: d.serverSide, right: { A: d.positions.A.right, B: d.positions.B.right }, winnerTeam: d.winnerTeam })),
+    rallies: g.rallies.map(({ derived: d }) => ({ servingTeam: d.servingTeam, server: d.server, serverSide: d.serverSide, right: { A: d.positions.A.right, B: d.positions.B.right }, winnerTeam: d.winnerTeam, scoreBefore: d.scoreBefore, serverNumber: d.serverNumber })),
   }));
   console.log(JSON.stringify({ match: m, truth }));
 } else if (cmd === 'validate') {

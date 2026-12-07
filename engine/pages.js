@@ -52,6 +52,7 @@ export function playerPages(replayed, filters = {}) {
     }
     for (const g of rm.games) {
       for (const { rally: r, derived: d } of g.rallies) {
+        if (d.replay) continue;
         const shots = r.shots || [];
         const N = r.lastGoodShot;
         const e = r.ending || {};

@@ -22,6 +22,9 @@ from .scoring import State, apply, other, snapshot, start_record, start_state
 class InferParams:
     p_junk: float = 0.02          # prior that a detected clip is not a real rally
     p_missed: float = 0.08        # prior that a real rally was missed entirely before a clip
+    p_replay: float = 0.03        # prior that a real rally was a do-over (let, ball rolled on): nothing changes
+    q_call: float = 0.90          # how often a score call read from the audio is right
+    call_floor: float = 0.10      # chance a reading names a given wrong-but-nearby score
     q_server_id: float = 0.75     # how often the video names the right server, when it names one
     q_right: float = 0.80         # how often it gets who stands on the right
     q_server_side: float = 0.85   # how often it gets which side the server stands on
@@ -31,6 +34,8 @@ class InferParams:
     lob_min_gap: float = 2.30     # longer than this: lob
     dink_min_gap: float = 1.10    # both gaps around a shot at least this: dink
     speedup_max_gap: float = 0.60 # a fast shot right after a dink: speed-up
+    kitchen_forward: float = 0.70     # a player this far from their baseline toward their kitchen line (0..1) is "up"
+    speedup_speed_ratio: float = 1.8  # a swing this much faster than the rally's dinks is a speed-up
     flag_below: float = 0.70          # flag a rally when the hitters or shot count are less sure than this
     flag_ending_below: float = 0.85   # or when the rally's winner is less sure than this
 
@@ -54,6 +59,14 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
     s = obs.get("server")
     if s:
         lr += _log(p.q_server_id / 0.25) if s == snap["server"] else _log((1 - p.q_server_id) / 3 / 0.25)
+    call = obs.get("call")  # [serving team's score, receivers', server number] heard before the serve
+    if call and len(call) == 3:
+        sc = snap["score"]
+        want = (sc[0], sc[1]) if snap["servingTeam"] == "A" else (sc[1], sc[0])
+        right = (call[0], call[1], call[2]) == (want[0], want[1], snap["serverNumber"])
+        q = min(max(obs.get("callConf", p.q_call), 0.5), 0.97)
+        # A misheard call is usually one number off, so it can look like a neighbouring score: keep the weight modest.
+        lr += _log(q / p.call_floor) if right else _log((1 - q) / (1 - p.call_floor))
     for team, pid in (obs.get("right") or {}).items():
         if pid:
             q = min(max((obs.get("lookConf") or {}).get(team, p.q_right), 0.5), 0.95)
@@ -115,7 +128,7 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
     for clip in clips:
         obs = clip.get("obs")
         new = {}
-        seen = bool(obs and (obs.get("servingTeam") or obs.get("server") or obs.get("serverSide")))
+        seen = bool(obs and (obs.get("servingTeam") or obs.get("server") or obs.get("serverSide") or obs.get("call")))
         # A clip where the video saw no serve set-up is as likely noise as a rally.
         junk_prior = _log(p.p_junk if seen else 0.2)
         real_prior = _log(1 - p.p_junk if seen else 0.8)
@@ -150,6 +163,9 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
             for d, st, extra, prior in cands:
                 snap = snapshot(st, teams)
                 e = emission(obs, snap, teams, p)
+                if seen and not extra["newGame"]:
+                    # a do-over: a real serve, but the next rally starts from the very same spot
+                    push((d, st), lp + real_prior + prior + e + _log(p.p_replay), key, {"kind": "real", "winner": "replay", **extra})
                 for w in ("servers", "receivers"):
                     ns = apply(st, w, teams, ptw, wb)
                     nd = d + ((ns.score,) if ns.over else ())
@@ -192,7 +208,7 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
 
 # ---------- building the match file ----------
 
-def _to_players(d: dict, snap: dict, teams: dict) -> dict:
+def _to_players(d: dict, snap: dict, teams: dict, swapped: dict | None = None) -> dict:
     """Video readings keyed by court slot ("A:right") become keyed by player, using who the scoring says
     started the rally on that side. Readings already keyed by player pass through."""
     out = {}
@@ -200,15 +216,19 @@ def _to_players(d: dict, snap: dict, teams: dict) -> dict:
         if ":" in k:
             team, side = k.split(":")
             r = snap["right"][team]
+            if (swapped or {}).get(team):  # partners switched sides during the rally (stacking, a lob chase)
+                r = next(p for p in teams[team] if p != r)
             k = r if side == "right" else next(p for p in teams[team] if p != r)
         out[k] = v
     return out
 
 
-def _slot_names(snap, teams):
+def _slot_names(snap, teams, swapped=None):
     out = {}
     for team in "AB":
         r = snap["right"][team]
+        if (swapped or {}).get(team):
+            r = next(p for p in teams[team] if p != r)
         out[f"{team}:right"] = r
         out[f"{team}:left"] = next(p for p in teams[team] if p != r)
     return out
@@ -247,7 +267,72 @@ def shot_types(times: list[float], p: InferParams) -> list[str | None]:
     return types
 
 
-def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float) -> dict:
+def court_depths(clips: list[dict], near: str = "A") -> dict | None:
+    """Where each team's baseline and kitchen line sit in the picture, learned from where players stand all match.
+
+    Players spend their time between the baseline and the kitchen line and rarely past either, so the extremes of
+    their foot positions mark the two lines (near team: low in the picture = baseline; far team: the reverse).
+    Needs a fixed camera. Returns {team: (baseline_y, kitchen_y)} as fractions of picture height, or None.
+    """
+    import numpy as np
+    ys = {"A": [], "B": []}
+    for c in clips:
+        for so in (c.get("obs") or {}).get("shots") or []:
+            for slot, y in (so.get("feet") or {}).items():
+                ys[slot[0]].append(y)
+    if min(len(v) for v in ys.values()) < 40:
+        return None
+    far = "B" if near == "A" else "A"
+    out = {near: (float(np.percentile(ys[near], 97)), float(np.percentile(ys[near], 5))),
+           far: (float(np.percentile(ys[far], 3)), float(np.percentile(ys[far], 95)))}
+    if any(abs(b - k) < 0.03 for b, k in out.values()):
+        return None  # players barely move up and down the picture: can't tell
+    return out
+
+
+def all_up(so: dict | None, depths: dict | None, p: InferParams) -> bool | None:
+    """True when all four players stand near their kitchen lines at this shot (a dink exchange), None if unknown."""
+    if not so or not depths:
+        return None
+    feet = so.get("feet") or {}
+    if len(feet) < 4:
+        return None
+    for slot, y in feet.items():
+        base, kit = depths[slot[0]]
+        if (base - y) / (base - kit) < p.kitchen_forward:
+            return False
+    return True
+
+
+def kitchen_types(types: list, ups: list, hspeed: list, times: list, p: InferParams) -> list:
+    """Refine dinks and speed-ups using where the players stand and how hard the hitter swung.
+
+    With all four players up at the kitchen, a soft shot is a dink even when the timing alone was unsure, and a
+    sudden hard swing (or a fast reply) out of a dink exchange is a speed-up. A shot hit with a team back is not a dink.
+    """
+    out = list(types)
+    n = len(types)
+    dink_speeds = [hspeed[k] for k in range(n) if out[k] == "dink" and hspeed[k] is not None]
+    ref = sorted(dink_speeds)[len(dink_speeds) // 2] if dink_speeds else None
+    for k in range(3, n):  # shot 4 on
+        if ups[k] is None or out[k] == "lob":
+            continue
+        if not ups[k]:
+            if out[k] == "dink":
+                out[k] = None
+            continue
+        before = times[k] - times[k - 1]
+        after = times[k + 1] - times[k] if k < n - 1 else None
+        hard = ref is not None and hspeed[k] is not None and hspeed[k] >= p.speedup_speed_ratio * ref
+        fast_reply = after is not None and after <= p.speedup_max_gap
+        if out[k - 1] == "dink" and (hard or (fast_reply and before >= 0.8 * p.dink_min_gap)):
+            out[k] = "speedup"
+        elif out[k] is None and before >= 0.8 * p.dink_min_gap and (after is None or after >= 0.8 * p.dink_min_gap) and not hard:
+            out[k] = "dink"
+    return out
+
+
+def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, depths: dict | None = None) -> dict:
     pops = clip["pops"]
     obs = clip.get("obs") or {}
     sobs = obs.get("shots") or []
@@ -256,12 +341,14 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float) ->
     W = serving if winner == "servers" else receiving
     types = shot_types([q["t"] for q in pops], p)
     shots, hconf, parity_bad = [], {}, 0
+    ups, hspeed = [], []
     for k in range(1, n + 1):
         team = serving if k % 2 else receiving
         so = sobs[k - 1] if k - 1 < len(sobs) else None
         if so:
-            so = {**so, "speeds": _to_players(so.get("speeds"), snap, teams), "wings": _to_players(so.get("wings"), snap, teams),
-                  "sides": _to_players(so.get("sides"), snap, teams) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams).items()}}
+            sw = so.get("swapped")
+            so = {**so, "speeds": _to_players(so.get("speeds"), snap, teams, sw), "wings": _to_players(so.get("wings"), snap, teams, sw),
+                  "sides": _to_players(so.get("sides"), snap, teams, sw) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams, sw).items()}}
         if k == 1:
             h, c = snap["server"], 0.95
         elif k == 2:
@@ -274,11 +361,18 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float) ->
                 parity_bad += 1
         hconf[k] = c
         side = snap["serverSide"] if k <= 2 else ((so or {}).get("sides") or {}).get(h)
+        ups.append(all_up(sobs[k - 1] if k - 1 < len(sobs) else None, depths, p))
+        hspeed.append(((so or {}).get("speeds") or {}).get(h))
         shots.append({"n": k, "t": pops[k - 1]["t"], "hitter": h, "type": types[k - 1],
                       "wing": ((so or {}).get("wings") or {}).get(h), "courtSide": side})
+    if depths and any(u is not None for u in ups):
+        for sh, t in zip(shots, kitchen_types(types, ups, hspeed, [q["t"] for q in pops], p)):
+            sh["type"] = t
     last_team = serving if n % 2 else receiving
     last = shots[-1]["hitter"]
-    if last_team == W:
+    if winner == "replay":
+        lgs, ending = n, {"type": "replay", "player": None}
+    elif last_team == W:
         lgs, ending = n, {"type": "winner", "player": last, "missLocation": None}
     else:
         lgs = n - 1
@@ -312,6 +406,9 @@ def _margins(seq, teams, fmt, p: InferParams, has_key: bool, depth: int = 3) -> 
             out[m] = min(out[m], -sc)
 
     for j, e in enumerate(seq):
+        if e["winner"] == "replay":
+            out[j] = 0.0  # always ask: a do-over is a guess from the next serve
+            continue
         flip = "receivers" if e["winner"] == "servers" else "servers"
         frontier = [(apply(e["state"], flip, teams, ptw, wb), 0.0)]
         for k in range(1, depth + 1):
@@ -360,6 +457,7 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
         seq.append({"clip": clip, "state": s, "winner": act["winner"], "obs": clip.get("obs"), "hidden": False, "newGame": act["newGame"]})
         s = apply(s, act["winner"], teams, fmt["pointsToWin"], fmt["winBy"])
     margins = _margins(seq, teams, fmt, p, has_key)
+    depths = court_depths(clips, near="A")  # vision puts the camera-side team in slots "A:..."
     # 2) the rallies themselves
     games = [{"start": start_record(s0), "rallies": []}]
     missed = 0
@@ -382,7 +480,7 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
             })
             continue
         conf = min(0.97, 1 / (1 + math.exp(-mg)))
-        games[-1]["rallies"].append(build_rally(clip, snap, e["winner"], teams, p, conf))
+        games[-1]["rallies"].append(build_rally(clip, snap, e["winner"], teams, p, conf, depths))
     if not games[-1]["rallies"] and len(games) > 1:
         games.pop()
     match = {k: setup[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey") if k in setup}

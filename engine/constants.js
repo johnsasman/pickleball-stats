@@ -13,10 +13,14 @@ export const ENDING_TYPES = [
   'kitchen_violation',    // credited to the violator (losing team)
   'two_bounce_violation', // credited to the violator (losing team)
   'other_violation',      // foot fault, touching the net, hit by the ball (losing team)
+  'replay',               // do-over (a ball rolls onto the court, a let): no point, no stats, same serve again
 ];
 
 // Endings where the credited player's team LOST the rally.
-export const LOSING_ENDINGS = new Set(ENDING_TYPES.filter((t) => t !== 'winner'));
+export const LOSING_ENDINGS = new Set(ENDING_TYPES.filter((t) => t !== 'winner' && t !== 'replay'));
+
+// A replayed rally changes nothing: not the score, not the server, not any stat.
+export const isReplay = (rally) => rally?.ending?.type === 'replay';
 
 // Endings that are a missed shot and therefore carry a miss location.
 export const MISS_ENDINGS = new Set(['forced_error', 'unforced_error', 'serve_fault']);

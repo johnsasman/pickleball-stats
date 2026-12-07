@@ -58,7 +58,16 @@ def snapshot(s: State, teams: dict) -> dict:
     }
 
 
+def rally_winner(r: dict) -> str:
+    """'servers', 'receivers' or 'replay' (a do-over) for a rally in a match file."""
+    if (r.get("ending") or {}).get("type") == "replay":
+        return "replay"
+    return "servers" if r["lastGoodShot"] % 2 == 1 else "receivers"
+
+
 def apply(s: State, winner_side: str, teams: dict, points_to_win: int = 11, win_by: int = 2) -> State:
+    if winner_side == "replay":
+        return s  # a do-over changes nothing: same score, same server, same sides
     if s.over:
         raise ValueError("game already over")
     if winner_side == "servers":

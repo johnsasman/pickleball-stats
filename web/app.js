@@ -1,4 +1,5 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
+import { gameReportPdf } from './report.js';
 import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems } from './engine/index.js';
 
 {
@@ -26,7 +27,7 @@ const fmtTime = (hhmm) => { if (!hhmm) return ''; const [h, mi] = hhmm.split(':'
 const where = (m) => [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · ');
 const setting = (m) => (m.venue?.setting === 'indoor' ? 'Indoor' : m.venue?.setting === 'outdoor' ? 'Outdoor' : '');
 const per = (x, games) => (games ? (x / games).toFixed(1) : '–');
-const ENDING = { winner: 'Winner', forced_error: 'Forced error', unforced_error: 'Unforced error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation' };
+const ENDING = { winner: 'Winner', forced_error: 'Forced error', unforced_error: 'Unforced error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation', replay: 'Replay (do-over)' };
 const LOC = { net: 'net', short: 'short', wide_left: 'wide left', wide_right: 'wide right', long: 'long' };
 const CAT = { serve: 'Serve', return: 'Return', third_drop: 'Third-shot drop', third_drive: 'Third-shot drive', third_lob: 'Third-shot lob', third_untyped: 'Third shot (untyped)', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', other: 'Other shots' };
 const matchWinner = (rm) => (rm.gamesWon.A > rm.gamesWon.B ? 'A' : rm.gamesWon.B > rm.gamesWon.A ? 'B' : null);
@@ -159,6 +160,63 @@ function drillPanel(rm, g) {
     <div class="drill-g"><div class="drill-list">${items.map(row).join('') || '<p class="dim">Nothing to show.</p>'}</div>
     <div class="drill-v">${videoBox(m, items.length ? Number(items[0].t ?? items[0].rally.tStart ?? 0) - (items[0].shot > 0 ? 0.5 : 0) : null, 'Video plays here once this match comes from your Google Drive. Pick an item to jump to its moment.')}</div></div></section>`;
 }
+// The same rows for a team and for a player. Each number opens the list of rallies or shots behind it (drill keys in engine/drill.js).
+// Team "Points Won" is points scored; a player's is points won on their own serve.
+const ROWS = [
+  ['Points Won', [['points', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)]]],
+  ['Rallies Won', [['ralliesWon', (x) => x.ralliesWon]]],
+  ['Serve Rallies Won', [['serveRalliesWon', (x) => x.rallies.serving.won]]],
+  ['Receiving Rallies Won', [['receivingRalliesWon', (x) => x.rallies.receiving.won]]],
+  ['Serves / Aces / Faults', [['serves', (x) => x.serve.serves], ['aces', (x) => x.serve.unreturnedServes], ['serveFaults', (x) => x.serve.serveFaults]]],
+  ['Returns / Wins / Faults', [['returns', (x) => x.return.returnsFaced], ['returnWins', (x) => x.return.ralliesWonOnReturn], ['returnFaults', (x) => x.return.returnErrors]]],
+  ['Third-Shot Drives / Pts Won', [['drives', (x) => x.thirdShot.byType.drive.count], ['drivesWon', (x) => x.thirdShot.byType.drive.pointsWon]]],
+  ['Third-Shot Drops / Pts Won', [['drops', (x) => x.thirdShot.byType.drop.count], ['dropsWon', (x) => x.thirdShot.byType.drop.pointsWon]]],
+  ['Last Shot Winners', [['lsWinners', (x) => x.endings.lsWinners]]],
+  ['Winners', [['winners', (x) => x.endings.winners]]],
+  ['Forced Errors', [['forcedErrors', (x) => x.endings.forcedErrors]]],
+  ['Unforced Errors', [['unforcedErrors', (x) => x.endings.unforcedErrorTotal]]],
+  ['Set-Up Errors', [['setupErrors', (x) => x.endings.setupErrors]]],
+  ['Body Bags / ATPs / Ernes', [['bodyBags', (x) => x.endings.bodyBags], ['atps', (x) => x.endings.atps], ['ernes', (x) => x.endings.ernes]]],
+  ['Dinks: Rallies / Total / Wins / Losses', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
+  ['Speed-Ups / Won', [['speedUps', (x) => x.speedup.count], ['speedUpsWon', (x) => x.speedup.ralliesWonAfter]]],
+];
+// ---------- game report PDF ----------
+// "Generate PDF" makes the report for the selected game (every game, one page each, when all games show).
+// Then Download saves it, and Share opens the phone's share sheet (Mail, Messages, AirDrop) with the PDF attached.
+function reportControls(m, rm, g) {
+  const R = ui.report?.matchId === m.id && ui.report.game === g ? ui.report : null;
+  const what = g == null ? (rm.games.length > 1 ? 'all games' : 'this game') : `Game ${g + 1}`;
+  if (!R) return `<button class="hbtn gold" data-report="make">Generate PDF</button> <span class="rep-note">Game report for ${what}</span>`;
+  if (R.busy) return '<span class="rep-note">Making the PDF...</span>';
+  if (R.err) return `<span class="rep-note">${esc(R.err)}</span> <button class="hbtn" data-report="make">Try again</button>`;
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [R.file] }));
+  return `<a class="hbtn gold" href="${R.url}" download="${esc(R.name)}">Download PDF</a>${canShare ? ' <button class="hbtn" data-report="share">Share</button>' : ''} <a class="hbtn" href="${R.url}" target="_blank" rel="noopener">Open</a> <button class="hbtn" data-report="close">Done</button>`;
+}
+async function makeReport(m, rm, g) {
+  if (ui.report?.url) URL.revokeObjectURL(ui.report.url);
+  ui.report = { matchId: m.id, game: g, busy: true };
+  route();
+  try {
+    const games = g == null ? rm.games.map((_, i) => i) : [g];
+    const blob = await gameReportPdf({
+      rm, games, rows: ROWS.map(([label, parts]) => [label, parts.map(([, f]) => f)]),
+      player: (pid) => DB.players.get(pid),
+      meta: { date: fmtDate(m), time: m.startTime ? fmtTime(m.startTime) : '', place: [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).join(', '), weather: m.temperatureF != null ? `${m.temperatureF}°F` : '' },
+    });
+    const name = `Level5_${m.date || m.id}_${g == null ? 'Games' : `Game${g + 1}`}.pdf`;
+    const file = new File([blob], name, { type: 'application/pdf' });
+    ui.report = { matchId: m.id, game: g, url: URL.createObjectURL(blob), name, file };
+  } catch (e) {
+    ui.report = { matchId: m.id, game: g, err: `Couldn't make the PDF (${e.message}).` };
+  }
+  route();
+}
+async function shareReport() {
+  const R = ui.report;
+  if (!R?.file) return;
+  try { await navigator.share({ files: [R.file], title: R.name }); } catch { /* the person closed the share sheet */ }
+}
+
 function matchView(id) {
   const rm = DB.rm.get(id);
   if (!rm) return `<div class="band wrap empty">No match with id ${esc(id)}.</div>`;
@@ -183,24 +241,6 @@ function matchView(id) {
   };
 
   const players = [...m.teams.A, ...m.teams.B];
-  // The same rows for a team and for a player. Each number opens the list of rallies or shots behind it (drill keys in engine/drill.js).
-  // Team "Points Won" is points scored; a player's is points won on their own serve.
-  const ROWS = [
-    ['Points Won', [['points', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)]]],
-    ['Rallies Won', [['ralliesWon', (x) => x.ralliesWon]]],
-    ['Serve Rallies Won', [['serveRalliesWon', (x) => x.rallies.serving.won]]],
-    ['Receiving Rallies Won', [['receivingRalliesWon', (x) => x.rallies.receiving.won]]],
-    ['Serves / Aces / Faults', [['serves', (x) => x.serve.serves], ['aces', (x) => x.serve.unreturnedServes], ['serveFaults', (x) => x.serve.serveFaults]]],
-    ['Returns / Wins / Faults', [['returns', (x) => x.return.returnsFaced], ['returnWins', (x) => x.return.ralliesWonOnReturn], ['returnFaults', (x) => x.return.returnErrors]]],
-    ['Third-Shot Drives / Pts Won', [['drives', (x) => x.thirdShot.byType.drive.count], ['drivesWon', (x) => x.thirdShot.byType.drive.pointsWon]]],
-    ['Third-Shot Drops / Pts Won', [['drops', (x) => x.thirdShot.byType.drop.count], ['dropsWon', (x) => x.thirdShot.byType.drop.pointsWon]]],
-    ['LS Winners', [['lsWinners', (x) => x.endings.lsWinners]]],
-    ['Winners', [['winners', (x) => x.endings.winners]]],
-    ['Forced Errors', [['forcedErrors', (x) => x.endings.forcedErrors]]],
-    ['Unforced Errors', [['unforcedErrors', (x) => x.endings.unforcedErrorTotal]]],
-    ['Dinks: Rallies / Total / Wins / Losses', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
-    ['Speed-Ups / Won', [['speedUps', (x) => x.speedup.count], ['speedUpsWon', (x) => x.speedup.ralliesWonAfter]]],
-  ];
   const cell = (c, parts, team, label) => (c.s ? parts.map(([key, f]) => {
     const v = f(c.s, team);
     return v ? `<button class="dn" data-drill="${key}" data-mid="${esc(m.id)}" data-who="${esc(c.who)}" data-label="${esc(label)}">${v}</button>` : `<span class="dn0">${v}</span>`;
@@ -213,16 +253,17 @@ function matchView(id) {
   const rallyRow = (e) => {
     const { rally: r, derived: d } = e;
     const en = r.ending || {};
-    const endTxt = `${ENDING[en.type] ?? '?'} · ${nm(en.player)}${en.missLocation ? ` · ${LOC[en.missLocation]}` : ''}`;
+    const endTxt = d.replay ? 'Replay' : `${ENDING[en.type] ?? '?'} · ${nm(en.player)}${en.missLocation ? ` · ${LOC[en.missLocation]}` : ''}`;
     const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(s.type ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '']));
     const issues = rm.issues.filter((x) => x.game === d.gameIndex && x.rally === d.rallyIndex).map((x) => `<p class="flag">${esc(namedMsg(x.message, m))}</p>`).join('');
     return `<details class="rally"><summary><span class="num">${d.rallyIndex + 1}</span><span>G${d.gameIndex + 1} ${esc(d.scoreCall)}</span><span>${nm(d.server)}</span><span class="n hide-s">${r.shots?.length ?? 0}</span><span class="hide-s">${endTxt}</span><span>${r.review?.flagged ? '<span class="flag" title="Flagged for review">!</span>' : ''}</span></summary>
-      <div class="shots"><p>${endTxt}. Rally won by ${teamNames(m, d.winnerTeam)} (last good shot ${r.lastGoodShot}).</p>${issues}
+      <div class="shots"><p>${d.replay ? 'Replay (do-over): no point, and the same serve is taken again. Not counted in any stat.' : `${endTxt}. Rally won by ${teamNames(m, d.winnerTeam)} (last good shot ${r.lastGoodShot}).`}</p>${issues}
       <button class="jump" data-t="${Number(r.tStart) || 0}">Jump to ${mt(Math.max(0, (Number(r.tStart) || 0) - 1))} in the video</button> <a class="jump" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix this rally</a>
       ${table(['#', 'Time', 'Hitter', 'Shot', 'Wing', 'Side', ''].map((h, i) => (i < 2 ? N(h) : h)), shots)}</div></details>`;
   };
 
   return `<div class="band board"><div class="wrap">
+    <div class="rep-bar">${reportControls(m, rm, g)}</div>
     <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
       <div class="team">${m.teams.A.map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, 'A')}${win === 'A' ? '<br><span class="res">Won</span>' : ''}</div>
@@ -613,7 +654,8 @@ function reviewView() {
   const outcome = ws === 'servers' ? 'Point to the serving team.' : d.serverNumber === 1 ? 'Serve passes to the second server.' : 'Side-out.';
   const orig = m.games[g].rallies[r];
   const changed = JSON.stringify(orig) !== JSON.stringify(x);
-  const flipped = winnerSideFromLastGoodShot(orig.lastGoodShot) !== ws;
+  const isRp = (z) => z.ending?.type === 'replay';
+  const flipped = isRp(x) !== isRp(orig) || (!isRp(x) && winnerSideFromLastGoodShot(orig.lastGoodShot) !== ws);
   const teamPlayers = (n) => m.teams[teamOfShot(n, d.servingTeam)];
   const chip = (attrs, label, on, cls = '') => `<button class="chip ${cls}" ${attrs} aria-pressed="${!!on}">${label}</button>`;
   const typeOpts = (n) => (n === 3 ? ['drop', 'drive', 'lob'] : n >= 4 ? ['dink', 'speedup', 'lob'] : []);
@@ -655,11 +697,11 @@ function reviewView() {
         <section><h2>How it ended</h2>
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
-        <h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>
+        ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>`}
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>` : ''}
         ${(e.type === 'winner' || e.type === 'forced_error') && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
-        <p class="result">${teamNames(m, wt)} win the rally. ${outcome}${flipped ? ' <b>This changes who won, so every later score in the game will be recalculated.</b>' : ''}</p>
+        <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
       </section>
       </div>
@@ -725,7 +767,8 @@ function reviewAct(btn) {
   } else if (act === 'etype') {
     const N = x.lastGoodShot;
     let player = x.ending?.player ?? null;
-    if (v === 'winner') player = x.shots[N - 1]?.hitter ?? player;
+    if (v === 'replay') player = null;
+    else if (v === 'winner') player = x.shots[N - 1]?.hitter ?? player;
     else if (v === 'serve_fault') { player = d.server; x.lastGoodShot = 0; }
     else if (x.shots[N]) player = x.shots[N].hitter;
     x.ending = { type: v, player, missLocation: MISS_ENDINGS.has(v) ? (x.ending?.missLocation === 'short' && v !== 'serve_fault' ? null : x.ending?.missLocation ?? null) : null };
@@ -1223,6 +1266,15 @@ view.addEventListener('click', (ev) => {
   if (ra && ui.review) { reviewAct(ra); return; }
   const g = ev.target.closest('[data-game]');
   if (g) { ui.game = g.dataset.game === '' ? null : Number(g.dataset.game); route(); return; }
+  const rp = ev.target.closest('[data-report]');
+  if (rp) {
+    const act = rp.dataset.report;
+    const rm = DB.rm.get(ui.report?.matchId) || DB.rm.get(location.hash.replace(/^#match-/, ''));
+    if (act === 'make' && rm) makeReport(rm.match, rm, ui.game);
+    else if (act === 'share') shareReport();
+    else if (act === 'close') { if (ui.report?.url) URL.revokeObjectURL(ui.report.url); ui.report = null; route(); }
+    return;
+  }
   const j = ev.target.closest('.jump');
   if (j) {
     const v = document.getElementById('vid');

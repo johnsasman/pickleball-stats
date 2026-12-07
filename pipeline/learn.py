@@ -21,7 +21,7 @@ import json
 import os
 from dataclasses import fields
 
-from .scoring import apply, snapshot, start_state
+from .scoring import apply, rally_winner, snapshot, start_state
 
 DEFAULTS = {
     "rise_db": 14.0,
@@ -79,7 +79,7 @@ def _pairs(m: dict):
             snap = snapshot(s, c["teams"])
             if (r.get("review") or {}).get("reviewed"):
                 yield orig.get(round(r.get("tStart", -1), 2)), r, snap
-            w = "servers" if r["lastGoodShot"] % 2 == 1 else "receivers"
+            w = rally_winner(r)
             if not s.over:
                 s = apply(s, w, c["teams"], fmt.get("pointsToWin", 11), fmt.get("winBy", 2))
 
@@ -115,8 +115,7 @@ def fit(matches: list[dict]) -> tuple[dict, dict]:
             acc["rallies"] += 1
             if o is None:
                 continue
-            ow = o["lastGoodShot"] % 2 == 1 if o["lastGoodShot"] else False
-            cw = c["lastGoodShot"] % 2 == 1 if c["lastGoodShot"] else False
+            ow, cw = rally_winner(o), rally_winner(c)
             acc["winner"] += ow == cw
             acc["shotCount"] += len(o.get("shots") or []) == len(c.get("shots") or [])
             if len(o.get("shots") or []) == len(c.get("shots") or []):

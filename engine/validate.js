@@ -29,6 +29,7 @@ export function validateRally(r, d, match) {
   if (shots[1]?.hitter != null && shots[1].hitter !== d.returner) add(`Return hit by ${shots[1].hitter}, but ${d.returner} should receive`);
 
   const e = r.ending;
+  if (e?.type === 'replay') return out; // a do-over has no winner, player or miss to check
   if (!e || !ENDING_TYPES.includes(e.type)) { add(`Missing or unknown ending type "${e?.type}"`); return out; }
   if (e.player == null) add('Ending has no player', 'warning');
   else {

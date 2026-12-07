@@ -27,6 +27,10 @@ const ITEMS = {
   winners: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.player === pid ? [r.lastGoodShot] : []),
   forcedErrors: (r, d, pid) => (r.ending?.type === 'forced_error' && r.ending.player === pid ? [r.lastGoodShot + 1] : []),
   unforcedErrors: (r, d, pid) => (SELF_INFLICTED.has(r.ending?.type) && r.ending.player === pid ? [r.ending.type === 'serve_fault' ? 1 : r.lastGoodShot + 1] : []),
+  setupErrors: (r, d, pid) => { const e = r.ending || {}; const N = r.lastGoodShot; return e.setupError && (e.type === 'winner' || e.type === 'forced_error') && N >= 2 && r.shots?.[N - 2]?.hitter === pid ? [N - 1] : []; },
+  bodyBags: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.bodyBag && r.ending.player === pid ? [r.lastGoodShot] : []),
+  atps: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'atp' && s.hitter === pid ? [i + 1] : [])),
+  ernes: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'erne' && s.hitter === pid ? [i + 1] : [])),
   dinkRallies: (r, d, pid) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) ? [0] : []),
   dinks: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.type === 'dink' && s.hitter === pid ? [i + 1] : [])),
   dinkWins: (r, d, pid, T) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) && T[d.winnerTeam]?.includes(pid) ? [0] : []),
@@ -49,7 +53,7 @@ export function drillItems(rm, key, { pid, team, filter } = {}) {
   for (const g of rm.games) {
     for (const e of g.rallies) {
       const d = e.derived;
-      if (filter && !filter(d.gameIndex)) continue;
+      if (d.replay || (filter && !filter(d.gameIndex))) continue;
       for (const p of who) {
         for (const shot of f(e.rally, d, p, T)) {
           const k = `${d.gameIndex}:${d.rallyIndex}:${shot}`;

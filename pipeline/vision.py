@@ -281,6 +281,8 @@ class VideoAnalyzer:
         if key not in self._cache:
             frame = self.frame_at(t)
             self._cache[key] = {} if frame is None else split_teams(self.people(frame))
+            if frame is not None:
+                self._h = frame.shape[0]
             if len(self._cache) > 64:
                 self._cache.pop(next(iter(self._cache)))
         return self._cache[key]
@@ -294,7 +296,10 @@ class VideoAnalyzer:
             speeds[slot] = round(v, 3)
             if w is not None:
                 wings[slot] = wing_of(s1[slot]["kp"], w) or wing_of(s0[slot]["kp"], w)
-        return {"t": t, "speeds": speeds, "wings": wings, "seen": len(s1 or s0)}
+        looks = {slot: p["look"] for slot, p in (s1 or s0).items() if p.get("look")}
+        h = getattr(self, "_h", None) or 1
+        feet = {slot: round(p["foot"][1] / h, 4) for slot, p in (s1 or s0).items()}  # how far down the picture each player stands
+        return {"t": t, "speeds": speeds, "wings": wings, "seen": len(s1 or s0), "looks": looks, "feet": feet}
 
     def analyze_rally(self, rally: dict) -> dict:
         pops = rally["pops"]

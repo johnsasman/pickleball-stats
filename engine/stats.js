@@ -42,6 +42,8 @@ export function emptyStats() {
       winners: 0, forcedErrors: 0, unforcedErrors: 0, serveFaults: 0,
       kitchenViolations: 0, twoBounceViolations: 0, otherViolations: 0, unforcedErrorTotal: 0,
       missesByLocation: locCounts(),
+      // Set-up error: the shot just before an opponent's winner or forced error (tagged in review; not in the UE total).
+      setupErrors: 0, bodyBags: 0, ernes: 0, atps: 0,
     },
     // Every shot, broken down by category x (all | forehand | backhand | unknownWing | left | right | unknownSide).
     shots: { total: 0, byCategory: {} },
@@ -174,6 +176,14 @@ function addRally(get, rally, d, teamsOfMatch) {
   // LS winner: hitter of the last good shot (none on a serve fault)
   if (N >= 1 && shots[N - 1]?.hitter != null) get(shots[N - 1].hitter).endings.lsWinners += 1;
 
+  if (e.setupError && (e.type === 'winner' || e.type === 'forced_error') && N >= 2 && shots[N - 2]?.hitter != null) get(shots[N - 2].hitter).endings.setupErrors += 1;
+  if (e.type === 'winner' && e.bodyBag && e.player != null) get(e.player).endings.bodyBags += 1;
+  for (const s of shots) {
+    if (s.hitter == null) continue;
+    if (s.special === 'erne') get(s.hitter).endings.ernes += 1;
+    if (s.special === 'atp') get(s.hitter).endings.atps += 1;
+  }
+
   // Endings
   if (e.player != null && ENDING_KEY[e.type]) {
     const P = get(e.player);
@@ -236,7 +246,7 @@ export function computeStats(replayedMatches, { filter } = {}) {
     const teamDink = { A: { rallies: 0, ralliesWon: 0 }, B: { rallies: 0, ralliesWon: 0 } };
     for (const g of rm.games) {
       for (const entry of g.rallies) {
-        if (filter && !filter(m, g.index, entry)) continue;
+        if (entry.derived.replay || (filter && !filter(m, g.index, entry))) continue;
         addRally(getFrom(players), entry.rally, entry.derived, m.teams);
         addRally(getFrom(mPlayers), entry.rally, entry.derived, m.teams);
         for (const team of ['A', 'B']) {

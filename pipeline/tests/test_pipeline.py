@@ -17,7 +17,7 @@ from pipeline.audio import PopParams, detect_pops
 from pipeline.colors import SHIRT_LAB, assign_players
 from pipeline.infer import InferParams, infer_match, shot_types
 from pipeline.rallies import segment
-from pipeline.scoring import apply, snapshot, start_state
+from pipeline.scoring import apply, rally_winner, snapshot, start_state
 from pipeline.vision import L_SH, L_WR, R_SH, R_WR, court_side, serving_team_from_depth, wing_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -100,6 +100,28 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual({i: p for i, (p, _) in got.items()}, {0: "P3", 1: "P4", 2: "P1", 3: "P2"})
 
 
+class SpeechTests(unittest.TestCase):
+    def test_parse_call(self):
+        from pipeline.speech import parse_call
+        self.assertEqual(parse_call("Four two one."), [4, 2, 1])
+        self.assertEqual(parse_call("okay ready? 10-8-2"), [10, 8, 2])
+        self.assertEqual(parse_call("zero zero start"), [0, 0, 2])
+        self.assertEqual(parse_call("seven, five, two"), [7, 5, 2])
+        self.assertEqual(parse_call("five for one"), [5, 4, 1])
+        self.assertEqual(parse_call("2 3 4"), None)  # server number must be 1 or 2
+        self.assertIsNone(parse_call("nice shot, go to the net"))
+        self.assertIsNone(parse_call("going to for to"))
+
+    def test_calls_stay_with_their_rally(self):
+        from pipeline.speech import calls_for_clips
+        words = [{"t": 1.0, "word": "three", "p": 0.9}, {"t": 1.3, "word": "two", "p": 0.9}, {"t": 1.6, "word": "one", "p": 0.9},
+                 {"t": 30.0, "word": "nice", "p": 0.9}]
+        clips = [{"tStart": 3.0, "tEnd": 20.0, "obs": {}}, {"tStart": 24.0, "tEnd": 40.0, "obs": None}]
+        self.assertEqual(calls_for_clips(words, clips), 1)
+        self.assertEqual(clips[0]["obs"]["call"], [3, 2, 1])
+        self.assertFalse((clips[1]["obs"] or {}).get("call"))
+
+
 class ScoringTests(unittest.TestCase):
     def test_zero_zero_two_and_side_out(self):
         s = start_state(TEAMS, "A", {"A": "P1", "B": "P3"})
@@ -120,7 +142,7 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(types[6], "speedup")
 
 
-def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9):
+def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9, call=0.0, stack=(), feet=False):
     """Fake what the video reports for one rally: the serving team, the server's side, and wrist speeds by
     court slot ("A:right"), with errors at the given rates. No player identities, like the real pipeline."""
     flip = lambda t: "B" if t == "A" else "A"
@@ -132,18 +154,37 @@ def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9):
         slot_of[r] = f"{t}:right"
         slot_of[next(p for p in TEAMS[t] if p != r)] = f"{t}:left"
     sobs = []
-    for s in shots:
-        speeds = {k: round(rng.uniform(0.0, 0.08), 3) for k in ("A:right", "A:left", "B:right", "B:left")}
+    flipside = lambda slot: slot.split(":")[0] + (":left" if slot.endswith("right") else ":right")
+    for k, s in enumerate(shots, start=1):
+        # a stacking team switches sides right after the serve (servers) or the return (receivers)
+        where = {pid: (flipside(sl) if sl[0] in stack and k >= 3 else sl) for pid, sl in slot_of.items()}
+        speeds = {x: round(rng.uniform(0.0, 0.08), 3) for x in ("A:right", "A:left", "B:right", "B:left")}
+        soft = s.get("type") == "dink"
         if rng.random() < q_hit:
-            speeds[slot_of[s["hitter"]]] = round(rng.uniform(0.2, 0.5), 3)
-        sobs.append({"t": s["t"], "speeds": speeds, "wings": {slot_of[s["hitter"]]: s.get("wing")}, "seen": 4})
+            speeds[where[s["hitter"]]] = round(rng.uniform(0.15, 0.25) if soft and feet else rng.uniform(0.45, 0.6) if s.get("type") == "speedup" and feet else rng.uniform(0.2, 0.5), 3)
+        looks = {sl: [b + rng.gauss(0, 12 if rng.random() < 0.1 else 4) for b in LOOKS[pid]] for pid, sl in where.items()}
+        sobs.append({"t": s["t"], "speeds": speeds, "wings": {where[s["hitter"]]: s.get("wing")}, "seen": 4, "looks": looks})
+        if feet:  # camera-side team A: baseline low in the picture (0.95), kitchen line 0.62; far team B: 0.30 and 0.45
+            prev = shots[k - 2].get("type") if k >= 2 else None
+            up = k >= 4 and (s.get("type") in ("dink", "speedup") or prev in ("dink", "speedup"))
+            def y(team, fwd):
+                base, kit = (0.95, 0.62) if team == "A" else (0.30, 0.45)
+                return round(base + (kit - base) * fwd + rng.gauss(0, 0.01), 4)
+            sobs[-1]["feet"] = {sl: y(sl[0], rng.uniform(0.85, 1.0) if up else rng.uniform(0.0, 0.6)) for sl in ("A:right", "A:left", "B:right", "B:left")}
     # Appearance: each player has a base look (torso + legs Lab); every sighting is noisy, sometimes badly.
     look = {}
     for pid, slot in slot_of.items():
         base = LOOKS[pid]
         noise = 12 if rng.random() < 0.1 else 4
         look[slot] = [b + rng.gauss(0, noise) for b in base]
-    return {"servingTeam": team, "servingTeamConf": 0.85, "serverSide": side, "shots": sobs, "seen": 4, "look": look}
+    out = {"servingTeam": team, "servingTeamConf": 0.85, "serverSide": side, "shots": sobs, "seen": 4, "look": look}
+    if call and rng.random() < call:  # the score call was heard; 90% of those read right
+        sc = truth_rally["scoreBefore"]; st = truth_rally["servingTeam"]
+        c = [sc[st], sc["B" if st == "A" else "A"], truth_rally["serverNumber"]]
+        if rng.random() > 0.9:
+            c[rng.randrange(3)] += rng.choice([-1, 1])
+        out["call"] = c
+    return out
 
 
 # Partners differ in at least some clothing, but not always by much.
@@ -152,16 +193,28 @@ LOOKS = {"P1": [60, 10, 20, 40, 0, 0], "P2": [55, 0, 5, 30, 5, 5], "P3": [70, -5
 
 @unittest.skipUnless(HAS_NODE, "node not installed")
 class InferenceTests(unittest.TestCase):
-    def run_seed(self, seed, junk=2, drop=1, answer_key=False):
+    def run_seed(self, seed, junk=2, drop=1, answer_key=False, replays=0, calls=0.0, stack=0.0, no_lock=False, feet=False, jitter=0.0):
         data = node("synth", str(seed))
         m, truth = data["match"], data["truth"]
         rng = random.Random(seed)
-        clips, truth_winners = [], []
+        clips, truth_winners, pairs = [], [], []
         for g, tg in zip(m["games"], truth):
             for r, tr in zip(g["rallies"], tg["rallies"]):
-                pops = [{"t": s["t"]} for s in r["shots"]]
-                clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": pops, "obs": observe(tr, r["shots"], rng)})
+                pairs.append((r, tr))
+                pops = [{"t": s["t"] + (rng.gauss(0, jitter) if jitter else 0)} for s in r["shots"]]
+                st = tuple(t for t in "AB" if stack and rng.random() < stack)
+                clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": pops, "obs": observe(tr, r["shots"], rng, call=calls, stack=st, feet=feet)})
+                if no_lock:
+                    for so in clips[-1]["obs"]["shots"]:
+                        so.pop("looks", None)
                 truth_winners.append((r["tStart"], tr["winnerTeam"]))
+        for i in rng.sample(range(5, len(clips) - 5), replays):  # a do-over just before a real rally: the same serve, twice
+            r, tr = pairs[i]
+            t0 = r["tStart"] - 4.0
+            fake = [{"t": t0 + 0.9 * k, "hitter": s["hitter"], "wing": s.get("wing")} for k, s in enumerate(r["shots"][:3])]
+            clips.append({"tStart": t0, "tEnd": t0 + 2.5, "pops": [{"t": f["t"]} for f in fake], "obs": observe(tr, fake, rng, call=calls), "replay": True})
+            truth_winners.append((t0, "replay"))
+        clips.sort(key=lambda c: c["tStart"])
         dropped = set(rng.sample(range(5, len(clips) - 5), drop))
         clips = [c for i, c in enumerate(clips) if i not in dropped]
         truth_kept = [w for i, w in enumerate(truth_winners) if i not in dropped]
@@ -182,10 +235,10 @@ class InferenceTests(unittest.TestCase):
         for g in match["games"]:
             s = start_state(TEAMS, g["start"]["servingTeam"], g["start"]["right"])
             for r in g["rallies"]:
-                w = "servers" if r["lastGoodShot"] % 2 == 1 else "receivers"
+                w = rally_winner(r)
                 snap = snapshot(s, TEAMS)
                 if r.get("note") is None:  # skip rallies the decoder inserted for missed audio
-                    out.append((r["tStart"], snap["servingTeam"] if w == "servers" else snap["receivingTeam"]))
+                    out.append((r["tStart"], "replay" if w == "replay" else snap["servingTeam"] if w == "servers" else snap["receivingTeam"]))
                 s = apply(s, w, TEAMS)
         return out
 
@@ -268,6 +321,85 @@ class InferenceTests(unittest.TestCase):
                         tot += 1; ok += s.get("hitter") == h
             good.append(ok / max(tot, 1) > 0.8)
         self.assertGreaterEqual(sum(good), 3, f"players kept straight in {sum(good)}/4 seeds")
+
+    def test_do_overs_are_found(self):
+        # A let or a ball rolling on: the same serve is taken again, so the next rally starts from the same spot.
+        found = total = wrong = 0
+        for seed in range(1, 5):
+            match, summary, truth, truth_kept, _ = self.run_seed(seed, replays=2, junk=0, drop=0)
+            got = dict(self.winner_of(match))
+            for t, w in truth_kept:
+                if w == "replay":
+                    total += 1; found += got.get(t) == "replay"
+                elif got.get(t) == "replay":
+                    wrong += 1
+            flagged_replays = [r for g in match["games"] for r in g["rallies"] if (r.get("ending") or {}).get("type") == "replay"]
+            self.assertTrue(all(r["review"]["flagged"] for r in flagged_replays), "every guessed do-over is flagged")
+            errors = [i for i in node_validate(match)["issues"] if i["severity"] == "error"]
+            self.assertEqual(errors, [])
+        print(f"\n  do-overs found: {found}/{total}; real rallies called do-overs: {wrong}")
+        # Simulated readings are noisy; a missed do-over is called a win and usually gets flagged by the next serve.
+        self.assertGreaterEqual(2 * found, total)
+        self.assertLessEqual(wrong, 2)
+
+    def test_score_calls_help(self):
+        acc = {}
+        for calls in (0.0, 0.8):
+            ok = n = 0
+            for seed in range(1, 6):
+                match, summary, truth, truth_kept, _ = self.run_seed(seed, calls=calls)
+                got = dict(self.winner_of(match))
+                ok += sum(got.get(t) == w for t, w in truth_kept); n += len(truth_kept)
+            acc[calls] = ok / n
+        print(f"\n  rally winners right without score calls {acc[0.0]:.1%}, with 80% heard {acc[0.8]:.1%}")
+        self.assertGreaterEqual(acc[0.8], acc[0.0])
+
+    def test_side_lock_follows_stacking(self):
+        # Half the rallies, a team stacks (partners switch right after the serve or return). Without following the
+        # switch, every later hit by that team goes to the wrong partner.
+        acc = {}
+        for no_lock in (True, False):
+            ok = tot = 0
+            for seed in range(1, 4):
+                match, summary, truth, truth_kept, clips = self.run_seed(seed, junk=0, drop=0, stack=0.5, no_lock=no_lock)
+                data = node("synth", str(seed))
+                true_h = {r["tStart"]: [x["hitter"] for x in r["shots"]] for g in data["match"]["games"] for r in g["rallies"]}
+                for g in match["games"]:
+                    for r in g["rallies"]:
+                        th = true_h.get(r["tStart"])
+                        if th and len(th) == len(r["shots"]):
+                            for k, (x, h) in enumerate(zip(r["shots"], th)):
+                                if k >= 2:
+                                    tot += 1; ok += x["hitter"] == h
+            acc[no_lock] = ok / tot
+        print(f"\n  hitters right on shots 3+ with stacking: without side lock {acc[True]:.1%}, with {acc[False]:.1%}")
+        self.assertGreater(acc[False], acc[True] + 0.1)
+        self.assertGreater(acc[False], 0.85)
+
+    def test_dinks_and_speedups_from_feet(self):
+        # Sound timing is jittery; where the players stand (all four up at the kitchen) and how hard the hitter swings
+        # should sort dinks and speed-ups better than timing alone.
+        res = {}
+        for feet in (False, True):
+            tp = {"dink": 0, "speedup": 0}; fp = dict(tp); fn = dict(tp)
+            for seed in range(1, 4):
+                match, summary, truth, truth_kept, clips = self.run_seed(seed, junk=0, drop=0, feet=feet, jitter=0.15)
+                data = node("synth", str(seed))
+                true_t = {r["tStart"]: [x.get("type") for x in r["shots"]] for g in data["match"]["games"] for r in g["rallies"]}
+                for g in match["games"]:
+                    for r in g["rallies"]:
+                        tt = true_t.get(r["tStart"])
+                        if not tt or len(tt) != len(r["shots"]):
+                            continue
+                        for x, t in zip(r["shots"][3:], tt[3:]):
+                            for kind in tp:
+                                if x["type"] == kind and t == kind: tp[kind] += 1
+                                elif x["type"] == kind: fp[kind] += 1
+                                elif t == kind: fn[kind] += 1
+            res[feet] = {k: round(2 * tp[k] / max(1, 2 * tp[k] + fp[k] + fn[k]), 3) for k in tp}
+        print(f"\n  F1 timing only {res[False]}, with feet and swing speed {res[True]}")
+        self.assertGreater(res[True]["dink"], res[False]["dink"])
+        self.assertGreater(res[True]["speedup"], res[False]["speedup"])
 
     def test_junk_clips_are_ignored(self):
         match, summary, *_ = self.run_seed(4, junk=4, drop=0)

@@ -12,7 +12,7 @@
 // The rally winner comes only from the rally's last good shot:
 //   0 (serve fault) -> receivers; odd -> servers; even -> receivers.
 
-import { otherTeam } from './constants.js';
+import { isReplay, otherTeam } from './constants.js';
 
 export function winnerSideFromLastGoodShot(lastGoodShot) {
   if (lastGoodShot === 0) return 'receivers';
@@ -109,6 +109,10 @@ export function replayMatch(match) {
         return;
       }
       const snap = snapshot(state);
+      if (isReplay(rally)) { // do-over: shown in the rally list, but the game state stays exactly as it was
+        rallies.push({ rally, derived: { gameIndex: gi, rallyIndex: ri, ...snap, winnerSide: null, winnerTeam: null, replay: true } });
+        return;
+      }
       const winnerSide = winnerSideFromLastGoodShot(rally.lastGoodShot);
       const winnerTeam = winnerSide === 'servers' ? snap.servingTeam : snap.receivingTeam;
       rallies.push({ rally, derived: { gameIndex: gi, rallyIndex: ri, ...snap, winnerSide, winnerTeam } });
