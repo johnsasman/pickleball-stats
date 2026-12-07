@@ -254,7 +254,7 @@ function matchView(id) {
     const { rally: r, derived: d } = e;
     const en = r.ending || {};
     const endTxt = d.replay ? 'Replay' : `${ENDING[en.type] ?? '?'} · ${nm(en.player)}${en.missLocation ? ` · ${LOC[en.missLocation]}` : ''}`;
-    const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(s.type ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '']));
+    const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(s.type ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), [i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '', s.netCord ? 'net cord' : ''].filter(Boolean).join(' · ')]));
     const issues = rm.issues.filter((x) => x.game === d.gameIndex && x.rally === d.rallyIndex).map((x) => `<p class="flag">${esc(namedMsg(x.message, m))}</p>`).join('');
     return `<details class="rally"><summary><span class="num">${d.rallyIndex + 1}</span><span>G${d.gameIndex + 1} ${esc(d.scoreCall)}</span><span>${nm(d.server)}</span><span class="n hide-s">${r.shots?.length ?? 0}</span><span class="hide-s">${endTxt}</span><span>${r.review?.flagged ? '<span class="flag" title="Flagged for review">!</span>' : ''}</span></summary>
       <div class="shots"><p>${d.replay ? 'Replay (do-over): no point, and the same serve is taken again. Not counted in any stat.' : `${endTxt}. Rally won by ${teamNames(m, d.winnerTeam)} (last good shot ${r.lastGoodShot}).`}</p>${issues}
@@ -676,7 +676,7 @@ function reviewView() {
       <span class="sg">${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t)).join('')}</span>
       <span class="sg">${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'FH', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'BH', s.wing === 'backhand', '', 'Backhand')}</span>
       <span class="sg">${sc(`data-act="side" data-i="${i}" data-v="left"`, 'LC', s.courtSide === 'left', '', 'Left side of the court')}${sc(`data-act="side" data-i="${i}" data-v="right"`, 'RC', s.courtSide === 'right', '', 'Right side of the court')}</span>
-      <span class="sg">${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'Erne', s.special === 'erne')}${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'ATP', s.special === 'atp')}` : ''}</span>
+      <span class="sg">${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'Erne', s.special === 'erne')}${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'ATP', s.special === 'atp')}` : ''}${n >= 1 ? sc(`data-act="netcord" data-i="${i}"`, 'Net', !!s.netCord, '', 'Net cord: clipped the net and still went over') : ''}</span>
       <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
   const e = x.ending || {};
@@ -748,6 +748,7 @@ function reviewAct(btn) {
   else if (act === 'type') x.shots[i].type = x.shots[i].type === v ? null : v;
   else if (act === 'wing') x.shots[i].wing = x.shots[i].wing === v ? null : v;
   else if (act === 'side') x.shots[i].courtSide = x.shots[i].courtSide === v ? null : v;
+  else if (act === 'netcord') { if (x.shots[i].netCord) delete x.shots[i].netCord; else x.shots[i].netCord = true; } // ball clipped the net cord and went over
   else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
   else if (act === 'bodybag') { if (x.ending.bodyBag) delete x.ending.bodyBag; else x.ending = { ...x.ending, bodyBag: true }; }
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
