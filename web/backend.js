@@ -48,8 +48,10 @@ export function sampleBackend() {
 
 // ---------- Google sign-in ----------
 const auth = { token: null, expires: 0, client: null, waiting: null };
+// Google gives a browser-only app a token that lasts about an hour. Keep it in localStorage (not per tab), so a new
+// tab, a reload or the phone reopening Safari within that hour doesn't ask again.
 try {
-  const t = JSON.parse(sessionStorage.getItem('pbs-token') || 'null');
+  const t = JSON.parse(localStorage.getItem('pbs-token') || sessionStorage.getItem('pbs-token') || 'null');
   if (t && t.expires > Date.now() + 60_000) Object.assign(auth, t);
 } catch { /* no session storage */ }
 
@@ -79,7 +81,7 @@ export const driveAuth = {
         if (resp.error) { w?.reject(new Error(resp.error_description || resp.error)); return; }
         auth.token = resp.access_token;
         auth.expires = Date.now() + (Number(resp.expires_in) || 3600) * 1000;
-        try { sessionStorage.setItem('pbs-token', JSON.stringify({ token: auth.token, expires: auth.expires })); } catch { /* ignore */ }
+        try { localStorage.setItem('pbs-token', JSON.stringify({ token: auth.token, expires: auth.expires })); } catch { /* ignore */ }
         local.set('pbs-drive', true);
         w?.resolve();
       },
@@ -93,7 +95,7 @@ export const driveAuth = {
   signOut() {
     if (auth.token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(auth.token, () => {});
     auth.token = null; auth.expires = 0;
-    try { sessionStorage.removeItem('pbs-token'); } catch { /* ignore */ }
+    try { localStorage.removeItem('pbs-token'); sessionStorage.removeItem('pbs-token'); } catch { /* ignore */ }
     local.set('pbs-drive', false);
   },
 };
