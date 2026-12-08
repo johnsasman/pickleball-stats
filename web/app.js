@@ -432,7 +432,7 @@ function gtable(cols, rows, { first = 'Player', sort = null } = {}) {
   // With sort ({ col, dir }), headers are buttons: click sorts high to low, click again flips.
   const arrow = (k) => (sort ? `<span class="sarr${sort.col === k ? ' on' : ''}">${sort.col === k ? (sort.dir > 0 ? '▲' : '▼') : '⇅'}</span>` : '');
   // The button sits inside the header, so it carries the header's hover help too (its own title would hide the header's).
-  const hd = (k, h) => (sort ? `<button class="sortb" data-sort="${k}" title="${esc([tipFor(k === 'name' ? 'Player' : h), 'Click to sort'].filter(Boolean).join('. '))}">${arrow(k)}${h}</button>` : h);
+  const hd = (k, h) => (sort ? `<button class="sortb" data-sort="${k}" title="${esc(tipFor(k === 'name' ? 'Player' : h))}">${arrow(k)}${h}</button>` : h);
   let top = `<th${grouped ? ' rowspan="2"' : ''} class="lefthead">${hd('name', first)}</th>`; let sub = '';
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
