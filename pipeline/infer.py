@@ -376,7 +376,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         lgs, ending = n, {"type": "winner", "player": last, "missLocation": None}
     else:
         lgs = n - 1
-        ending = {"type": "serve_fault" if n == 1 else "unforced_error", "player": last, "missLocation": None}
+        ending = {"type": "serve_fault" if n == 1 else "error", "player": last, "missLocation": None}
     conf = {
         "ending": round(next_check, 2),
         "hitters": round(hconf.get(n, 0.0) if n >= 3 else 0.95, 2),

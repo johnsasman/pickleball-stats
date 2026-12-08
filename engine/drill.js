@@ -26,9 +26,8 @@ const ITEMS = {
   dropsWon: (r, d, pid) => (r.shots?.[2]?.hitter === pid && r.shots[2].type === 'drop' && d.winnerSide === 'servers' ? [3] : []),
   lsWinners: (r, d, pid) => { const N = r.lastGoodShot; return N >= 1 && r.shots?.[N - 1]?.hitter === pid ? [N] : []; },
   winners: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.player === pid ? [r.lastGoodShot] : []),
-  forcedErrors: (r, d, pid) => (r.ending?.type === 'forced_error' && r.ending.player === pid ? [r.lastGoodShot + 1] : []),
-  unforcedErrors: (r, d, pid) => (SELF_INFLICTED.has(r.ending?.type) && r.ending.player === pid ? [r.ending.type === 'serve_fault' ? 1 : r.lastGoodShot + 1] : []),
-  setupErrors: (r, d, pid) => { const e = r.ending || {}; const N = r.lastGoodShot; return e.setupError && (e.type === 'winner' || e.type === 'forced_error') && N >= 2 && r.shots?.[N - 2]?.hitter === pid ? [N - 1] : []; },
+  errors: (r, d, pid) => (SELF_INFLICTED.has(r.ending?.type) && r.ending.player === pid ? [r.ending.type === 'serve_fault' ? 1 : r.lastGoodShot + 1] : []),
+  setupErrors: (r, d, pid) => { const e = r.ending || {}; const N = r.lastGoodShot; return e.setupError && e.type === 'winner' && N >= 2 && r.shots?.[N - 2]?.hitter === pid ? [N - 1] : []; },
   bodyBags: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.bodyBag && r.ending.player === pid ? [r.lastGoodShot] : []),
   atps: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'atp' && s.hitter === pid ? [i + 1] : [])),
   ernes: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'erne' && s.hitter === pid ? [i + 1] : [])),
@@ -36,8 +35,10 @@ const ITEMS = {
   dinks: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.type === 'dink' && s.hitter === pid ? [i + 1] : [])),
   dinkWins: (r, d, pid, T) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) && T[d.winnerTeam]?.includes(pid) ? [0] : []),
   dinkLosses: (r, d, pid, T) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) && !T[d.winnerTeam]?.includes(pid) ? [0] : []),
+  speedUpRallies: (r, d, pid) => ((r.shots || []).some((s) => s.type === 'speedup' && s.hitter === pid) ? [0] : []),
   speedUps: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.type === 'speedup' && s.hitter === pid ? [i + 1] : [])),
-  speedUpsWon: (r, d, pid, T) => (T[d.winnerTeam]?.includes(pid) ? (r.shots || []).flatMap((s, i) => (s.type === 'speedup' && s.hitter === pid ? [i + 1] : [])) : []),
+  speedUpWins: (r, d, pid, T) => ((r.shots || []).some((s) => s.type === 'speedup' && s.hitter === pid) && T[d.winnerTeam]?.includes(pid) ? [0] : []),
+  speedUpLosses: (r, d, pid, T) => ((r.shots || []).some((s) => s.type === 'speedup' && s.hitter === pid) && !T[d.winnerTeam]?.includes(pid) ? [0] : []),
 };
 export const DRILL_KEYS = Object.keys(ITEMS);
 

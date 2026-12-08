@@ -43,7 +43,7 @@ test('every progression number opens a list of the same length', () => {
 });
 
 test('a return error is Opp E for the server and E for the returner', () => {
-  const r = { shots: [{ hitter: 'P1' }, { hitter: 'P3' }], lastGoodShot: 1, ending: { type: 'unforced_error', player: 'P3' } };
+  const r = { shots: [{ hitter: 'P1' }, { hitter: 'P3' }], lastGoodShot: 1, ending: { type: 'error', player: 'P3' } };
   const d = { server: 'P1', returner: 'P3', winnerTeam: 'A' };
   const hits = progressionHits(r, d, (q) => (teams.A.includes(q) ? 'A' : 'B'));
   assert.deepEqual(hits.map((h) => [h.k, h.hitter, h.ultW, h.w, h.e, h.oe]), [[1, 'P1', true, false, false, true], [2, 'P3', false, false, true, false]]);

@@ -52,6 +52,6 @@ console.log('John, all sample matches:', {
   returnRallyWinRate: s.rates.returnRallyWinRate,
   dropWinRate: s.rates.thirdShotPointWinRateByType.drop,
   driveWinRate: s.rates.thirdShotPointWinRateByType.drive,
-  unforcedErrorTotal: s.endings.unforcedErrorTotal,
+  errorTotal: s.endings.errorTotal,
   winners: s.endings.winners,
 });

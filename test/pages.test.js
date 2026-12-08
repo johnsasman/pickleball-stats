@@ -10,20 +10,24 @@ test('player pages agree with the stats engine', () => {
   const st = computeStats(rms).players;
   for (const pid of [...teams.A, ...teams.B]) {
     const x = pages[pid]; const s = st[pid];
-    assert.equal(x.serving.serves, s.serve.serves);
-    assert.equal(x.serving.aces, s.serve.unreturnedServes);
-    assert.equal(x.serving.faults, s.serve.serveFaults);
-    assert.equal(x.serving.won, s.serve.pointsWonOnServe);
-    assert.equal(x.returning.returns, s.return.returnsFaced);
-    assert.equal(x.returning.won, s.return.ralliesWonOnReturn);
+    assert.equal(x.serving.count, s.serve.serves);
+    assert.equal(x.serving.w + x.serving.oe, s.serve.unreturnedServes); // aces
+    assert.equal(x.serving.e, s.serve.serveFaults);
+    assert.equal(x.serving.ultW, s.serve.pointsWonOnServe);
+    assert.equal(x.returning.count, s.return.returnsFaced);
+    assert.equal(x.returning.ultW, s.return.ralliesWonOnReturn);
+    assert.ok(x.returning.e >= s.return.returnErrors);
     assert.equal(x.winners, s.endings.winners);
-    assert.equal(x.unforced, s.endings.unforcedErrorTotal);
+    assert.equal(x.errors, s.endings.errorTotal);
+    assert.equal(x.speedup.rallies, s.speedup.rallies);
+    assert.equal(x.speedup.ultW, s.speedup.ralliesWon);
+    assert.equal(x.dink.ultW, s.dink.ralliesWon);
     assert.equal(x.dink.count, s.dink.count);
     assert.equal(x.dink.rallies, s.dink.rallies);
     assert.equal(x.ralliesWon + x.ralliesLost, s.ralliesPlayed);
     assert.equal(x.serveRallies.won, s.rallies.serving.won);
     const ends = Object.values(x.serving.ends).reduce((a, b) => a + b, 0);
-    assert.equal(ends + x.serving.faults + x.serving.aces + (x.serving.serves - x.serving.faults - x.serving.aces - ends), x.serving.serves);
+    assert.equal(ends + x.serving.e + x.serving.w + x.serving.oe, x.serving.count); // every serve ends somewhere
   }
 });
 

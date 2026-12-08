@@ -3,7 +3,7 @@
 //   Ult W  the hitter's team went on to win the rally
 //   W      this hit was the last good shot and ended in a winner
 //   E      the shot before was the last good one, so this hit (or violation) lost the rally; serve faults count on Serve
-//   Opp E  this hit was the last good shot and the opponent then erred (forced, unforced or violation)
+//   Opp E  this hit was the last good shot and the opponent then erred (a miss or a violation)
 // So a return error is Opp E on the server's Serve row and E on the returner's Return row.
 // Serving side hits are odd shots (Serve, 3rd ... 11th+), receiving side hits are even (Return, 4th ... 12th+).
 import { LOSING_ENDINGS } from './constants.js';
@@ -11,7 +11,8 @@ import { LOSING_ENDINGS } from './constants.js';
 export const PROG_SERVE = ['1', '3', '5', '7', '9', '11+'];
 export const PROG_RETURN = ['2', '4', '6', '8', '10', '12+'];
 export const PROG_LABEL = { 1: 'Serve', 2: 'Return', 3: '3rd Shot', 4: '4th Shot', 5: '5th Shot', 6: '6th Shot', 7: '7th Shot', 8: '8th Shot', 9: '9th Shot', 10: '10th Shot', '11+': '11th+ Shot', '12+': '12th+ Shot' };
-export const PROG_STATS = [['n', '#'], ['ultW', 'Ult W'], ['w', 'W'], ['e', 'E'], ['oe', 'Opp E']];
+// W and Opp E sit together: the two ways the hitter's shot won the rally.
+export const PROG_STATS = [['n', '#'], ['ultW', 'Ult W'], ['w', 'W'], ['oe', 'Opp E'], ['e', 'E']];
 
 export const progBucket = (k) => (k >= 11 ? (k % 2 ? '11+' : '12+') : String(k));
 const cell = () => ({ n: 0, ultW: 0, w: 0, e: 0, oe: 0 });

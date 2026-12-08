@@ -12,7 +12,7 @@
 // The rally winner comes only from the rally's last good shot:
 //   0 (serve fault) -> receivers; odd -> servers; even -> receivers.
 
-import { isReplay, otherTeam } from './constants.js';
+import { normalizeEnding, isReplay, otherTeam } from './constants.js';
 
 export function winnerSideFromLastGoodShot(lastGoodShot) {
   if (lastGoodShot === 0) return 'receivers';
@@ -104,6 +104,7 @@ export function replayMatch(match) {
     let state = initialGameState(match, game);
     const rallies = [];
     game.rallies.forEach((rally, ri) => {
+      normalizeEnding(rally); // old forced/unforced tags become 'error'
       if (state.over) {
         issues.push({ game: gi, rally: ri, severity: 'error', message: `Rally recorded after game ${gi + 1} ended` });
         return;

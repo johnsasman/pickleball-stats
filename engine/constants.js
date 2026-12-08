@@ -7,8 +7,7 @@ export const otherTeam = (t) => (t === 'A' ? 'B' : 'A');
 // How a rally ended. Exactly one per rally, credited to exactly one player.
 export const ENDING_TYPES = [
   'winner',               // credited to the hitter of the last good shot (winning team)
-  'forced_error',         // credited to the player who missed (losing team)
-  'unforced_error',       // credited to the player who missed (losing team)
+  'error',                // a missed shot, credited to the player who missed (losing team). No forced/unforced split.
   'serve_fault',          // credited to the server; last good shot is 0
   'kitchen_violation',    // credited to the violator (losing team)
   'two_bounce_violation', // credited to the violator (losing team)
@@ -23,12 +22,20 @@ export const LOSING_ENDINGS = new Set(ENDING_TYPES.filter((t) => t !== 'winner' 
 export const isReplay = (rally) => rally?.ending?.type === 'replay';
 
 // Endings that are a missed shot and therefore carry a miss location.
-export const MISS_ENDINGS = new Set(['forced_error', 'unforced_error', 'serve_fault']);
+export const MISS_ENDINGS = new Set(['error', 'serve_fault']);
 
-// Endings counted in a player's unforced error TOTAL (each also has its own line).
-export const SELF_INFLICTED = new Set([
-  'unforced_error', 'serve_fault', 'kitchen_violation', 'two_bounce_violation', 'other_violation',
-]);
+// Older data split errors into forced and unforced; both are now just 'error'.
+const LEGACY_ENDING = { forced_error: 'error', unforced_error: 'error' };
+export function normalizeEnding(rally) {
+  const e = rally?.ending;
+  if (e && LEGACY_ENDING[e.type]) e.type = LEGACY_ENDING[e.type];
+  if (e && e.setupError && e.type !== 'winner') delete e.setupError; // set-up errors only go with a winner
+  return rally;
+}
+
+// Endings counted in a player's Errors total: every rally lost on the player's shot or violation.
+export const SELF_INFLICTED = LOSING_ENDINGS;
+export const VIOLATIONS = new Set(['kitchen_violation', 'two_bounce_violation', 'other_violation']);
 
 // Miss locations, from the hitter's point of view. 'short' is valid for serves only.
 export const MISS_LOCATIONS = ['net', 'short', 'wide_left', 'wide_right', 'long'];

@@ -64,14 +64,16 @@ test('fixture stats match the hand count', () => {
   assert.equal(p.a1.dink.count, 1);
   assert.equal(p.a2.speedup.count, 1);
   assert.equal(p.a2.speedup.won, 1);
-  assert.equal(p.a2.speedup.ralliesWonAfter, 1);
+  assert.equal(p.a2.speedup.ralliesWon, 1);
+  assert.equal(p.a2.speedup.rallies, 1);
   // Endings
   assert.equal(p.a1.endings.serveFaults, 1);
-  assert.equal(p.a1.endings.unforcedErrors, 1);
-  assert.equal(p.a1.endings.unforcedErrorTotal, 2);
+  // The fixture still uses the old forced/unforced tags: both count as plain errors now.
+  assert.equal(p.a1.endings.errors, 1);
+  assert.equal(p.a1.endings.errorTotal, 2);
   assert.equal(p.a2.endings.winners, 1);
-  assert.equal(p.a2.endings.forcedErrors, 1);
-  assert.equal(p.a2.endings.unforcedErrorTotal, 0);
+  assert.equal(p.a2.endings.errors, 1);
+  assert.equal(p.a2.endings.errorTotal, 1);
   // Forehand/backhand and court side
   assert.equal(p.a2.shots.byCategory.speedup.forehand.winners, 1);
   assert.equal(p.a2.shots.byCategory.other.backhand.errors, 1);
@@ -126,7 +128,7 @@ test('synthetic matches: valid, complete, and every total reconciles (60 seeds)'
     const tt = Object.values(p.thirdShot.byType).reduce((a, b) => a + b.count, 0);
     assert.equal(tt, p.thirdShot.thirdShots);
     const e = p.endings;
-    assert.equal(e.unforcedErrorTotal, e.unforcedErrors + e.serveFaults + e.kitchenViolations + e.twoBounceViolations + e.otherViolations);
+    assert.equal(e.errorTotal, e.errors + e.serveFaults + e.kitchenViolations + e.twoBounceViolations + e.otherViolations);
     assert.equal(e.serveFaults, sv.serveFaults);
     const all = Object.values(p.shots.byCategory).reduce((a, c) => a + c.all.shots, 0);
     assert.equal(all, p.shots.total);
@@ -137,7 +139,7 @@ test('synthetic matches: valid, complete, and every total reconciles (60 seeds)'
     assert.equal(p.ralliesByStartSide.left + p.ralliesByStartSide.right, p.ralliesPlayed);
   }
   // Exactly one ending per rally
-  const endings = sum((p) => p.endings.winners + p.endings.forcedErrors + p.endings.unforcedErrors + p.endings.serveFaults
+  const endings = sum((p) => p.endings.winners + p.endings.errors + p.endings.serveFaults
     + p.endings.kitchenViolations + p.endings.twoBounceViolations + p.endings.otherViolations);
   assert.equal(endings, totalRallies);
   // Per-match stats add up to the cumulative stats

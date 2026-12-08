@@ -53,7 +53,7 @@ function simulateRally(r, snap, match, skill, hands) {
   // 2. Return
   push(snap.returner, snap.receivingTeam, 'return');
   if (r() < 0.004) return end(1, { type: 'two_bounce_violation', player: snap.returner });
-  if (r() < 0.06 * errAdj(snap.returner)) return end(1, { type: 'unforced_error', player: snap.returner, missLocation: pickWeighted(r, OUT_LOCS) });
+  if (r() < 0.06 * errAdj(snap.returner)) return end(1, { type: 'error', player: snap.returner, missLocation: pickWeighted(r, OUT_LOCS) });
 
   // 3+. Rally
   let inKitchenPhase = false;
@@ -75,7 +75,7 @@ function simulateRally(r, snap, match, skill, hands) {
     if (r() < 0.008) return end(n - 1, { type: 'kitchen_violation', player: hitter });
     const x = r();
     if (x < pErr * errAdj(hitter)) {
-      return end(n - 1, { type: r() < 0.6 ? 'unforced_error' : 'forced_error', player: hitter, missLocation: pickWeighted(r, OUT_LOCS) });
+      return end(n - 1, { type: 'error', player: hitter, missLocation: pickWeighted(r, OUT_LOCS) });
     }
     if (x < pErr * errAdj(hitter) + pWin * winAdj(hitter)) return end(n, { type: 'winner', player: hitter });
   }

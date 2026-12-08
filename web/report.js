@@ -12,7 +12,7 @@ const MUTED = [110, 104, 120];
 const LINE = [222, 216, 230];
 
 const ENDING_NAME = {
-  winner: 'Winner', forced_error: 'Forced Error', unforced_error: 'Unforced Error', serve_fault: 'Serve Fault',
+  winner: 'Winner', error: 'Error', serve_fault: 'Serve Fault',
   kitchen_violation: 'Kitchen Violation', two_bounce_violation: 'Two-Bounce Violation', other_violation: 'Violation',
 };
 
@@ -214,7 +214,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
     doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...PURPLE);
     doc.text('How Rallies Were Won', M, y);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
-    doc.text('Rallies won, by the last good shot. Shot 1 is an unreturned serve; shot 3 is the third shot.', M, y + 12);
+    doc.text('Rallies won, by the last good shot. Shot 1 is an unreturned serve; shot 3 is the 3rd shot.', M, y + 12);
     y += 26;
     const colW = (W - 2 * M - 24) / 2;
     const all = ['A', 'B'].map((t) => lgsBuckets(rm, gi, t));
@@ -240,7 +240,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
     // ---- footer
     doc.setDrawColor(...LINE); doc.setLineWidth(0.5); doc.line(M, H - 34, W - M, H - 34);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...MUTED);
-    doc.text('Shots count to the last good shot. Aces include return errors. Unforced errors include serve faults and violations; set-up errors are not in that total.', M, H - 22);
+    doc.text('Shots count to the last good shot. Aces include return errors. Errors include serve faults and violations; set-up errors are not in that total. Ult W: the team went on to win the rally.', M, H - 22);
     doc.text(`Level 5 Pickleball  ·  ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`, W - M, H - 22, { align: 'right' });
   });
   return doc.output('blob');

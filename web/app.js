@@ -27,9 +27,9 @@ const fmtTime = (hhmm) => { if (!hhmm) return ''; const [h, mi] = hhmm.split(':'
 const where = (m) => [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · ');
 const setting = (m) => (m.venue?.setting === 'indoor' ? 'Indoor' : m.venue?.setting === 'outdoor' ? 'Outdoor' : '');
 const per = (x, games) => (games ? (x / games).toFixed(1) : '–');
-const ENDING = { winner: 'Winner', forced_error: 'Forced error', unforced_error: 'Unforced error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation', replay: 'Replay (do-over)' };
+const ENDING = { winner: 'Winner', error: 'Error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation', replay: 'Replay (do-over)' };
 const LOC = { net: 'net', short: 'short', wide_left: 'wide left', wide_right: 'wide right', long: 'long' };
-const CAT = { serve: 'Serve', return: 'Return', third_drop: 'Third-shot drop', third_drive: 'Third-shot drive', third_lob: 'Third-shot lob', third_untyped: 'Third shot (untyped)', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', smash: 'Smash', reset: 'Reset', other: 'Other shots' };
+const CAT = { serve: 'Serve', return: 'Return', third_drop: '3rd Shot Drop', third_drive: '3rd Shot Drive', third_lob: '3rd Shot Lob', third_untyped: '3rd Shot (untyped)', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', smash: 'Smash', reset: 'Reset', other: 'Other shots' };
 const matchWinner = (rm) => (rm.gamesWon.A > rm.gamesWon.B ? 'A' : rm.gamesWon.B > rm.gamesWon.A ? 'B' : null);
 const teamNames = (m, t) => m.teams[t].map(plink).join(' &amp; ');
 const scoresFor = (rm, t) => rm.games.map((g) => `${g.finalScore[t]}–${g.finalScore[other(t)]}`).join(', ');
@@ -166,19 +166,18 @@ const ROWS = [
   ['Points Won', [['points', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)]]],
   ['Rallies Won', [['ralliesWon', (x) => x.ralliesWon]]],
   ['Serve Rallies Won', [['serveRalliesWon', (x) => x.rallies.serving.won]]],
-  ['Receiving Rallies Won', [['receivingRalliesWon', (x) => x.rallies.receiving.won]]],
-  ['Serves / Aces / Faults', [['serves', (x) => x.serve.serves], ['aces', (x) => x.serve.unreturnedServes], ['serveFaults', (x) => x.serve.serveFaults]]],
-  ['Returns / Wins / Faults', [['returns', (x) => x.return.returnsFaced], ['returnWins', (x) => x.return.ralliesWonOnReturn], ['returnFaults', (x) => x.return.returnErrors]]],
-  ['Third-Shot Drives / Pts Won', [['drives', (x) => x.thirdShot.byType.drive.count], ['drivesWon', (x) => x.thirdShot.byType.drive.pointsWon]]],
-  ['Third-Shot Drops / Pts Won', [['drops', (x) => x.thirdShot.byType.drop.count], ['dropsWon', (x) => x.thirdShot.byType.drop.pointsWon]]],
+  ['Return Rallies Won', [['receivingRalliesWon', (x) => x.rallies.receiving.won]]],
+  ['Serves / Aces / Errors', [['serves', (x) => x.serve.serves], ['aces', (x) => x.serve.unreturnedServes], ['serveFaults', (x) => x.serve.serveFaults]]],
+  ['Returns / Ult W / Errors', [['returns', (x) => x.return.returnsFaced], ['returnWins', (x) => x.return.ralliesWonOnReturn], ['returnFaults', (x) => x.return.returnErrors]]],
+  ['3rd Shot Drives / Ult W', [['drives', (x) => x.thirdShot.byType.drive.count], ['drivesWon', (x) => x.thirdShot.byType.drive.pointsWon]]],
+  ['3rd Shot Drops / Ult W', [['drops', (x) => x.thirdShot.byType.drop.count], ['dropsWon', (x) => x.thirdShot.byType.drop.pointsWon]]],
   ['Last Shot Winners', [['lsWinners', (x) => x.endings.lsWinners]]],
   ['Winners', [['winners', (x) => x.endings.winners]]],
-  ['Forced Errors', [['forcedErrors', (x) => x.endings.forcedErrors]]],
-  ['Unforced Errors', [['unforcedErrors', (x) => x.endings.unforcedErrorTotal]]],
+  ['Errors', [['errors', (x) => x.endings.errorTotal]]],
   ['Set-Up Errors', [['setupErrors', (x) => x.endings.setupErrors]]],
   ['Body Bags / ATPs / Ernes', [['bodyBags', (x) => x.endings.bodyBags], ['atps', (x) => x.endings.atps], ['ernes', (x) => x.endings.ernes]]],
-  ['Dinks: Rallies / Total / Wins / Losses', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
-  ['Speed-Ups / Won', [['speedUps', (x) => x.speedup.count], ['speedUpsWon', (x) => x.speedup.ralliesWonAfter]]],
+  ['Dinks: Rallies / Total / Ult W / Ult L', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
+  ['Speed-Ups: Rallies / Total / Ult W / Ult L', [['speedUpRallies', (x) => x.speedup.rallies], ['speedUps', (x) => x.speedup.count], ['speedUpWins', (x) => x.speedup.ralliesWon], ['speedUpLosses', (x) => x.speedup.rallies - x.speedup.ralliesWon]]],
 ];
 // ---------- game report PDF ----------
 // "Generate PDF" makes the report for the selected game (every game, one page each, when all games show).
@@ -287,7 +286,7 @@ function matchView(id) {
           ...players.map((q) => ({ label: `${photo(q, 'sm')}${plink(q)}`, x: { prog: pr.players[q], who: q, mid: m.id } }))];
         return `<h3>Serving</h3>${gtable(progCols('serve'), rows, { first: '' })}<h3>Returning</h3>${gtable(progCols('return'), rows, { first: '' })}`;
       })()}</section>
-    <section><h2>How rallies were won</h2><p class="lead">Rallies won by each team, by the last good shot. Shot 1 is an unreturned serve and shot 3 is the third shot.</p>
+    <section><h2>How Rallies Were Won</h2><p class="lead">Rallies won by each team, by the last good shot. Shot 1 is an ace and shot 3 is the 3rd shot.</p>
       <div class="grid2"><div><h3>${teamNames(m, 'A')}</h3>${lgsBars('A')}</div><div><h3>${teamNames(m, 'B')}</h3>${lgsBars('B')}</div></div></section>
     <section><h2>Rallies</h2><p class="lead">${rallies.length} rallies. Open one for its shots, issues and a jump to the video.</p>
       <div>${rallies.map(rallyRow).join('')}</div></section>
@@ -386,7 +385,7 @@ function summary(pid, ms) {
   const losses = rms.reduce((a, rm) => a + rm.games.filter((g) => g.winnerTeam && g.winnerTeam !== teamOf(rm.match, pid)).length, 0);
   return { s, games, wins, losses, matches: ms.length };
 }
-const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', 'Third Shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs'], ['smashes', 'Smashes'], ['resets', 'Resets']];
+const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', '3rd Shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs'], ['smashes', 'Smashes'], ['resets', 'Resets']];
 // Serving and Returning have two views: Overall and Rally Progression. Sorting is remembered per view.
 const hasProg = (V) => ['serving', 'returning'].includes(V.page) && V.sub === 'prog';
 const sortKey = (V) => `${V?.page}${hasProg(V ?? {}) ? ':prog' : ''}`;
@@ -422,55 +421,58 @@ const PROG_NOTE = '# is hits at that shot number. Ult W: the hitter\'s team went
 const ratio = (a, b) => (b ? (a / b).toFixed(2) : '–');
 // "Ends After" columns: last good shot buckets, labelled W or L from the player's side.
 const endsCols = (keys, wins, get) => keys.map((k, i) => C(k.endsWith('+') ? k : `${k} (${wins(Number(k)) ? 'W' : 'L'})`, (x) => get(x)[k], k.endsWith('+') ? '' : (wins(Number(k)) ? 'w' : 'l'), 'Ends After'));
+// Every shot page uses the same columns: # | W, Opp E, E, E % | E Location | (Rallies,) Ult W, Ult W %, Ult L.
+// get(x) returns that page's shot block (engine/pages.js). Aces (serves only) = W + Opp E on the serve.
+function shotCols(get, locList, { aces = false, rallies = false } = {}) {
+  const P = pctOf;
+  const lc = locList.map((l, i) => C(LOCH[l], (x) => get(x).eLoc[l], i === locList.length - 1 ? 'sep' : '', 'E Location'));
+  return [
+    C('#', (x) => get(x).count, '', 'Shots'),
+    ...(aces ? [C('Aces', (x) => get(x).w + get(x).oe, '', 'Shots'), C('Ace %', (x) => P(get(x).w + get(x).oe, get(x).count), '', 'Shots')] : []),
+    C('W', (x) => get(x).w, '', 'Shots'), C('Opp E', (x) => get(x).oe, '', 'Shots'), C('E', (x) => get(x).e, '', 'Shots'), C('E %', (x) => P(get(x).e, get(x).count), 'sep', 'Shots'),
+    ...lc,
+    ...(rallies ? [C('Rallies', (x) => get(x).rallies, '', 'Rallies')] : []),
+    C('Ult W', (x) => get(x).ultW, '', 'Rallies'), C('Ult W %', (x) => P(get(x).ultW, get(x).rallies), '', 'Rallies'), C('Ult L', (x) => get(x).rallies - get(x).ultW, 'sep', 'Rallies'),
+  ];
+}
+const ALL_LOCS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
+const RALLY_LOCS = ['net', 'wide_left', 'wide_right', 'long']; // "short" is for serves only
 function pageColumns(page) {
   const P = pctOf;
   const g = (x, v) => (x.games ? (v / x.games).toFixed(1) : '–');
-  const locs = (get, list) => list.map((l) => C(LOCH[l], (x) => get(x)[l]));
-  const kind = (key, single, list) => [
-    C('Rallies', (x) => x.ralliesWon + x.ralliesLost), C(`w/${single}`, (x) => x[key].rallies), C('Pct', (x) => P(x[key].rallies, x.ralliesWon + x.ralliesLost), 'sep'),
-    C(`${single}s`, (x) => x[key].count), C('Winners', (x) => x[key].winners), C('Errors', (x) => x[key].errors, list ? '' : 'sep'),
-    ...locs((x) => x[key].errLoc, list).map((c, i, a) => (i === a.length - 1 ? { ...c, cls: 'sep' } : c)),
-    C('Ult W', (x) => x[key].ralliesWon), C('Pct', (x) => P(x[key].ralliesWon, x[key].rallies)), C('Ult L', (x) => x[key].rallies - x[key].ralliesWon),
-  ];
   switch (page) {
-    case 'results': return [C('G', (x) => x.games), C('W', (x) => x.gameWins), C('L', (x) => x.gameLosses), C('Pct', (x) => P(x.gameWins, x.gameWins + x.gameLosses)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
+    case 'results': return [C('G', (x) => x.games), C('GW', (x) => x.gameWins), C('GL', (x) => x.gameLosses), C('GW %', (x) => P(x.gameWins, x.gameWins + x.gameLosses)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
       ...[['Total Rallies', (x) => [x.ralliesWon, x.ralliesLost]], ['Serve Rallies', (x) => [x.serveRallies.won, x.serveRallies.lost]], ['Return Rallies', (x) => [x.returnRallies.won, x.returnRallies.lost]]]
-        .flatMap(([grp, wlf]) => [C('W', (x) => wlf(x)[0], '', grp), C('L', (x) => wlf(x)[1], '', grp), C('Pct', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
-    case 'detail': return [C('G', (x) => x.games), C('LS Win', (x) => x.lsWins), C('Winners', (x) => x.winners), C('BB', (x) => x.bodyBags), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp), C('LSW/G', (x) => g(x, x.lsWins)), C('W/G', (x) => g(x, x.winners), 'sep'),
-      C('Errors', (x) => x.errors), C('E/G', (x) => g(x, x.errors)), C('UE', (x) => x.unforced), C('UE/G', (x) => g(x, x.unforced)), C('W/UE', (x) => ratio(x.winners, x.unforced), 'sep'),
+        .flatMap(([grp, wlf]) => [C('Ult W', (x) => wlf(x)[0], '', grp), C('Ult L', (x) => wlf(x)[1], '', grp), C('Ult W %', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
+    case 'detail': return [C('G', (x) => x.games), C('LSW', (x) => x.lsWins), C('W', (x) => x.winners), C('BB', (x) => x.bodyBags), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp), C('LSW/G', (x) => g(x, x.lsWins)), C('W/G', (x) => g(x, x.winners), 'sep'),
+      C('E', (x) => x.errors), C('E/G', (x) => g(x, x.errors)), C('W/E', (x) => ratio(x.winners, x.errors), 'sep'),
       C('Viol', (x) => x.violations), C('SUE', (x) => x.setupErrors)];
-    case 'serving': return [C('G', (x) => x.games), C('Serves', (x) => x.serving.serves), C('Aces', (x) => x.serving.aces), C('Ace %', (x) => P(x.serving.aces, x.serving.serves)),
-      C('Faults', (x) => x.serving.faults), C('Fault %', (x) => P(x.serving.faults, x.serving.serves)), ...locs((x) => x.serving.faultLoc, ['net', 'short', 'wide_left', 'wide_right', 'long']),
-      C('Wins', (x) => x.serving.won), C('Win %', (x) => P(x.serving.won, x.serving.serves), 'sep'), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 1, (x) => x.serving.ends)];
-    case 'returning': return [C('G', (x) => x.games), C('Returns', (x) => x.returning.returns), C('Unreturned', (x) => x.returning.unreturned), C('Unreturned %', (x) => P(x.returning.unreturned, x.returning.returns)),
-      ...locs((x) => x.returning.errLoc, ['net', 'wide_left', 'wide_right', 'long']), C('Wins', (x) => x.returning.won), C('Win %', (x) => P(x.returning.won, x.returning.returns), 'sep'),
-      ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 0, (x) => x.returning.ends)];
-    case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'), C('Total', (x) => x.t[x.type].count),
-      C('Drops / Drives', (x) => (x.type === 'all' ? `${x.t.drop.count} / ${x.t.drive.count}` : x.t[x.type].count)),
-      C('Drop / Drive %', (x) => (x.type === 'all' ? `${P(x.t.drop.count, x.t.all.count)} / ${P(x.t.drive.count, x.t.all.count)}` : P(x.t[x.type].count, x.t[x.type].count)), 'sep'),
-      C('Ult Win', (x) => x.t[x.type].wins), C('Ult Win %', (x) => P(x.t[x.type].wins, x.t[x.type].count), 'sep'),
-      C('Miss', (x) => x.t[x.type].miss), C('Miss %', (x) => P(x.t[x.type].miss, x.t[x.type].count)),
-      ...locs((x) => x.t[x.type].missLoc, ['net', 'wide_left', 'wide_right', 'long']).map((c, i) => (i === 3 ? { ...c, cls: 'sep' } : c)),
+    case 'serving': return [C('G', (x) => x.games), ...shotCols((x) => x.serving, ALL_LOCS, { aces: true }), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 1, (x) => x.serving.ends)];
+    case 'returning': return [C('G', (x) => x.games), ...shotCols((x) => x.returning, RALLY_LOCS), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 0, (x) => x.returning.ends)];
+    case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'),
+      C('% of 3rd', (x) => P(x.t[x.type].count, x.t.all.count), 'sep'),
+      ...shotCols((x) => x.t[x.type], RALLY_LOCS),
       ...endsCols(['3', '4', '5', '6', '7', '8', '9+'], (k) => k % 2 === 1, (x) => x.t[x.type].ends)];
-    case 'dinks': return kind('dink', 'Dink', ['net', 'wide_left', 'wide_right']);
-    case 'speedups': return kind('speedup', 'SU', ['net', 'wide_left', 'wide_right', 'long']);
-    case 'lobs': return kind('lob', 'Lob', ['net', 'wide_left', 'wide_right', 'long']);
-    case 'smashes': return kind('smash', 'Smash', ['net', 'wide_left', 'wide_right', 'long']);
-    case 'resets': return kind('reset', 'Reset', ['net', 'wide_left', 'wide_right', 'long']);
+    case 'dinks': return shotCols((x) => x.dink, ['net', 'wide_left', 'wide_right'], { rallies: true });
+    case 'speedups': return shotCols((x) => x.speedup, RALLY_LOCS, { rallies: true });
+    case 'lobs': return shotCols((x) => x.lob, RALLY_LOCS, { rallies: true });
+    case 'smashes': return shotCols((x) => x.smash, RALLY_LOCS, { rallies: true });
+    case 'resets': return shotCols((x) => x.reset, RALLY_LOCS, { rallies: true });
     default: return [];
   }
 }
+const SHOT_NOTE = 'W: this shot was the last good one, a winner. Opp E: it was the last good one and the opponent erred. E: the rally was lost on this shot. Ult W and Ult L: the team went on to win or lose the rally.';
 const PAGE_NOTES = {
-  results: 'G, W, L and Pct are games. PF and PA are points for and against. Serve and return rallies count every rally the player\'s team served or received.',
-  detail: 'LS Win counts rallies where this player hit the last good shot, so their team won it, whether by a clean winner or an opponent\'s error. BB is body bags. Errors are every rally lost on this player\'s shot or violation. UE includes serve faults and violations. W/UE is winners per unforced error. SUE is set-up errors. Set-up errors, body bags, Erne and ATP are tagged in review.',
-  serving: 'An ace is any serve that is not returned, including return errors. Ends After counts every rally on this player\'s serve by its last good shot, won (W) or lost (L).',
-  returning: 'Returns are serves that landed in. Unreturned includes serves the returner never touched. Ends After counts every rally by its last good shot, won (W) or lost (L).',
-  third: 'Ult Win is rallies the team went on to win after the third shot. Ends After counts every rally with this player\'s third shot by its last good shot, won (W) or lost (L).',
-  dinks: 'Rallies is every rally the player played. Ult W and Ult L count rallies with at least one dink by the player.',
-  speedups: 'SU is speed-up. Ult W and Ult L count rallies with at least one speed-up by the player.',
-  lobs: 'Lobs anywhere in the rally, including third-shot lobs. Ult W and Ult L count rallies with at least one lob by the player.',
-  smashes: 'A smash is an overhead hit hard downward, tagged in review. Ult W and Ult L count rallies with at least one smash by the player.',
-  resets: 'A reset is a soft defensive shot from a speed-up or drive into or near the kitchen, tagged in review (a third-shot reset counts as a drop). Ult W and Ult L count rallies with at least one reset by the player.',
+  results: 'G is games. GW and GL are games won and lost. PF and PA are points for and against. Ult W and Ult L are rallies won and lost; serve and return rallies count every rally the player\'s team served or received.',
+  detail: 'LSW (last shot winners) counts rallies where this player hit the last good shot, a winner or an opponent\'s error. W is clean winners. BB is body bags. E is every rally lost on this player\'s shot or violation, including serve faults. W/E is winners per error. Viol is violations (also in E). SUE is set-up errors (the shot before an opponent\'s winner, not in E). Set-up errors, body bags, Erne and ATP are tagged in review.',
+  serving: `${SHOT_NOTE} Aces are serves that were the last good shot (W + Opp E), so they include return errors. E is serve faults. Ends After counts every rally on this player's serve by its last good shot, won (W) or lost (L).`,
+  returning: `${SHOT_NOTE} # is serves that landed in, the returns this player faced. E is return errors. Ends After counts every rally by its last good shot, won (W) or lost (L).`,
+  third: `${SHOT_NOTE} Ends After counts every rally with this player's 3rd shot by its last good shot, won (W) or lost (L).`,
+  dinks: `${SHOT_NOTE} Rallies, Ult W and Ult L count rallies with at least one dink by the player.`,
+  speedups: `${SHOT_NOTE} Rallies, Ult W and Ult L count rallies with at least one speed-up by the player.`,
+  lobs: `${SHOT_NOTE} Lobs anywhere in the rally, including 3rd-shot lobs. Rallies, Ult W and Ult L count rallies with at least one lob by the player.`,
+  smashes: `${SHOT_NOTE} A smash is an overhead hit hard downward, tagged in review. Rallies, Ult W and Ult L count rallies with at least one smash by the player.`,
+  resets: `${SHOT_NOTE} A reset is a soft defensive shot from a speed-up or drive into or near the kitchen, tagged in review (a 3rd-shot reset counts as a drop). Rallies, Ult W and Ult L count rallies with at least one reset by the player.`,
 };
 function playersView() {
   const V = (ui.pp ??= { page: 'results', sub: '', wing: '', side: '', types: ['drive', 'drop', 'all'] });
@@ -535,57 +537,45 @@ function playerView(pid) {
   const splitRows = (ids, key) => [...ids].map((q) => {
     const y = summary(pid, playerMatches(pid, { [key]: q }));
     return { q, y };
-  }).sort((a, b) => b.y.games - a.y.games).map(({ q, y }) => tr([plink(q), n(y.games), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.pointWinRateOnServe)), n(pct(y.s.rates.returnRallyWinRate)), n(per(y.s.endings.unforcedErrorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
-  const splitHead = ['', N('G'), N('W-L'), N('Rallies Won'), N('Pts Won On Serve'), N('Return Rallies Won'), N('UE/G'), N('W/G')];
+  }).sort((a, b) => b.y.games - a.y.games).map(({ q, y }) => tr([plink(q), n(y.games), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.pointWinRateOnServe)), n(pct(y.s.rates.returnRallyWinRate)), n(per(y.s.endings.errorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
+  const splitHead = ['', N('G'), N('GW-GL'), N('Rallies Won %'), N('Pts Won On Serve %'), N('Return Rallies Won %'), N('E/G'), N('W/G')];
   if (!s) return `<div class="band board"><div class="wrap"><h1>${nm(pid)}</h1></div></div><div class="band wrap"><div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}</div><p class="empty">No matches fit these filters.</p></div>`;
   const tb = s.thirdShot.byType;
   const locMax = Math.max(1, ...MISS_LOCATIONS.map((l) => s.endings.missesByLocation[l]));
   const cats = Object.keys(CAT).filter((c) => s.shots.byCategory[c]);
   const cell = (c, k) => s.shots.byCategory[c][k];
   return `<div class="band board"><div class="wrap"><p class="meta">${[p.hand === 'left' ? 'Left-handed' : 'Right-handed', p.birthYear ? `born ${esc(p.birthYear)}` : ''].filter(Boolean).join(' · ')} · ${x.games} games${f.partner || f.opponent || f.setting ? ' (filtered)' : ''}</p><h1>${photo(pid, 'big')}${nm(pid)}</h1>
-    <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in games</span></div></div></div></div>
+    <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in games (GW–GL)</span></div></div></div></div>
   <div class="band"><div class="wrap">
     <div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}<label>Setting<select data-pf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>
     <div class="tiles">
-      <div class="tile"><div class="num">${pct(s.rates.rallyWinRate)}</div><div class="lab">Rallies won</div></div>
-      <div class="tile"><div class="num">${pct(s.rates.pointWinRateOnServe)}</div><div class="lab">Points won on serve</div></div>
-      <div class="tile"><div class="num">${pct(s.rates.returnRallyWinRate)}</div><div class="lab">Return rallies won</div></div>
-      <div class="tile"><div class="num">${per(s.endings.unforcedErrorTotal, x.games)}</div><div class="lab">Unforced errors per game</div></div>
-      <div class="tile"><div class="num">${per(s.endings.winners, x.games)}</div><div class="lab">Winners per game</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.rallyWinRate)}</div><div class="lab">Rallies Won %</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.pointWinRateOnServe)}</div><div class="lab">Pts Won On Serve %</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.returnRallyWinRate)}</div><div class="lab">Return Rallies Won %</div></div>
+      <div class="tile"><div class="num">${per(s.endings.errorTotal, x.games)}</div><div class="lab">E/G</div></div>
+      <div class="tile"><div class="num">${per(s.endings.winners, x.games)}</div><div class="lab">W/G</div></div>
     </div>
-    <section><h2>With each partner</h2>${table(splitHead, splitRows(mates, 'partner'), 'stack')}</section>
-    <section><h2>Against each opponent</h2>${table(splitHead, splitRows(opps, 'opponent'), 'stack')}</section>
-    <div class="grid2">
-      <section><h2>Serve</h2>${table(['', N('')], [
-        tr(['Serves', n(s.serve.serves)]), tr(['Serve faults', n(`${s.serve.serveFaults} (${MISS_LOCATIONS.filter((l) => s.serve.serveFaultsByLocation[l]).map((l) => `${s.serve.serveFaultsByLocation[l]} ${LOC[l]}`).join(', ') || 'none'})`)]),
-        tr(['Unreturned serves', n(s.serve.unreturnedServes)]), tr(['Points won on serve', n(pct(s.rates.pointWinRateOnServe))]),
-        tr(['Won with last good shot 1 / 3 / 5 / 7+', n(['1', '3', '5', '7+'].map((k) => s.serve.pointsWonByLastGoodShot[k]).join(' / '))]),
-        tr(['As first server / second server', n(`${s.serve.byServerNumber[1].pointsWon}/${s.serve.byServerNumber[1].serves} · ${s.serve.byServerNumber[2].pointsWon}/${s.serve.byServerNumber[2].serves}`)]),
-      ])}</section>
-      <section><h2>Return</h2>${table(['', N('')], [
-        tr(['Returns faced', n(s.return.returnsFaced)]), tr(['Serves not put back in play', n(s.return.servesNotPutBackInPlay)]),
-        tr(['Return in rate', n(pct(s.rates.returnInRate))]), tr(['Return rallies won', n(pct(s.rates.returnRallyWinRate))]),
-        tr(['Won with last good shot 2 / 4 / 6+', n(['2', '4', '6+'].map((k) => s.return.ralliesWonByLastGoodShot[k]).join(' / '))]),
-      ])}</section>
-    </div>
-    <section><h2>Third Shots</h2>${(() => {
+    <section><h2>With Each Partner</h2>${table(splitHead, splitRows(mates, 'partner'), 'stack')}</section>
+    <section><h2>Against Each Opponent</h2>${table(splitHead, splitRows(opps, 'opponent'), 'stack')}</section>
+    ${(() => {
+      const pg = playerPages(ms.map((m) => DB.rm.get(m.id)))[pid];
+      const one = (page) => gtable(pageColumns(page).filter((c) => c.h !== 'G'), [{ label: '', x: pg }], { first: '' });
+      const kinds = [['dink', 'Dinks', ['net', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['smash', 'Smashes', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS]].filter(([k]) => pg[k].count);
+      return `<section><h2>Serving</h2>${one('serving')}</section><section><h2>Returning</h2>${one('returning')}</section>
+        ${kinds.length ? `<section><h2>Other Shots</h2>${gtable(shotCols((x) => x.b, ALL_LOCS, { rallies: true }), kinds.map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { b: pg[k] } })), { first: 'Shot' })}</section>` : ''}`;
+    })()}
+    <section><h2>3rd Shots</h2>${(() => {
       const t3 = playerPages(ms.map((m) => DB.rm.get(m.id)))[pid].third;
       const cols = pageColumns('third').slice(1); // the row label is the type
       return gtable(cols, THIRD_TYPES.filter(([t]) => t !== 'lob' || t3.lob.count).map(([t, label]) => ({ label: `<span class="typ">${label}</span>`, x: { t: t3, type: t }, attrs: t === 'all' ? 'class="grpend"' : '' })), { first: 'Type' });
     })()}</section>
-    <div class="grid2">
-      <section><h2>Kitchen</h2>${table(['', N('Shots'), N('Missed'), N('Last good shot'), N('Team won rally after')], [
-        tr(['Dinks', n(s.dink.count), n(s.dink.errors), n(s.dink.won), n('–')]),
-        tr(['Speed-ups', n(s.speedup.count), n(s.speedup.errors), n(s.speedup.won), n(pct(s.rates.speedupRallyWinRate))]),
-      ])}</section>
-      <section><h2>How rallies ended</h2>${table(['', N('')], [
-        tr(['Winners', n(s.endings.winners)]), tr(['Forced errors', n(s.endings.forcedErrors)]), tr(['Unforced errors', n(s.endings.unforcedErrors)]),
-        tr(['Serve faults', n(s.endings.serveFaults)]), tr(['Kitchen violations', n(s.endings.kitchenViolations)]), tr(['Two-bounce violations', n(s.endings.twoBounceViolations)]),
-        tr(['<b>Unforced error total</b>', n(`<b>${s.endings.unforcedErrorTotal}</b>`)]),
-      ])}<h3>Where misses went</h3><div class="bars">${MISS_LOCATIONS.map((l) => `<div class="bar"><span>${LOC[l]}</span><div class="track"><div class="fill" style="width:${(s.endings.missesByLocation[l] / locMax) * 100}%"></div></div><span class="n num">${s.endings.missesByLocation[l]}</span></div>`).join('')}</div></section>
-    </div>
-    <section><h2>Forehand and backhand</h2><p class="lead">Shots, misses and winners on each wing.</p>${table(['Shot', N('FH shots'), N('FH missed'), N('FH winners'), N('BH shots'), N('BH missed'), N('BH winners')], cats.map((c) => tr([CAT[c], n(cell(c, 'forehand').shots), n(cell(c, 'forehand').errors), n(cell(c, 'forehand').winners), n(cell(c, 'backhand').shots), n(cell(c, 'backhand').errors), n(cell(c, 'backhand').winners)])))}</section>
-    <section><h2>Left and right side</h2><p class="lead">Where the player stood at contact. Started ${s.ralliesByStartSide.left} rallies on the left and ${s.ralliesByStartSide.right} on the right.</p>${table(['Shot', N('Left shots'), N('Left missed'), N('Left winners'), N('Right shots'), N('Right missed'), N('Right winners')], cats.map((c) => tr([CAT[c], n(cell(c, 'left').shots), n(cell(c, 'left').errors), n(cell(c, 'left').winners), n(cell(c, 'right').shots), n(cell(c, 'right').errors), n(cell(c, 'right').winners)])))}</section>
+    <section><h2>How Rallies Ended</h2><p class="lead">Rallies that ended on this player: clean winners, and errors by kind. Errors total includes serve faults and violations.</p>${table(['', N('')], [
+        tr(['Winners', n(s.endings.winners)]), tr(['Errors (missed shots)', n(s.endings.errors)]),
+        tr(['Serve faults', n(s.endings.serveFaults)]), tr(['Kitchen violations', n(s.endings.kitchenViolations)]), tr(['Two-bounce violations', n(s.endings.twoBounceViolations)]), tr(['Other violations', n(s.endings.otherViolations)]),
+        tr(['<b>Errors total</b>', n(`<b>${s.endings.errorTotal}</b>`)]),
+      ])}<h3>E Location</h3><div class="bars">${MISS_LOCATIONS.map((l) => `<div class="bar"><span>${LOC[l]}</span><div class="track"><div class="fill" style="width:${(s.endings.missesByLocation[l] / locMax) * 100}%"></div></div><span class="n num">${s.endings.missesByLocation[l]}</span></div>`).join('')}</div></section>
+    <section><h2>Forehand and Backhand</h2><p class="lead">#, W and E on each wing. W is a clean winner; E is a miss on that shot.</p>${table(['Shot', N('FH #'), N('FH W'), N('FH E'), N('BH #'), N('BH W'), N('BH E')], cats.map((c) => tr([CAT[c], n(cell(c, 'forehand').shots), n(cell(c, 'forehand').winners), n(cell(c, 'forehand').errors), n(cell(c, 'backhand').shots), n(cell(c, 'backhand').winners), n(cell(c, 'backhand').errors)])))}</section>
+    <section><h2>Left and Right Court</h2><p class="lead">Where the player stood at contact, relative to their partner. Started ${s.ralliesByStartSide.left} rallies on the left and ${s.ralliesByStartSide.right} on the right.</p>${table(['Shot', N('LC #'), N('LC W'), N('LC E'), N('RC #'), N('RC W'), N('RC E')], cats.map((c) => tr([CAT[c], n(cell(c, 'left').shots), n(cell(c, 'left').winners), n(cell(c, 'left').errors), n(cell(c, 'right').shots), n(cell(c, 'right').winners), n(cell(c, 'right').errors)])))}</section>
   </div></div>`;
 }
 
@@ -722,7 +712,7 @@ function reviewView() {
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
         ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>`}
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>` : ''}
-        ${(e.type === 'winner' || e.type === 'forced_error') && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
+        ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
@@ -1081,7 +1071,7 @@ function learningSection() {
   const LBL = { rise_db: 'Paddle-sound loudness (dB)', drive_max_gap: 'Drive: next hit within (s)', drop_min_gap: 'Drop: next hit after (s)', lob_min_gap: 'Lob: next hit after (s)', dink_min_gap: 'Dink: gaps at least (s)', q_server_side: 'Server-side reading accuracy', q_server_id: 'Server reading accuracy' };
   const set = Object.entries(M.settings).map(([k, x]) => tr([LBL[k] ?? esc(k), n(+(+M.defaults[k]).toFixed(2)), n(+(+x).toFixed(2))]));
   return `${head}<p class="lead">Updated ${esc(new Date(M.updated).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }))} from ${M.basedOn.reviewedRallies} reviewed rallies. "System Had Right" compares its first guess with your fixes, on the rallies you reviewed (mostly ones it flagged, so this understates overall accuracy).</p>
-    ${table(['Match', N('Reviewed'), N('Winners Right'), N('Shot Counts Right'), N('Hitters Right'), N('Third-Shot Types Right')], rows)}
+    ${table(['Match', N('Reviewed'), N('Rally Winners Right'), N('Shot Counts Right'), N('Hitters Right'), N('3rd Shot Types Right')], rows)}
     <h3 style="margin-top:18px">Settings</h3><p class="lead">Each setting moves from its default only as far as the evidence supports.</p>${table(['Setting', N('Default'), N('Now')], set)}</section>`;
 }
 
