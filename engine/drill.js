@@ -15,6 +15,7 @@ const ITEMS = {
   aces: (r, d, pid) => (d.server === pid && r.lastGoodShot === 1 ? [1] : []),
   serveFaults: (r, d, pid) => (d.server === pid && r.lastGoodShot === 0 ? [1] : []),
   returns: (r, d, pid) => (d.returner === pid && r.lastGoodShot !== 0 ? [2] : []),
+  returnWinners: (r, d, pid) => (d.returner === pid && r.lastGoodShot === 2 && d.winnerSide === 'receivers' ? [2] : []),
   returnWins: (r, d, pid) => (d.returner === pid && r.lastGoodShot !== 0 && d.winnerSide === 'receivers' ? [2] : []),
   returnFaults: (r, d, pid) => {
     const e = r.ending || {};

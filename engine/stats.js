@@ -29,6 +29,8 @@ export function emptyStats() {
     return: {
       returnsFaced: 0, servesNotPutBackInPlay: 0, returnErrors: 0, returnErrorsByLocation: locCounts(), returnsIn: 0,
       ralliesWonOnReturn: 0, ralliesWonByLastGoodShot: { 2: 0, 4: 0, '6+': 0 },
+      // Return winners: the return was the last good shot (clean winner or opponent error), the mirror of aces.
+      returnWinners: 0,
     },
     thirdShot: {
       thirdShots: 0,
@@ -102,6 +104,7 @@ function addRally(get, rally, d, teamsOfMatch) {
       }
     } else {
       R.return.ralliesWonOnReturn += 1;
+      if (N === 2) R.return.returnWinners += 1;
       R.return.ralliesWonByLastGoodShot[bucket(N, [2, 4], '6+')] += 1;
     }
   }

@@ -22,7 +22,7 @@ const STAT = {
   points: [(x) => x.serve.pointsWonOnServe, (x) => x.rallies.serving.won],
   ralliesWon: [(x) => x.ralliesWon], serveRalliesWon: [(x) => x.rallies.serving.won], receivingRalliesWon: [(x) => x.rallies.receiving.won],
   serves: [(x) => x.serve.serves], aces: [(x) => x.serve.unreturnedServes], serveFaults: [(x) => x.serve.serveFaults],
-  returns: [(x) => x.return.returnsFaced], returnWins: [(x) => x.return.ralliesWonOnReturn], returnFaults: [(x) => x.return.returnErrors],
+  returns: [(x) => x.return.returnsFaced], returnWins: [(x) => x.return.ralliesWonOnReturn], returnWinners: [(x) => x.return.returnWinners], returnFaults: [(x) => x.return.returnErrors],
   drives: [(x) => x.thirdShot.byType.drive.count], drivesWon: [(x) => x.thirdShot.byType.drive.pointsWon],
   drops: [(x) => x.thirdShot.byType.drop.count], dropsWon: [(x) => x.thirdShot.byType.drop.pointsWon],
   lsWinners: [(x) => x.endings.lsWinners], setupErrors: [(x) => x.endings.setupErrors], bodyBags: [(x) => x.endings.bodyBags], atps: [(x) => x.endings.atps], ernes: [(x) => x.endings.ernes], winners: [(x) => x.endings.winners],
