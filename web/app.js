@@ -715,9 +715,11 @@ function reviewView() {
   const first0 = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid;
   // First names keep the line short; use full names when partners share a first name.
   const first = (pid) => { const mates = m.teams[teamOf(m, pid)]; return mates.filter((q) => first0(q) === first0(pid)).length > 1 ? nm(pid) : esc(first0(pid)); };
-  const TYPE_LBL = { drive: 'Drv', drop: 'Drp', lob: 'Lob', dink: 'Dnk', speedup: 'SU', smash: 'Smsh', reset: 'Rst' };
+  const TYPE_LBL = { drive: 'Dv', drop: 'Dp', lob: 'Lb', dink: 'Dk', speedup: 'SU', smash: 'Sm', reset: 'RS' };
   const TYPE_NAME = { drive: 'Drive', drop: 'Drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', smash: 'Smash', reset: 'Reset' };
   const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
+  // One-button toggles for wing and court: tap cycles blank -> first -> second -> blank. Teal = F / L, coral = B / R.
+  const tog = (act, i, cur, a, b, la, lb, ta, tb) => `<button class="chip sm tg ${cur === a ? 'ta' : cur === b ? 'tb' : ''}" data-act="${act}cyc" data-i="${i}" data-a="${a}" data-b="${b}" title="${esc(cur === a ? ta : cur === b ? tb : 'Not set')}: tap to change">${cur === a ? la : cur === b ? lb : '?'}</button>`;
   const shotRow = (s, i) => {
     const n = i + 1;
     const lbl = `${n}${n === 1 ? ' S' : n === 2 ? ' R' : ''}`;
@@ -727,8 +729,8 @@ function reviewView() {
       : `<span class="sn num">${lbl}</span><span class="st dim num"></span>`}
       <span class="sg"><i class="gl">Hitter</i>${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${teamOf(m, p)}`, nm(p))).join('')}</span>
       <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t, '', TYPE_NAME[t])).join('')}</span>
-      <span class="sg"><i class="gl">Wing</i>${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'F', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'B', s.wing === 'backhand', '', 'Backhand')}</span>
-      <span class="sg"><i class="gl">Court</i>${sc(`data-act="side" data-i="${i}" data-v="left"`, 'L', s.courtSide === 'left', '', 'Left court: the hitter was on the left of their partner')}${sc(`data-act="side" data-i="${i}" data-v="right"`, 'R', s.courtSide === 'right', '', 'Right court: the hitter was on the right of their partner')}</span>
+      <span class="sg"><i class="gl">Wing</i>${tog('wing', i, s.wing, 'forehand', 'backhand', 'F', 'B', 'Forehand', 'Backhand')}</span>
+      <span class="sg"><i class="gl">Court</i>${tog('side', i, s.courtSide, 'left', 'right', 'L', 'R', 'Left court (left of partner)', 'Right court (right of partner)')}</span>
       <span class="sg"><i class="gl">Extra</i>${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'A', s.special === 'atp', '', 'ATP (around the post)')}${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'E', s.special === 'erne', '', 'Erne')}` : ''}${sc(`data-act="netcord" data-i="${i}"`, 'N', !!s.netCord, '', 'Net cord: clipped the net and still went over')}</span>
       <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
@@ -742,8 +744,8 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
-          <p class="dim legend">Type: Drv drive, Drp drop, Dnk dink, SU speed-up, Rst reset, Smsh smash, Lob. Wing: F forehand, B backhand. Court: L or R is where the hitter stood relative to their partner, not which hand. Extra: A ATP, E Erne, N net cord.</p>
-          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Drv drive, Drp drop, Dnk dink, SU speed-up, Rst reset, Smsh smash, Lob">Type</span><span title="F forehand, B backhand">Wing</span><span title="L or R: where the hitter stood relative to their partner, not which hand">Court</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
+          <p class="dim legend">Type: Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Sm smash, Lb lob. Wing: tap to switch F forehand / B backhand. Court: tap to switch L / R, where the hitter stood relative to their partner, not which hand. Extra: A ATP, E Erne, N net cord.</p>
+          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Sm smash, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
           <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
             ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}
@@ -801,6 +803,12 @@ function reviewAct(btn) {
   else if (act === 'hit') x.shots[i].hitter = v;
   else if (act === 'type') x.shots[i].type = x.shots[i].type === v ? null : v;
   else if (act === 'wing') x.shots[i].wing = x.shots[i].wing === v ? null : v;
+  else if (act === 'wingcyc' || act === 'sidecyc') {
+    const key = act === 'wingcyc' ? 'wing' : 'courtSide';
+    const { a, b } = btn.dataset;
+    const cur = x.shots[i][key];
+    x.shots[i][key] = cur === a ? b : cur === b ? null : a;
+  }
   else if (act === 'side') x.shots[i].courtSide = x.shots[i].courtSide === v ? null : v;
   else if (act === 'netcord') { if (x.shots[i].netCord) delete x.shots[i].netCord; else x.shots[i].netCord = true; } // ball clipped the net cord and went over
   else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
