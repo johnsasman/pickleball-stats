@@ -29,7 +29,7 @@ const setting = (m) => (m.venue?.setting === 'indoor' ? 'Indoor' : m.venue?.sett
 const per = (x, games) => (games ? (x / games).toFixed(1) : '–');
 const ENDING = { winner: 'Winner', error: 'Error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation', replay: 'Replay (do-over)' };
 const LOC = { net: 'net', short: 'short', wide_left: 'wide left', wide_right: 'wide right', long: 'long' };
-const CAT = { serve: 'Serve', return: 'Return', third_drop: '3rd Shot Drop', third_drive: '3rd Shot Drive', third_lob: '3rd Shot Lob', third_untyped: '3rd Shot (untyped)', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', smash: 'Smash', reset: 'Reset', other: 'Other shots' };
+const CAT = { serve: 'Serve', return: 'Return', third_drop: '3rd Shot Drop', third_drive: '3rd Shot Drive', third_lob: '3rd Shot Lob', third_untyped: '3rd Shot (untyped)', drive: 'Drive', drop: 'Drop', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', smash: 'Smash', reset: 'Reset', other: 'Other shots' };
 const matchWinner = (rm) => (rm.gamesWon.A > rm.gamesWon.B ? 'A' : rm.gamesWon.B > rm.gamesWon.A ? 'B' : null);
 const teamNames = (m, t) => m.teams[t].map(plink).join(' &amp; ');
 const scoresFor = (rm, t) => rm.games.map((g) => `${g.finalScore[t]}–${g.finalScore[other(t)]}`).join(', ');
@@ -179,6 +179,19 @@ const ROWS = [
   ['Dinks: Rallies / Total / Ult W / Ult L', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
   ['Speed-Ups: Rallies / Total / Ult W / Ult L', [['speedUpRallies', (x) => x.speedup.rallies], ['speedUps', (x) => x.speedup.count], ['speedUpWins', (x) => x.speedup.ralliesWon], ['speedUpLosses', (x) => x.speedup.rallies - x.speedup.ralliesWon]]],
 ];
+const ROW_TIP = {
+  'Points Won': 'Team: points scored. Player: points won on their own serve',
+  'Rallies Won': 'Every rally won, serving or returning',
+  'Serve Rallies Won': 'Rallies won while serving (points)', 'Return Rallies Won': 'Rallies won while returning (side-outs)',
+  'Serves / Aces / Errors': 'Serves / serves that were the last good shot (incl. return errors) / serve faults',
+  'Returns / Ult W / Errors': 'Serves that landed in / rallies won after the return / return errors',
+  '3rd Shot Drives / Ult W': '3rd-shot drives / rallies the team went on to win', '3rd Shot Drops / Ult W': '3rd-shot drops / rallies the team went on to win',
+  'Last Shot Winners': 'Rallies won with this shot as the last good one (winner or opponent error)', 'Winners': 'Clean winners',
+  'Errors': 'Rallies lost on this player\'s shot or violation, including serve faults', 'Set-Up Errors': 'The shot just before an opponent\'s winner (tagged in review, not in Errors)',
+  'Body Bags / ATPs / Ernes': 'Winners that hit an opponent / around-the-post shots / Ernes',
+  'Dinks: Rallies / Total / Ult W / Ult L': 'Rallies with a dink / dinks hit / those rallies won / those rallies lost',
+  'Speed-Ups: Rallies / Total / Ult W / Ult L': 'Rallies with a speed-up / speed-ups hit / those rallies won / those rallies lost',
+};
 // ---------- game report PDF ----------
 // "Generate PDF" makes the report for the selected game (every game, one page each, when all games show).
 // Then Download saves it, and Share opens the phone's share sheet (Mail, Messages, AirDrop) with the PDF attached.
@@ -245,7 +258,7 @@ function matchView(id) {
     return v ? `<button class="dn" data-drill="${key}" data-mid="${esc(m.id)}" data-who="${esc(c.who)}" data-label="${esc(label)}">${v}</button>` : `<span class="dn0">${v}</span>`;
   }).join(' / ') : '–');
   const statTable = (cols, team) => table(['', ...cols.map((c) => N(c.head))],
-    ROWS.map(([label, parts]) => tr([label, ...cols.map((c) => n(cell(c, parts, team, label)))])), 'stats');
+    ROWS.map(([label, parts]) => tr([`<span title="${esc(ROW_TIP[label] ?? '')}">${label}</span>`, ...cols.map((c) => n(cell(c, parts, team, label)))])), 'stats');
   const teamCols = ['A', 'B'].map((t) => ({ head: m.teams[t].map((q) => `${photo(q, 'sm')}${plink(q)}`).join('<br>'), s: pairStats(t), who: `team:${t}` }));
   const playerCols = players.map((q) => ({ head: `${photo(q, 'sm')}<br>${plink(q)}`, s: st.players[q], who: q }));
 
@@ -385,12 +398,33 @@ function summary(pid, ms) {
   const losses = rms.reduce((a, rm) => a + rm.games.filter((g) => g.winnerTeam && g.winnerTeam !== teamOf(rm.match, pid)).length, 0);
   return { s, games, wins, losses, matches: ms.length };
 }
-const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', '3rd Shots'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs'], ['smashes', 'Smashes'], ['resets', 'Resets']];
+const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', '3rd Shots'], ['drives', 'Drives'], ['drops', 'Drops'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs'], ['smashes', 'Smashes'], ['resets', 'Resets']];
 // Serving and Returning have two views: Overall and Rally Progression. Sorting is remembered per view.
 const hasProg = (V) => ['serving', 'returning'].includes(V.page) && V.sub === 'prog';
 const sortKey = (V) => `${V?.page}${hasProg(V ?? {}) ? ':prog' : ''}`;
 const LOCH = { net: 'Net', short: 'Short', wide_left: 'WL', wide_right: 'WR', long: 'Long' };
 const THIRD_TYPES = [['drive', 'Drive'], ['drop', 'Drop'], ['lob', 'Lob'], ['all', 'Total']];
+// Hover help for column headers (title attribute). Keys are the header text.
+const TIP = {
+  '#': 'Count of these shots', 'W': 'Winner: this shot was the last good one and a clean winner', 'Opp E': 'Opponent error: this shot was the last good one and the opponent then erred',
+  'E': 'Error: the rally was lost on this shot or a violation', 'E %': 'Errors as a share of #', 'Ult W': 'Ultimately won: the team went on to win the rally',
+  'Ult W %': 'Share of rallies the team went on to win', 'Ult L': 'Ultimately lost: the team went on to lose the rally', 'Aces': 'Serves that were the last good shot (W + Opp E), including return errors',
+  'Ace %': 'Aces as a share of serves', 'G': 'Games played', 'GW': 'Games won', 'GL': 'Games lost', 'GW %': 'Share of games won', 'PF': 'Points for', 'PA': 'Points against',
+  'LSW': 'Last shot winners: rallies won with this player\'s shot as the last good one (W + Opp E)', 'BB': 'Body bags: winners that hit an opponent', 'Erne': 'Ernes (tagged in review)', 'ATP': 'Around the post (tagged in review)',
+  'LSW/G': 'Last shot winners per game', 'W/G': 'Winners per game', 'E/G': 'Errors per game', 'W/E': 'Winners per error', 'Viol': 'Violations: kitchen, two-bounce and other (also counted in E)',
+  'SUE': 'Set-up errors: the shot just before an opponent\'s winner (tagged in review, not in E)', 'Rallies': 'Rallies with at least one of these shots by the player', '% of 3rd': 'Share of this player\'s 3rd shots of this type',
+  'Net': 'Errors into the net', 'Short': 'Serves that landed short of the service box', 'WL': 'Errors wide left', 'WR': 'Errors wide right', 'Long': 'Errors long',
+  'Shots': 'What happened on these shots', 'E Location': 'Where the errors went', 'Ends After': 'Every rally by its last good shot; W = won, L = lost',
+  'Total Rallies': 'Every rally played', 'Serve Rallies': 'Rallies the player\'s team served', 'Return Rallies': 'Rallies the player\'s team returned', 'Type': 'Shot type', 'Player': 'Click a header to sort',
+};
+const tipFor = (h) => {
+  const k = String(h).replace(/<[^>]*>/g, '').trim();
+  if (TIP[k]) return TIP[k];
+  if (/^\d+\+?( \((W|L)\))?$/.test(k)) return k.endsWith('+') ? `Rallies whose last good shot was ${k.slice(0, -1)} or later` : `Rallies whose last good shot was shot ${parseInt(k, 10)}; ${k.includes('(W)') ? 'W = this player\'s side won them' : 'L = this player\'s side lost them'}`;
+  if (/^(Serve|Return|\d+(st|nd|rd|th)\+? Shot)$/.test(k)) return `Hits at this shot number: ${k}`;
+  return '';
+};
+const tipAttr = (h) => { const t = tipFor(h); return t ? ` title="${esc(t)}"` : ''; };
 // Table with an optional second header row. A column is { h, f, grp, cls }: columns sharing grp get one
 // spanning label above them; cls 'sep' draws a heavy line on the right, 'w'/'l' shade wins/losses.
 function gtable(cols, rows, { first = 'Player', sort = null } = {}) {
@@ -401,10 +435,10 @@ function gtable(cols, rows, { first = 'Player', sort = null } = {}) {
   let top = `<th${grouped ? ' rowspan="2"' : ''} class="lefthead">${hd('name', first)}</th>`; let sub = '';
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
-    if (!c.grp) { top += `<th class="n ${c.cls ?? ''}"${grouped ? ' rowspan="2"' : ''}>${hd(i, c.h)}</th>`; continue; }
+    if (!c.grp) { top += `<th class="n ${c.cls ?? ''}"${grouped ? ' rowspan="2"' : ''}${tipAttr(c.h)}>${hd(i, c.h)}</th>`; continue; }
     let j = i; while (j + 1 < cols.length && cols[j + 1].grp === c.grp) j++;
-    top += `<th class="grp ${cols[j].cls?.includes('sep') ? 'sep' : ''}" colspan="${j - i + 1}">${c.grp}</th>`;
-    for (let k = i; k <= j; k++) sub += `<th class="n ${cols[k].cls ?? ''}">${hd(k, cols[k].h)}</th>`;
+    top += `<th class="grp ${cols[j].cls?.includes('sep') ? 'sep' : ''}" colspan="${j - i + 1}"${tipAttr(c.grp)}>${c.grp}</th>`;
+    for (let k = i; k <= j; k++) sub += `<th class="n ${cols[k].cls ?? ''}"${tipAttr(cols[k].h)}>${hd(k, cols[k].h)}</th>`;
     i = j;
   }
   const body = rows.map((r) => `<tr ${r.attrs ?? ''}>${`<td class="${r.cls ?? ''}">${r.label}</td>`}${cols.map((c) => `<td class="n ${c.cls ?? ''}">${c.f(r.x)}</td>`).join('')}</tr>`).join('');
@@ -453,6 +487,8 @@ function pageColumns(page) {
       C('% of 3rd', (x) => P(x.t[x.type].count, x.t.all.count), 'sep'),
       ...shotCols((x) => x.t[x.type], RALLY_LOCS),
       ...endsCols(['3', '4', '5', '6', '7', '8', '9+'], (k) => k % 2 === 1, (x) => x.t[x.type].ends)];
+    case 'drives': return shotCols((x) => x.drive, RALLY_LOCS, { rallies: true });
+    case 'drops': return shotCols((x) => x.drop, RALLY_LOCS, { rallies: true });
     case 'dinks': return shotCols((x) => x.dink, ['net', 'wide_left', 'wide_right'], { rallies: true });
     case 'speedups': return shotCols((x) => x.speedup, RALLY_LOCS, { rallies: true });
     case 'lobs': return shotCols((x) => x.lob, RALLY_LOCS, { rallies: true });
@@ -468,6 +504,8 @@ const PAGE_NOTES = {
   serving: `${SHOT_NOTE} Aces are serves that were the last good shot (W + Opp E), so they include return errors. E is serve faults. Ends After counts every rally on this player's serve by its last good shot, won (W) or lost (L).`,
   returning: `${SHOT_NOTE} # is serves that landed in, the returns this player faced. E is return errors. Ends After counts every rally by its last good shot, won (W) or lost (L).`,
   third: `${SHOT_NOTE} Ends After counts every rally with this player's 3rd shot by its last good shot, won (W) or lost (L).`,
+  drives: `${SHOT_NOTE} Drives anywhere from the 3rd shot on. Rallies, Ult W and Ult L count rallies with at least one drive by the player.`,
+  drops: `${SHOT_NOTE} Drops anywhere from the 3rd shot on. Rallies, Ult W and Ult L count rallies with at least one drop by the player.`,
   dinks: `${SHOT_NOTE} Rallies, Ult W and Ult L count rallies with at least one dink by the player.`,
   speedups: `${SHOT_NOTE} Rallies, Ult W and Ult L count rallies with at least one speed-up by the player.`,
   lobs: `${SHOT_NOTE} Lobs anywhere in the rally, including 3rd-shot lobs. Rallies, Ult W and Ult L count rallies with at least one lob by the player.`,
@@ -560,7 +598,7 @@ function playerView(pid) {
     ${(() => {
       const pg = playerPages(ms.map((m) => DB.rm.get(m.id)))[pid];
       const one = (page) => gtable(pageColumns(page).filter((c) => c.h !== 'G'), [{ label: '', x: pg }], { first: '' });
-      const kinds = [['dink', 'Dinks', ['net', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['smash', 'Smashes', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS]].filter(([k]) => pg[k].count);
+      const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['smash', 'Smashes', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS]].filter(([k]) => pg[k].count);
       return `<section><h2>Serving</h2>${one('serving')}</section><section><h2>Returning</h2>${one('returning')}</section>
         ${kinds.length ? `<section><h2>Other Shots</h2>${gtable(shotCols((x) => x.b, ALL_LOCS, { rallies: true }), kinds.map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { b: pg[k] } })), { first: 'Shot' })}</section>` : ''}`;
     })()}
@@ -676,7 +714,8 @@ function reviewView() {
   const first0 = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid;
   // First names keep the line short; use full names when partners share a first name.
   const first = (pid) => { const mates = m.teams[teamOf(m, pid)]; return mates.filter((q) => first0(q) === first0(pid)).length > 1 ? nm(pid) : esc(first0(pid)); };
-  const TYPE_LBL = { drop: 'Drop', drive: 'Drive', lob: 'Lob', dink: 'Dink', speedup: 'SU', smash: 'Smash', reset: 'Reset' };
+  const TYPE_LBL = { drive: 'Drv', drop: 'Drp', lob: 'Lob', dink: 'Dnk', speedup: 'SU', smash: 'Smh', reset: 'Rst' };
+  const TYPE_NAME = { drive: 'Drive', drop: 'Drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', smash: 'Smash', reset: 'Reset' };
   const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
   const shotRow = (s, i) => {
     const n = i + 1;
@@ -685,11 +724,11 @@ function reviewView() {
     return `<div class="shot1${x.lastGoodShot === n ? ' lgs' : ''}">${s.t != null
       ? `<button class="jump sjump sn num" data-t="${Number(s.t)}" data-lead="1.5" title="Play the video from just before ${what}">▶ ${lbl}</button><span class="st dim num">${mt(s.t)}</span>`
       : `<span class="sn num">${lbl}</span><span class="st dim num"></span>`}
-      <span class="sg">${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${teamOf(m, p)}`, nm(p))).join('')}</span>
-      <span class="sg">${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t)).join('')}</span>
-      <span class="sg">${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'FH', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'BH', s.wing === 'backhand', '', 'Backhand')}</span>
-      <span class="sg">${sc(`data-act="side" data-i="${i}" data-v="left"`, 'LC', s.courtSide === 'left', '', 'Left side of the court')}${sc(`data-act="side" data-i="${i}" data-v="right"`, 'RC', s.courtSide === 'right', '', 'Right side of the court')}</span>
-      <span class="sg">${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'Erne', s.special === 'erne')}${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'ATP', s.special === 'atp')}` : ''}${n >= 1 ? sc(`data-act="netcord" data-i="${i}"`, 'Net', !!s.netCord, '', 'Net cord: clipped the net and still went over') : ''}</span>
+      <span class="sg"><i class="gl">Hitter</i>${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${teamOf(m, p)}`, nm(p))).join('')}</span>
+      <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t, '', TYPE_NAME[t])).join('')}</span>
+      <span class="sg"><i class="gl">Wing</i>${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'F', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'B', s.wing === 'backhand', '', 'Backhand')}</span>
+      <span class="sg"><i class="gl">Court</i>${sc(`data-act="side" data-i="${i}" data-v="left"`, 'L', s.courtSide === 'left', '', 'Left court: the hitter was on the left of their partner')}${sc(`data-act="side" data-i="${i}" data-v="right"`, 'R', s.courtSide === 'right', '', 'Right court: the hitter was on the right of their partner')}</span>
+      <span class="sg"><i class="gl">Extra</i>${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'E', s.special === 'erne', '', 'Erne')}${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'A', s.special === 'atp', '', 'ATP (around the post)')}` : ''}${x.ending?.type === 'winner' && x.lastGoodShot === n ? sc('data-act="bodybag"', 'B', !!x.ending.bodyBag, '', 'Body bag: this winner hit an opponent') : ''}${sc(`data-act="netcord" data-i="${i}"`, 'N', !!s.netCord, '', 'Net cord: clipped the net and still went over')}</span>
       <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
   const e = x.ending || {};
@@ -702,7 +741,8 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
-          <div class="shotlist">${shots.map(shotRow).join('')}</div>
+          <p class="dim legend">Type: Drv drive, Drp drop, Dnk dink, SU speed-up, Lob, Smh smash, Rst reset. Wing: F forehand, B backhand. Court: L or R is where the hitter stood relative to their partner, not which hand. Extra: E Erne, A ATP, B body bag (on a winner), N net cord.</p>
+          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Drv drive, Drp drop, Dnk dink, SU speed-up, Lob, Smh smash, Rst reset">Type</span><span title="F forehand, B backhand">Wing</span><span title="L or R: where the hitter stood relative to their partner, not which hand">Court</span><span title="E Erne, A ATP, B body bag (on a winner), N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
           <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
             ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}

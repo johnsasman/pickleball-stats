@@ -21,7 +21,8 @@ const locs = () => Object.fromEntries(LOCS.map((l) => [l, 0]));
 const bucket = (n, lo, hi) => (n >= hi ? `${hi}+` : String(Math.max(n, lo)));
 const ends = (lo, hi) => Object.fromEntries([...Array(hi - lo).keys()].map((k) => [String(lo + k), 0]).concat([[`${hi}+`, 0]]));
 
-export const SHOT_KINDS = ['dink', 'speedup', 'lob', 'smash', 'reset'];
+// Shot pages by type, anywhere in the rally from shot 3 on (3rd-shot drives, drops and lobs count here too).
+export const SHOT_KINDS = ['drive', 'drop', 'dink', 'speedup', 'lob', 'smash', 'reset'];
 const block = (endsRange) => ({ count: 0, w: 0, oe: 0, e: 0, eLoc: locs(), rallies: 0, ultW: 0, ...(endsRange ? { ends: ends(...endsRange) } : {}) });
 function blank() {
   return {

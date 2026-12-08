@@ -1,7 +1,7 @@
 // Consistency checks on a replayed match. These catch both bad detections and bad edits,
 // and feed the review screen: every issue points at a game and rally.
 
-import { COURT_SIDES, ENDING_TYPES, LOSING_ENDINGS, MISS_ENDINGS, MISS_LOCATIONS, SHOT_TYPES, WINGS } from './constants.js';
+import { COURT_SIDES, ENDING_TYPES, LOSING_ENDINGS, MISS_ENDINGS, MISS_LOCATIONS, SHOT_TYPES, WINGS, typesForShot } from './constants.js';
 import { teamOfShot } from './scoring.js';
 
 export function validateRally(r, d, match) {
@@ -23,7 +23,7 @@ export function validateRally(r, d, match) {
     if (s.type != null && !SHOT_TYPES.includes(s.type)) add(`Shot ${n} has unknown type "${s.type}"`);
     if (s.wing != null && !WINGS.includes(s.wing)) add(`Shot ${n} has unknown wing "${s.wing}"`);
     if (s.courtSide != null && !COURT_SIDES.includes(s.courtSide)) add(`Shot ${n} has unknown court side "${s.courtSide}"`);
-    if (s.type && ['drop', 'drive'].includes(s.type) && n !== 3) add(`Shot ${n} typed as ${s.type}, but only shot 3 takes third-shot types`, 'warning');
+    if (s.type && !typesForShot(n).includes(s.type)) add(`Shot ${n} can't be typed as ${s.type}`, 'warning');
   });
   if (shots[0]?.hitter != null && shots[0].hitter !== d.server) add(`Serve hit by ${shots[0].hitter}, but the scoring says ${d.server} serves`);
   if (shots[1]?.hitter != null && shots[1].hitter !== d.returner) add(`Return hit by ${shots[1].hitter}, but ${d.returner} should receive`);
