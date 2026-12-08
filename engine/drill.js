@@ -1,6 +1,7 @@
 // Drill-down: the rallies or shots behind each number on the match page.
 // Each key mirrors a counter in stats.js (a test checks the list lengths equal the stat numbers).
 import { MISS_ENDINGS, SELF_INFLICTED } from './constants.js';
+import { progressionDrill } from './progression.js';
 
 const isMiss = (e) => MISS_ENDINGS.has(e.type) && e.type !== 'serve_fault';
 
@@ -44,7 +45,7 @@ export const DRILL_KEYS = Object.keys(ITEMS);
 // Each item: { gameIndex, rallyIndex, shot (1-based, 0 = whole rally), t (seconds), rally, derived }.
 // filter(gameIndex) limits to one game, like the match page's game tabs.
 export function drillItems(rm, key, { pid, team, filter } = {}) {
-  const f = ITEMS[key];
+  const f = key.startsWith('prog:') ? progressionDrill(key) : ITEMS[key];
   if (!f) throw new Error(`Unknown drill key ${key}`);
   const T = rm.match.teams;
   const who = team ? T[team] : [pid];

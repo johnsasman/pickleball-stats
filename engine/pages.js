@@ -8,6 +8,7 @@
 // "Ends on shot N" counts every rally, won or lost, by its last good shot.
 
 import { LOSING_ENDINGS, MISS_ENDINGS, SELF_INFLICTED } from './constants.js';
+import { addHit, emptyProgression, progressionHits } from './progression.js';
 
 const LOCS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
 const locs = () => Object.fromEntries(LOCS.map((l) => [l, 0]));
@@ -24,7 +25,8 @@ function blank() {
     returning: { returns: 0, unreturned: 0, errLoc: locs(), won: 0, ends: ends(2, 7) },
     // Third shots by type; 'all' is every third shot. wonOnShot = rallies won with this shot as the last good shot.
     third: Object.fromEntries(['all', 'drop', 'drive', 'lob'].map((t) => [t, { count: 0, wins: 0, wonOnShot: 0, miss: 0, missLoc: locs(), ends: ends(3, 9) }])),
-    dink: kindBlock(), speedup: kindBlock(), lob: kindBlock(),
+    dink: kindBlock(), speedup: kindBlock(), lob: kindBlock(), smash: kindBlock(), reset: kindBlock(),
+    prog: emptyProgression(),
   };
 }
 
@@ -123,8 +125,16 @@ export function playerPages(replayed, filters = {}) {
             if (N >= 3) T.ends[bucket(N, 3, 9)] += 1;
           }
         }
+        // Rally progression: every hit at its shot number. A hit without a shot object (an error with no recorded
+        // contact) has no wing or side, so it is left out when a shot filter is on.
+        for (const h of progressionHits(r, d, team)) {
+          const sh = h.shot ?? (h.k === 1 ? { courtSide: d.serverSide } : null);
+          const fshot = h.k === 1 ? { ...sh, courtSide: sh?.courtSide ?? d.serverSide } : sh;
+          if ((filters.wing || filters.side) && !keep(fshot, filters)) continue;
+          addHit(get(h.hitter).prog, h);
+        }
         // Dinks and speed-ups
-        for (const kind of ['dink', 'speedup', 'lob']) {
+        for (const kind of ['dink', 'speedup', 'lob', 'smash', 'reset']) {
           const mine = new Set();
           shots.forEach((s) => {
             if (s.type !== kind || s.hitter == null || !keep(s, filters)) return;

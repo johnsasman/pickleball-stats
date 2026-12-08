@@ -36,7 +36,12 @@ export const MISS_LOCATIONS = ['net', 'short', 'wide_left', 'wide_right', 'long'
 // Typed shots in version 1.
 export const THIRD_SHOT_TYPES = ['drop', 'drive', 'lob'];
 export const KITCHEN_SHOT_TYPES = ['dink', 'speedup'];
-export const SHOT_TYPES = [...THIRD_SHOT_TYPES, ...KITCHEN_SHOT_TYPES];
+// Smash (overhead hit hard downward) and reset (soft defensive shot from a speed-up or drive into or near the kitchen),
+// from shot 4 on, tagged in review until ball tracking.
+export const LATER_SHOT_TYPES = ['smash', 'reset'];
+export const SHOT_TYPES = [...THIRD_SHOT_TYPES, ...KITCHEN_SHOT_TYPES, ...LATER_SHOT_TYPES];
+// Types a shot can take, by its number.
+export const typesForShot = (n) => (n === 3 ? ['drop', 'drive', 'lob'] : n >= 4 ? ['dink', 'speedup', 'lob', 'smash', 'reset'] : []);
 
 // Rates based on fewer attempts than this are flagged as low-sample.
 export const LOW_SAMPLE_N = 20;
@@ -52,5 +57,5 @@ export function shotCategory(shot, n) {
   if (n === 2) return 'return';
   if (n === 3) return THIRD_SHOT_TYPES.includes(shot.type) ? `third_${shot.type}` : 'third_untyped';
   if (shot.type === 'lob') return 'lob';
-  return KITCHEN_SHOT_TYPES.includes(shot.type) ? shot.type : 'other';
+  return [...KITCHEN_SHOT_TYPES, ...LATER_SHOT_TYPES].includes(shot.type) ? shot.type : 'other';
 }
