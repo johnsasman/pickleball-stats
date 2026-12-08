@@ -49,7 +49,7 @@ export const LATER_SHOT_TYPES = ['smash', 'reset'];
 export const SHOT_TYPES = [...THIRD_SHOT_TYPES, ...KITCHEN_SHOT_TYPES, ...LATER_SHOT_TYPES];
 // Types a shot can take, by its number.
 // From shot 4 on a point can reset to the baseline, so drives and drops are allowed there too.
-export const typesForShot = (n) => (n === 3 ? ['drive', 'drop', 'lob'] : n >= 4 ? ['drive', 'drop', 'dink', 'speedup', 'lob', 'smash', 'reset'] : []);
+export const typesForShot = (n) => (n === 3 ? ['drive', 'drop', 'lob'] : n >= 4 ? ['drive', 'drop', 'dink', 'speedup', 'reset', 'smash', 'lob'] : []);
 
 // Rates based on fewer attempts than this are flagged as low-sample.
 export const LOW_SAMPLE_N = 20;

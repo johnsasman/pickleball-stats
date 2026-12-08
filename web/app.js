@@ -715,7 +715,7 @@ function reviewView() {
   const first0 = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid;
   // First names keep the line short; use full names when partners share a first name.
   const first = (pid) => { const mates = m.teams[teamOf(m, pid)]; return mates.filter((q) => first0(q) === first0(pid)).length > 1 ? nm(pid) : esc(first0(pid)); };
-  const TYPE_LBL = { drive: 'Drv', drop: 'Drp', lob: 'Lob', dink: 'Dnk', speedup: 'SU', smash: 'Smh', reset: 'Rst' };
+  const TYPE_LBL = { drive: 'Drv', drop: 'Drp', lob: 'Lob', dink: 'Dnk', speedup: 'SU', smash: 'Smsh', reset: 'Rst' };
   const TYPE_NAME = { drive: 'Drive', drop: 'Drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', smash: 'Smash', reset: 'Reset' };
   const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
   const shotRow = (s, i) => {
@@ -729,7 +729,7 @@ function reviewView() {
       <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t, '', TYPE_NAME[t])).join('')}</span>
       <span class="sg"><i class="gl">Wing</i>${sc(`data-act="wing" data-i="${i}" data-v="forehand"`, 'F', s.wing === 'forehand', '', 'Forehand')}${sc(`data-act="wing" data-i="${i}" data-v="backhand"`, 'B', s.wing === 'backhand', '', 'Backhand')}</span>
       <span class="sg"><i class="gl">Court</i>${sc(`data-act="side" data-i="${i}" data-v="left"`, 'L', s.courtSide === 'left', '', 'Left court: the hitter was on the left of their partner')}${sc(`data-act="side" data-i="${i}" data-v="right"`, 'R', s.courtSide === 'right', '', 'Right court: the hitter was on the right of their partner')}</span>
-      <span class="sg"><i class="gl">Extra</i>${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'E', s.special === 'erne', '', 'Erne')}${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'A', s.special === 'atp', '', 'ATP (around the post)')}` : ''}${x.ending?.type === 'winner' && x.lastGoodShot === n ? sc('data-act="bodybag"', 'B', !!x.ending.bodyBag, '', 'Body bag: this winner hit an opponent') : ''}${sc(`data-act="netcord" data-i="${i}"`, 'N', !!s.netCord, '', 'Net cord: clipped the net and still went over')}</span>
+      <span class="sg"><i class="gl">Extra</i>${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'A', s.special === 'atp', '', 'ATP (around the post)')}${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'E', s.special === 'erne', '', 'Erne')}` : ''}${sc(`data-act="netcord" data-i="${i}"`, 'N', !!s.netCord, '', 'Net cord: clipped the net and still went over')}</span>
       <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
   const e = x.ending || {};
@@ -742,8 +742,8 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
-          <p class="dim legend">Type: Drv drive, Drp drop, Dnk dink, SU speed-up, Lob, Smh smash, Rst reset. Wing: F forehand, B backhand. Court: L or R is where the hitter stood relative to their partner, not which hand. Extra: E Erne, A ATP, B body bag (on a winner), N net cord.</p>
-          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Drv drive, Drp drop, Dnk dink, SU speed-up, Lob, Smh smash, Rst reset">Type</span><span title="F forehand, B backhand">Wing</span><span title="L or R: where the hitter stood relative to their partner, not which hand">Court</span><span title="E Erne, A ATP, B body bag (on a winner), N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
+          <p class="dim legend">Type: Drv drive, Drp drop, Dnk dink, SU speed-up, Rst reset, Smsh smash, Lob. Wing: F forehand, B backhand. Court: L or R is where the hitter stood relative to their partner, not which hand. Extra: A ATP, E Erne, N net cord.</p>
+          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Drv drive, Drp drop, Dnk dink, SU speed-up, Rst reset, Smsh smash, Lob">Type</span><span title="F forehand, B backhand">Wing</span><span title="L or R: where the hitter stood relative to their partner, not which hand">Court</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
           <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
             ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}
