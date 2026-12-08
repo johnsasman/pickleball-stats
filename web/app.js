@@ -415,7 +415,7 @@ const TIP = {
   'SUE': 'Set-up errors: the shot just before an opponent\'s winner (tagged in review, not in E)', 'Rallies': 'Rallies with at least one of these shots by the player', '% of 3rd': 'Share of this player\'s 3rd shots of this type',
   'Net': 'Errors into the net', 'Short': 'Serves that landed short of the service box', 'WL': 'Errors wide left', 'WR': 'Errors wide right', 'Long': 'Errors long',
   'Shots': 'What happened on these shots', 'E Location': 'Where the errors went', 'Ends After': 'Every rally by its last good shot; W = won, L = lost',
-  'Total Rallies': 'Every rally played', 'Serve Rallies': 'Rallies the player\'s team served', 'Return Rallies': 'Rallies the player\'s team returned', 'Type': 'Shot type', 'Player': 'Click a header to sort',
+  'Total Rallies': 'Every rally played', 'Serve Rallies': 'Rallies the player\'s team served', 'Return Rallies': 'Rallies the player\'s team returned', 'Type': 'Shot type', 'Player': '',
 };
 const tipFor = (h) => {
   const k = String(h).replace(/<[^>]*>/g, '').trim();
@@ -431,7 +431,8 @@ function gtable(cols, rows, { first = 'Player', sort = null } = {}) {
   const grouped = cols.some((c) => c.grp);
   // With sort ({ col, dir }), headers are buttons: click sorts high to low, click again flips.
   const arrow = (k) => (sort ? `<span class="sarr${sort.col === k ? ' on' : ''}">${sort.col === k ? (sort.dir > 0 ? '▲' : '▼') : '⇅'}</span>` : '');
-  const hd = (k, h) => (sort ? `<button class="sortb" data-sort="${k}" title="Sort">${arrow(k)}${h}</button>` : h);
+  // The button sits inside the header, so it carries the header's hover help too (its own title would hide the header's).
+  const hd = (k, h) => (sort ? `<button class="sortb" data-sort="${k}" title="${esc([tipFor(k === 'name' ? 'Player' : h), 'Click to sort'].filter(Boolean).join('. '))}">${arrow(k)}${h}</button>` : h);
   let top = `<th${grouped ? ' rowspan="2"' : ''} class="lefthead">${hd('name', first)}</th>`; let sub = '';
   for (let i = 0; i < cols.length; i++) {
     const c = cols[i];
