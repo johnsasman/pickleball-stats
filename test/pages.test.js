@@ -56,3 +56,22 @@ test('LS winners: one per rally not lost on a serve fault, always on the winning
   assert.equal(ids.reduce((a, p) => a + pages[p].lsWins, 0), rallies - faults);
   for (const pid of ids) assert.ok(pages[pid].lsWins >= pages[pid].winners);
 });
+
+test('volley/bounce filter: untagged shots 2 and 3 count as bounce, the serve as neither', () => {
+  const all = playerPages(rms);
+  const bounce = playerPages(rms, { contact: 'bounce' });
+  const volley = playerPages(rms, { contact: 'volley' });
+  for (const pid of ['P1', 'P3']) {
+    assert.equal(bounce[pid].returning.count, all[pid].returning.count);
+    assert.equal(bounce[pid].third.all.count, all[pid].third.all.count);
+    assert.equal(volley[pid].third.all.count, 0);
+    assert.equal(bounce[pid].serving.count, 0);
+  }
+  // Tag one dink as a volley: it moves to the volley side.
+  const m = JSON.parse(JSON.stringify(rms[0].match));
+  const r = m.games[0].rallies.find((x) => x.shots.some((s, i) => i >= 3 && s.type === 'dink'));
+  const s = r.shots.find((q, i) => i >= 3 && q.type === 'dink');
+  s.contact = 'volley';
+  const one = [replayMatch(m)];
+  assert.equal(playerPages(one, { contact: 'volley' })[s.hitter].dink.count, 1);
+});

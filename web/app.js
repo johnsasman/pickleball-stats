@@ -1,6 +1,6 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf } from './report.js';
-import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot } from './engine/index.js';
+import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -515,8 +515,8 @@ const PAGE_NOTES = {
 };
 function playersView() {
   const V = (ui.pp ??= { page: 'results', sub: '', wing: '', side: '', types: ['drive', 'drop', 'all'] });
-  V.sub ??= '';
-  const filt = V.page === 'results' ? {} : { wing: V.wing || undefined, side: V.side || undefined };
+  V.sub ??= ''; V.contact ??= '';
+  const filt = V.page === 'results' ? {} : { wing: V.wing || undefined, side: V.side || undefined, contact: V.contact || undefined };
   const data = playerPages([...DB.rm.values()], filt);
   const cols = hasProg(V) ? progCols(V.page === 'serving' ? 'serve' : 'return') : pageColumns(V.page);
   let list = [...DB.players.values()].filter((p) => data[p.id]).sort((a, b) => data[b.id].games - data[a.id].games || a.name.localeCompare(b.name));
@@ -554,7 +554,8 @@ function playersView() {
   return `<div class="band"><div class="wrap"><h1>Stats</h1>
     <div class="seg" style="margin-top:14px" role="group" aria-label="Stat page">${PAGES.map(([k, l]) => segBtn('page', k, l)).join('')}</div>
     ${V.page === 'results' ? '' : `<div class="seg" role="group" aria-label="Shot filters">${segBtn('wing', '', 'Both Wings')}${segBtn('wing', 'forehand', 'Forehand')}${segBtn('wing', 'backhand', 'Backhand')}
-      <span class="segsep"></span>${segBtn('side', '', 'Both Sides')}${segBtn('side', 'left', 'Left Court')}${segBtn('side', 'right', 'Right Court')}</div>`}
+      <span class="segsep"></span>${segBtn('side', '', 'Both Sides')}${segBtn('side', 'left', 'Left Court')}${segBtn('side', 'right', 'Right Court')}
+      <span class="segsep"></span>${segBtn('contact', '', 'Both Hits')}${segBtn('contact', 'volley', 'Volley')}${segBtn('contact', 'bounce', 'Bounce')}</div>`}
     ${V.page === 'third' ? `<div class="seg" role="group" aria-label="Types"><span class="dim seglab">Show</span>${THIRD_TYPES.map(([t, l]) => `<button data-ptype="${t}" aria-pressed="${V.types.includes(t)}">${l}</button>`).join('')}</div>` : ''}
     ${['serving', 'returning'].includes(V.page) ? `<div class="seg" role="group" aria-label="View">${segBtn('sub', '', 'Overall')}${segBtn('sub', 'prog', 'Rally Progression')}</div>` : ''}
     <p class="lead">${hasProg(V) ? PROG_NOTE : PAGE_NOTES[V.page]}</p>
@@ -562,7 +563,80 @@ function playersView() {
   </div></div>`;
 }
 
+// ---------- Players: search, then the Overall: Results columns for everyone who matches ----------
+function playerSearchView() {
+  const F = (ui.ps ??= { q: '', hand: '', gender: '', born: '' });
+  const data = playerPages([...DB.rm.values()]);
+  const q = F.q.trim().toLowerCase();
+  const decade = (y) => (y ? `${Math.floor(y / 10) * 10}s` : '');
+  const decades = [...new Set([...DB.players.values()].map((p) => decade(p.birthYear)).filter(Boolean))].sort();
+  const list = [...DB.players.values()].filter((p) => {
+    const names = [p.name, p.firstName, p.lastName, ...(p.nicknames || [])].filter(Boolean).join(' ').toLowerCase();
+    if (q && !names.includes(q)) return false;
+    if (F.hand && (p.hand ?? 'right') !== F.hand) return false;
+    if (F.gender && (p.gender ?? '') !== F.gender) return false;
+    if (F.born && decade(p.birthYear) !== F.born) return false;
+    return true;
+  }).sort((a, b) => (a.lastName || a.name).localeCompare(b.lastName || b.name));
+  const rows = list.map((p) => ({ label: `${photo(p.id, 'sm')}${plink(p.id)}`, x: data[p.id] ?? emptyPage(), attrs: `class="go" data-href="#player-${esc(p.id)}" tabindex="0"` }));
+  const opt = (key, val, label) => `<option value="${esc(val)}"${F[key] === val ? ' selected' : ''}>${esc(label)}</option>`;
+  return `<div class="band"><div class="wrap"><h1>Players</h1>
+    <div class="filters">
+      <label>Name<input type="search" data-ps="q" value="${esc(F.q)}" placeholder="First, last or nickname" autocomplete="off"></label>
+      <label>Hand<select data-ps="hand">${opt('hand', '', 'Any')}${opt('hand', 'right', 'Right')}${opt('hand', 'left', 'Left')}</select></label>
+      <label>Gender<select data-ps="gender">${opt('gender', '', 'Any')}${GENDERS.filter(([v]) => v).map(([v, l]) => opt('gender', v, l)).join('')}</select></label>
+      <label>Born<select data-ps="born">${opt('born', '', 'Any')}${decades.map((d) => opt('born', d, d)).join('')}</select></label>
+    </div>
+    <p class="lead">${list.length} player${list.length === 1 ? '' : 's'}. ${PAGE_NOTES.results} Click a player for their page.</p>
+    ${list.length ? gtable(pageColumns('results'), rows) : '<p class="empty">No players match.</p>'}
+  </div></div>`;
+}
+// A player with no games yet still gets a row of zeros.
+function emptyPage() {
+  const z = { won: 0, lost: 0 };
+  return { games: 0, gameWins: 0, gameLosses: 0, pf: 0, pa: 0, ralliesWon: 0, ralliesLost: 0, serveRallies: { ...z }, returnRallies: { ...z } };
+}
+// ---------- Player page: Games/Matches tab, one row per game ----------
+function playerGamesTable(pid, ms) {
+  const rows = [];
+  for (const m of [...ms].sort((a, b) => `${b.date}${b.startTime ?? ''}`.localeCompare(`${a.date}${a.startTime ?? ''}`))) {
+    const rm = DB.rm.get(m.id);
+    if (!rm) continue;
+    const t = teamOf(m, pid);
+    const partner = m.teams[t].find((q) => q !== pid);
+    rm.games.forEach((g, gi) => {
+      const x = { rw: 0, rl: 0, sw: 0, sl: 0, tw: 0, tl: 0 };
+      for (const { derived: d } of g.rallies) {
+        if (d.replay) continue;
+        const won = d.winnerTeam === t;
+        x[won ? 'rw' : 'rl'] += 1;
+        if (d.servingTeam === t) x[won ? 'sw' : 'sl'] += 1; else x[won ? 'tw' : 'tl'] += 1;
+      }
+      rows.push({
+        label: `${fmtShort(m.date)}${rm.games.length > 1 ? ` <span class="dim">G${gi + 1}</span>` : ''}`,
+        x: { ...x, where: where(m) || '–', partner: partner ? nm(partner) : '–', opps: m.teams[other(t)].map(nm).join(' & '), wl: g.winnerTeam ? (g.winnerTeam === t ? 'W' : 'L') : '–', pf: g.finalScore[t], pa: g.finalScore[other(t)] },
+        attrs: `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`,
+      });
+    });
+  }
+  const cols = [
+    C('Location', (x) => x.where, 'lt'), C('Partner', (x) => x.partner, 'lt'), C('Opponents', (x) => x.opps, 'lt'),
+    C('W/L', (x) => (x.wl === 'W' ? '<b>W</b>' : x.wl)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
+    C('W', (x) => x.rw, '', 'Rallies'), C('L', (x) => x.rl, 'sep', 'Rallies'),
+    C('W', (x) => x.sw, '', 'Serve Rallies'), C('L', (x) => x.sl, 'sep', 'Serve Rallies'),
+    C('W', (x) => x.tw, '', 'Return Rallies'), C('L', (x) => x.tl, 'sep', 'Return Rallies'),
+  ];
+  return rows.length ? gtable(cols, rows, { first: 'Date' }) : '<p class="empty">No games fit these filters.</p>';
+}
+
 function playerView(pid) {
+  const html = playerViewInner(pid);
+  if (ui.playerTab !== 'games' || !html.includes('<!--tabbody-->')) return html;
+  // Games/Matches tab: same header and filters, then the list of games instead of the stats.
+  const ms = playerMatches(pid, ui.playerFilter);
+  return `${html.slice(0, html.indexOf('<!--tabbody-->'))}<p class="lead">Every game, newest first. Click a row for the match page.</p>${playerGamesTable(pid, ms)}</div></div>`;
+}
+function playerViewInner(pid) {
   const p = DB.players.get(pid);
   if (!p) return `<div class="band wrap empty">No player with id ${esc(pid)}.</div>`;
   const f = ui.playerFilter;
@@ -587,6 +661,8 @@ function playerView(pid) {
     <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in games (GW–GL)</span></div></div></div></div>
   <div class="band"><div class="wrap">
     <div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}<label>Setting<select data-pf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>
+    <div class="seg" role="group" aria-label="Player page"><button data-ptab="stats" aria-pressed="${(ui.playerTab ?? 'stats') === 'stats'}">Stats</button><button data-ptab="games" aria-pressed="${ui.playerTab === 'games'}">Games/Matches</button></div>
+    <!--tabbody-->
     <div class="tiles">
       <div class="tile"><div class="num">${pct(s.rates.rallyWinRate)}</div><div class="lab">Rallies Won %</div></div>
       <div class="tile"><div class="num">${pct(s.rates.pointWinRateOnServe)}</div><div class="lab">Pts Won On Serve %</div></div>
@@ -731,6 +807,7 @@ function reviewView() {
       <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t, '', TYPE_NAME[t])).join('')}</span>
       <span class="sg"><i class="gl">Wing</i>${tog('wing', i, s.wing, 'forehand', 'backhand', 'F', 'B', 'Forehand', 'Backhand')}</span>
       <span class="sg"><i class="gl">Court</i>${tog('side', i, s.courtSide, 'left', 'right', 'L', 'R', 'Left court (left of partner)', 'Right court (right of partner)')}</span>
+      <span class="sg">${n >= 2 ? `<i class="gl">Bnce</i>${tog('contact', i, contactOf(s, n), 'bounce', 'volley', 'B', 'V', 'Bounce: hit after it bounced', 'Volley: hit out of the air')}` : ''}</span>
       <span class="sg"><i class="gl">Extra</i>${n >= 3 ? `${sc(`data-act="special" data-i="${i}" data-v="atp"`, 'A', s.special === 'atp', '', 'ATP (around the post)')}${sc(`data-act="special" data-i="${i}" data-v="erne"`, 'E', s.special === 'erne', '', 'Erne')}` : ''}${sc(`data-act="netcord" data-i="${i}"`, 'N', !!s.netCord, '', 'Net cord: clipped the net and still went over')}</span>
       <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
@@ -744,8 +821,8 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
-          <p class="dim legend">Type: Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Sm smash, Lb lob. Wing: tap to switch F forehand / B backhand. Court: tap to switch L / R, where the hitter stood relative to their partner, not which hand. Extra: A ATP, E Erne, N net cord.</p>
-          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Sm smash, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
+          <p class="dim legend">Type: Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Sm smash, Lb lob. Wing: tap to switch F forehand / B backhand. Court: tap to switch L / R, where the hitter stood relative to their partner, not which hand. Bnce: tap to switch B bounce / V volley (shots 2 and 3 start as B). Extra: A ATP, E Erne, N net cord.</p>
+          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Sm smash, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="Tap to switch B bounce / V volley. Shots 2 and 3 must bounce, so they start as B">Bnce</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
           <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
             ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}
@@ -803,10 +880,10 @@ function reviewAct(btn) {
   else if (act === 'hit') x.shots[i].hitter = v;
   else if (act === 'type') x.shots[i].type = x.shots[i].type === v ? null : v;
   else if (act === 'wing') x.shots[i].wing = x.shots[i].wing === v ? null : v;
-  else if (act === 'wingcyc' || act === 'sidecyc') {
-    const key = act === 'wingcyc' ? 'wing' : 'courtSide';
+  else if (act === 'wingcyc' || act === 'sidecyc' || act === 'contactcyc') {
+    const key = act === 'wingcyc' ? 'wing' : act === 'sidecyc' ? 'courtSide' : 'contact';
     const { a, b } = btn.dataset;
-    const cur = x.shots[i][key];
+    const cur = key === 'contact' ? contactOf(x.shots[i], i + 1) : x.shots[i][key];
     x.shots[i][key] = cur === a ? b : cur === b ? null : a;
   }
   else if (act === 'side') x.shots[i].courtSide = x.shots[i].courtSide === v ? null : v;
@@ -1244,7 +1321,8 @@ function route() {
   }
   if (h === 'latest' || h === '') { nav = 'matches'; html = DB.matches.length ? matchView(DB.matches[0].id) : `<div class="band wrap empty"><h1>No processed matches yet</h1><p>Record a match, then add it under <a href="#admin-match">Admin › Add a match</a>. ${DB.pending.length ? `${DB.pending.length} match${DB.pending.length === 1 ? ' is' : 'es are'} waiting for video processing.` : ''}</p></div>`; }
   else if (h === 'matches') { nav = 'matches'; html = matchesView(); }
-  else if (h === 'players') { nav = 'players'; html = playersView(); }
+  else if (h === 'players') { nav = 'players'; html = playerSearchView(); }
+  else if (h === 'stats') { nav = 'stats'; html = playersView(); }
   else if (h === 'admin') { nav = 'admin'; html = adminHome(); }
   else if (h === 'admin-match' || h === 'new-match') { nav = 'admin'; html = setupView(); }
   else if (h === 'admin-players') { nav = 'admin'; html = adminPlayersView(); }
@@ -1310,6 +1388,8 @@ view.addEventListener('click', (ev) => {
     ui.sort = { page, col, dir: cur ? -cur.dir : (col === 'name' ? 1 : -1) };
     route(); return;
   }
+  const pt0 = ev.target.closest('[data-ptab]');
+  if (pt0) { ui.playerTab = pt0.dataset.ptab; route(); return; }
   const pp = ev.target.closest('[data-pp]');
   if (pp) { ui.pp[pp.dataset.pp] = pp.dataset.v; route(); return; }
   const pt = ev.target.closest('[data-ptype]');
@@ -1364,6 +1444,14 @@ view.addEventListener('input', (ev) => {
   if (t.dataset.ac && ui.adminC) ui.adminC.form[t.dataset.ac] = t.value;
   if (t.dataset.sc && ui.setup) ui.setup.newCourt[t.dataset.sc] = t.value;
   if (t.dataset.s && t.tagName !== 'SELECT' && t.type !== 'file' && setupInput(t)) route();
+  // Player search: results update as you type; the box keeps focus and the cursor across the redraw.
+  if (t.dataset.ps === 'q') {
+    ui.ps.q = t.value;
+    const pos = t.selectionStart;
+    route();
+    const box = document.querySelector('[data-ps="q"]');
+    if (box) { box.focus(); box.setSelectionRange(pos, pos); }
+  }
 });
 view.addEventListener('change', (ev) => {
   const t = ev.target;
@@ -1383,6 +1471,7 @@ view.addEventListener('change', (ev) => {
     route();
   }
   if (t.dataset.pf) { ui.playerFilter[t.dataset.pf] = t.value; route(); }
+  if (t.dataset.ps && t.dataset.ps !== 'q') { ui.ps[t.dataset.ps] = t.value; route(); }
 });
 
 // Video playback helper (see sw.js): it asks the page for the Google sign-in when it needs one.

@@ -13,7 +13,7 @@
 // Shot filters: { wing, side } keep only shots hit that way. Results (W-L, points, rallies) ignore them.
 // "Ends After" counts every rally, won or lost, by its last good shot.
 
-import { LOSING_ENDINGS, MISS_ENDINGS, VIOLATIONS } from './constants.js';
+import { LOSING_ENDINGS, MISS_ENDINGS, VIOLATIONS, contactOf } from './constants.js';
 import { addHit, emptyProgression, progressionHits } from './progression.js';
 
 const LOCS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
@@ -37,13 +37,18 @@ function blank() {
   };
 }
 
-const keep = (shot, f) => !!shot && (!f.wing || shot.wing === f.wing) && (!f.side || shot.courtSide === f.side);
+// Filters: wing, side and contact (volley/bounce). Shots 2 and 3 count as bounce unless tagged otherwise, so keep
+// needs each shot's number: kOf is set per rally (shot object -> 1-based number). Copies made for the serve and
+// return carry their own contact.
+let kOf = new Map();
+const keep = (shot, f) => !!shot && (!f.wing || shot.wing === f.wing) && (!f.side || shot.courtSide === f.side)
+  && (!f.contact || contactOf(shot, kOf.get(shot)) === f.contact);
 
 // replayed: [{match, games:[{finalScore, winnerTeam, rallies:[{rally, derived}]}], gamesWon}]
 export function playerPages(replayed, filters = {}) {
   const P = new Map();
   const get = (pid) => { if (!P.has(pid)) P.set(pid, blank()); return P.get(pid); };
-  const filtering = !!(filters.wing || filters.side);
+  const filtering = !!(filters.wing || filters.side || filters.contact);
   for (const rm of replayed) {
     const m = rm.match;
     const team = (pid) => (m.teams.A.includes(pid) ? 'A' : 'B');
@@ -64,6 +69,7 @@ export function playerPages(replayed, filters = {}) {
       for (const { rally: r, derived: d } of g.rallies) {
         if (d.replay) continue;
         const shots = r.shots || [];
+        kOf = new Map(shots.map((s, i) => [s, i + 1]));
         const N = r.lastGoodShot;
         const e = r.ending || {};
         const missShot = MISS_ENDINGS.has(e.type) && e.type !== 'serve_fault' ? shots[N] : null; // the shot that missed
@@ -123,7 +129,7 @@ export function playerPages(replayed, filters = {}) {
         // Returning: # is serves that landed in (returns faced), so an untouched ace still counts against the returner
         if (N >= 1) {
           const ret = shots[1] ?? { hitter: d.returner, courtSide: d.serverSide };
-          if (keep({ ...ret, courtSide: ret.courtSide ?? d.serverSide }, filters)) {
+          if (keep({ ...ret, courtSide: ret.courtSide ?? d.serverSide, contact: contactOf(ret, 2) }, filters)) {
             const R = get(d.returner).returning;
             R.count += 1; R.rallies += 1;
             if (d.winnerSide === 'receivers') R.ultW += 1;

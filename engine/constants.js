@@ -58,6 +58,10 @@ export const LOW_SAMPLE_N = 20;
 // (left/right from that team's own view facing the net).
 export const WINGS = ['forehand', 'backhand'];
 export const COURT_SIDES = ['left', 'right'];
+// Volley (hit out of the air) or bounce (hit after it bounced). Shots 2 and 3 must bounce (two-bounce rule),
+// so they default to bounce; the serve is neither.
+export const CONTACTS = ['volley', 'bounce'];
+export const contactOf = (shot, n) => shot?.contact ?? (n === 2 || n === 3 ? 'bounce' : null);
 
 // Category of a shot for breakdowns: serve, return, third-shot type, dink, speedup, or other.
 export function shotCategory(shot, n) {

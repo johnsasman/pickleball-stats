@@ -21,6 +21,7 @@ export function validateRally(r, d, match) {
     const want = teamOfShot(n, d.servingTeam);
     if (teamOf(s.hitter) !== want) add(`Shot ${n} hitter ${s.hitter} is not on team ${want}`);
     if (s.type != null && !SHOT_TYPES.includes(s.type)) add(`Shot ${n} has unknown type "${s.type}"`);
+    if (s.contact != null && !['volley', 'bounce'].includes(s.contact)) add(`Shot ${n} has unknown contact "${s.contact}"`);
     if (s.wing != null && !WINGS.includes(s.wing)) add(`Shot ${n} has unknown wing "${s.wing}"`);
     if (s.courtSide != null && !COURT_SIDES.includes(s.courtSide)) add(`Shot ${n} has unknown court side "${s.courtSide}"`);
     if (s.type && !typesForShot(n).includes(s.type)) add(`Shot ${n} can't be typed as ${s.type}`, 'warning');
