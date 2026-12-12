@@ -22,6 +22,7 @@ const pct = (r) => (!r || r.value == null ? '<span class="dim">–</span>' : `${
 const pctOf = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '<span class="dim">–</span>');
 const photo = (pid, cls = '') => { const p = DB.players.get(pid); return p?.photo ? `<img class="av ${cls}" src="${esc(p.photo)}" alt="">` : `<span class="av ${cls} none">${esc((p?.firstName?.[0] ?? p?.name?.[0] ?? '?') + (p?.lastName?.[0] ?? ''))}</span>`; };
 const fmtDate = (m) => new Date(`${m.date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const fmtDay = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '');
 const fmtShort = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '');
 const fmtTime = (hhmm) => { if (!hhmm) return ''; const [h, mi] = hhmm.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const where = (m) => [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).map(esc).join(' · ');
@@ -427,7 +428,7 @@ const tipFor = (h) => {
 const tipAttr = (h) => { const t = tipFor(h); return t ? ` title="${esc(t)}"` : ''; };
 // Table with an optional second header row. A column is { h, f, grp, cls }: columns sharing grp get one
 // spanning label above them; cls 'sep' draws a heavy line on the right, 'w'/'l' shade wins/losses.
-function gtable(cols, rows, { first = 'Player', sort = null } = {}) {
+function gtable(cols, rows, { first = 'Player', sort = null, link = null } = {}) {
   const grouped = cols.some((c) => c.grp);
   // With sort ({ col, dir }), headers are buttons: click sorts high to low, click again flips.
   const arrow = (k) => (sort ? `<span class="sarr${sort.col === k ? ' on' : ''}">${sort.col === k ? (sort.dir > 0 ? '▲' : '▼') : '⇅'}</span>` : '');
@@ -442,10 +443,17 @@ function gtable(cols, rows, { first = 'Player', sort = null } = {}) {
     for (let k = i; k <= j; k++) sub += `<th class="n ${cols[k].cls ?? ''}"${tipAttr(cols[k].h)}>${hd(k, cols[k].h)}</th>`;
     i = j;
   }
-  const body = rows.map((r) => `<tr ${r.attrs ?? ''}>${`<td class="${r.cls ?? ''}">${r.label}</td>`}${cols.map((c) => `<td class="n ${c.cls ?? ''}">${c.f(r.x)}</td>`).join('')}</tr>`).join('');
+  // link(path, value, column, row): with a row base and a column path, a number above 0 can open its plays.
+  const cellHtml = (c, r) => {
+    const v = c.f(r.x);
+    if (!link || r.base == null || c.p == null || !(Number(String(v).replace(/<[^>]*>/g, '')) > 0)) return v;
+    return link(c.p ? `${r.base}.${c.p}` : r.base, v, c, r);
+  };
+  const body = rows.map((r) => `<tr ${r.attrs ?? ''}>${`<td class="${r.cls ?? ''}">${r.label}</td>`}${cols.map((c) => `<td class="n ${c.cls ?? ''}">${cellHtml(c, r)}</td>`).join('')}</tr>`).join('');
   return `<div class="scroll"><table class="stats wide-stats"><thead><tr>${top}</tr>${grouped ? `<tr>${sub}</tr>` : ''}</thead><tbody>${body}</tbody></table></div>`;
 }
-const C = (h, f, cls, grp) => ({ h, f, cls, grp });
+// p: the number's path inside a player's Stats block (engine/pages.js), so the player page can open its plays.
+const C = (h, f, cls, grp, p) => ({ h, f, cls, grp, p });
 // Rally Progression columns: one group per shot number (#, Ult W, W, E, Opp E), heavy line between groups.
 // x.prog is a progression block; with x.who and mid, each number is a drill-down button (match page).
 const progCols = (side) => (side === 'serve' ? PROG_SERVE : PROG_RETURN).flatMap((k) => PROG_STATS.map(([f, h], i) => C(h, (x) => {
@@ -455,19 +463,19 @@ const progCols = (side) => (side === 'serve' ? PROG_SERVE : PROG_RETURN).flatMap
 const PROG_NOTE = '# is hits at that shot number. Ult W: the hitter\'s team went on to win the rally. W: this was the last good shot, a winner. E: the shot before was the last good one, so this hit lost the rally (serve faults count on Serve). Opp E: this was the last good shot and the opponent then erred. A return error is Opp E on the Serve and E on the Return. 11th+ and 12th+ pool every later shot.';
 const ratio = (a, b) => (b ? (a / b).toFixed(2) : '–');
 // "Ends After" columns: last good shot buckets, labelled W or L from the player's side.
-const endsCols = (keys, wins, get) => keys.map((k, i) => C(k.endsWith('+') ? k : `${k} (${wins(Number(k)) ? 'W' : 'L'})`, (x) => get(x)[k], k.endsWith('+') ? '' : (wins(Number(k)) ? 'w' : 'l'), 'Ends After'));
+const endsCols = (keys, wins, get) => keys.map((k, i) => C(k.endsWith('+') ? k : `${k} (${wins(Number(k)) ? 'W' : 'L'})`, (x) => get(x)[k], k.endsWith('+') ? '' : (wins(Number(k)) ? 'w' : 'l'), 'Ends After', `ends.${k}`));
 // Every shot page uses the same columns: # | W, Opp E, E, E % | E Location | (Rallies,) Ult W, Ult W %, Ult L.
 // get(x) returns that page's shot block (engine/pages.js). Aces (serves only) = W + Opp E on the serve.
 function shotCols(get, locList, { aces = false, rallies = false } = {}) {
   const P = pctOf;
-  const lc = locList.map((l, i) => C(LOCH[l], (x) => get(x).eLoc[l], i === locList.length - 1 ? 'sep' : '', 'E Location'));
+  const lc = locList.map((l, i) => C(LOCH[l], (x) => get(x).eLoc[l], i === locList.length - 1 ? 'sep' : '', 'E Location', `eLoc.${l}`));
   return [
-    C('#', (x) => get(x).count, '', 'Shots'),
-    ...(aces ? [C('Aces', (x) => get(x).w + get(x).oe, '', 'Shots'), C('Ace %', (x) => P(get(x).w + get(x).oe, get(x).count), '', 'Shots')] : []),
-    C('W', (x) => get(x).w, '', 'Shots'), C('Opp E', (x) => get(x).oe, '', 'Shots'), C('E', (x) => get(x).e, '', 'Shots'), C('E %', (x) => P(get(x).e, get(x).count), 'sep', 'Shots'),
+    C('#', (x) => get(x).count, '', 'Shots', 'count'),
+    ...(aces ? [C('Aces', (x) => get(x).w + get(x).oe, '', 'Shots', 'aces'), C('Ace %', (x) => P(get(x).w + get(x).oe, get(x).count), '', 'Shots')] : []),
+    C('W', (x) => get(x).w, '', 'Shots', 'w'), C('Opp E', (x) => get(x).oe, '', 'Shots', 'oe'), C('E', (x) => get(x).e, '', 'Shots', 'e'), C('E %', (x) => P(get(x).e, get(x).count), 'sep', 'Shots'),
     ...lc,
-    ...(rallies ? [C('Rallies', (x) => get(x).rallies, '', 'Rallies')] : []),
-    C('Ult W', (x) => get(x).ultW, '', 'Rallies'), C('Ult W %', (x) => P(get(x).ultW, get(x).rallies), '', 'Rallies'), C('Ult L', (x) => get(x).rallies - get(x).ultW, 'sep', 'Rallies'),
+    ...(rallies ? [C('Rallies', (x) => get(x).rallies, '', 'Rallies', 'rallies')] : []),
+    C('Ult W', (x) => get(x).ultW, '', 'Rallies', 'ultW'), C('Ult W %', (x) => P(get(x).ultW, get(x).rallies), '', 'Rallies'), C('Ult L', (x) => get(x).rallies - get(x).ultW, 'sep', 'Rallies', 'ultL'),
   ];
 }
 const ALL_LOCS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
@@ -596,6 +604,81 @@ function emptyPage() {
   const z = { won: 0, lost: 0 };
   return { games: 0, gameWins: 0, gameLosses: 0, pf: 0, pa: 0, ralliesWon: 0, ralliesLost: 0, serveRallies: { ...z }, returnRallies: { ...z } };
 }
+
+// ---------- Player page Stats tab: every count opens the plays behind it (pdrillPanel), across all matches ----------
+const SEC_TITLE = { serving: 'Serving', returning: 'Returning', other: 'Shots', third: '3rd Shots', ended: 'Ended', wing: '', side: '' };
+const flt2obj = (flt) => Object.fromEntries((flt || '').split('&').filter(Boolean).map((kv) => kv.split('=')));
+function playerStatSections(pid, ms) {
+  const rms = ms.map((m) => DB.rm.get(m.id)).filter(Boolean);
+  const pg = playerPages(rms)[pid];
+  if (!pg) return '';
+  const sec = (id, title, lead, body) => `<section data-sec="${id}"><h2>${title}</h2>${lead ? `<p class="lead">${lead}</p>` : ''}${body}</section>${ui.pdrill?.pid === pid && ui.pdrill.sec === id ? pdrillPanel(pid, ms) : ''}`;
+  const link = (id) => (path, v, c, r) => {
+    const row = String(r.label ?? '').replace(/<[^>]*>/g, '').trim();
+    const label = [SEC_TITLE[id], row, c.flt ? c.h : (c.grp ? `${c.grp} ${c.h}` : c.h)].filter(Boolean).join(' · ');
+    return `<button class="dn" data-pdrill="${esc(path)}" data-pflt="${esc(c.flt ?? '')}" data-sec="${id}" data-label="${esc(label)}">${v}</button>`;
+  };
+  const one = (page, base, id) => gtable(pageColumns(page).filter((c) => c.h !== 'G'), [{ label: '', x: pg, base }], { first: '', link: link(id) });
+  const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS], ['smash', 'Smashes', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['other', 'Untyped', RALLY_LOCS]].filter(([k]) => pg[k].count);
+  // Forehand/backhand and left/right: the same engine with a filter per column group.
+  const split = (a, b, la, lb, key) => {
+    const A = playerPages(rms, { [key]: a })[pid]; const B = playerPages(rms, { [key]: b })[pid];
+    const rows = [['serving', 'Serve'], ['returning', 'Return'], ['drive', 'Drive'], ['drop', 'Drop'], ['dink', 'Dink'], ['speedup', 'Speed-Up'], ['reset', 'Reset'], ['smash', 'Smash'], ['lob', 'Lob'], ['other', 'Untyped']]
+      .filter(([k]) => pg[k].count).map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { a: A?.[k], b: B?.[k] }, base: k }));
+    const col = (side, grp, flt, h, f, p, cls = '') => ({ ...C(h, (x) => (x[side] ? f(x[side]) : 0), cls, grp, p), flt, lbl: `${grp} ${h}` });
+    const cols = [[a, la, 'a'], [b, lb, 'b']].flatMap(([v, grp, side]) => [
+      col(side, grp, `${key}=${v}`, '#', (y) => y.count, 'count'), col(side, grp, `${key}=${v}`, 'W', (y) => y.w, 'w'),
+      col(side, grp, `${key}=${v}`, 'Opp E', (y) => y.oe, 'oe'), col(side, grp, `${key}=${v}`, 'E', (y) => y.e, 'e', 'sep')]);
+    return gtable(cols, rows, { first: 'Shot', link: link(key === 'wing' ? 'wing' : 'side') });
+  };
+  const ended = [['winners', 'Winners'], ['endBy.error', 'Errors (missed shots)'], ['endBy.serve_fault', 'Serve faults'], ['endBy.kitchen_violation', 'Kitchen violations'], ['endBy.two_bounce_violation', 'Two-bounce violations'], ['endBy.other_violation', 'Other violations'], ['errors', '<b>Errors total</b>']]
+    .map(([path, label]) => ({ label, x: { v: path.split('.').reduce((o, k) => o?.[k], pg) ?? 0 }, base: path }));
+  const locs = MISS_LOCATIONS.map((l) => ({ label: LOC[l], x: { v: pg.eLocAll[l] }, base: `eLocAll.${l}` }));
+  const vcol = [C('', (x) => x.v, '', undefined, '')];
+  return [
+    sec('serving', 'Serving', '', one('serving', 'serving', 'serving')),
+    sec('returning', 'Returning', '', one('returning', 'returning', 'returning')),
+    kinds.length ? sec('other', 'Shots by Type', 'Every shot from the 3rd on, by type. Untyped is shots not tagged yet.', gtable(shotCols((x) => x.b, ALL_LOCS, { rallies: true }), kinds.map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { b: pg[k] }, base: k })), { first: 'Shot', link: link('other') })) : '',
+    sec('third', '3rd Shots', '', gtable(pageColumns('third').slice(1), [...THIRD_TYPES.filter(([t]) => t !== 'lob' || pg.third.lob.count), ...(pg.third.untyped.count ? [['untyped', 'Untyped']] : [])].map(([t, label]) => ({ label: `<span class="typ">${label}</span>`, x: { t: pg.third, type: t }, base: `third.${t}`, attrs: t === 'all' ? 'class="grpend"' : '' })), { first: 'Type', link: link('third') })),
+    sec('ended', 'How Rallies Ended', 'Rallies that ended on this player: clean winners, and errors by kind. Errors total includes serve faults and violations.',
+      `<div class="grid2"><div>${gtable(vcol, ended, { first: '', link: link('ended') })}</div><div><h3>E Location</h3>${gtable(vcol, locs, { first: '', link: link('ended') })}</div></div>`),
+    sec('wing', 'Forehand and Backhand', 'Each shot type on each wing.', split('forehand', 'backhand', 'Forehand', 'Backhand', 'wing')),
+    sec('side', 'Left and Right Court', 'Where the player stood at contact, relative to their partner.', split('left', 'right', 'Left Court', 'Right Court', 'side')),
+  ].join('');
+}
+// The plays behind one player-page number, newest first, next to the video of the play picked.
+function pdrillPanel(pid, ms) {
+  const D = ui.pdrill;
+  const rms = ms.map((m) => DB.rm.get(m.id)).filter(Boolean);
+  const out = playerPages(rms, flt2obj(D.flt), { collect: pid });
+  const parts = D.path.split('.');
+  const leaf = parts.at(-1); const base = parts.slice(0, -1).join('.');
+  let items;
+  if (leaf === 'aces') items = [...(out.plays.get(`${base}.w`) ?? []), ...(out.plays.get(`${base}.oe`) ?? [])];
+  else if (leaf === 'ultL') items = (out.plays.get(`${base}.rallies`) ?? []).filter((it) => it.entry.derived.winnerTeam !== teamOf(it.rm.match, pid));
+  else items = out.plays.get(D.path) ?? [];
+  const when = (it) => `${it.rm.match.date ?? ''}${it.rm.match.startTime ?? ''}`;
+  items = [...items].sort((a, b) => when(b).localeCompare(when(a)) || b.entry.derived.gameIndex - a.entry.derived.gameIndex || b.entry.derived.rallyIndex - a.entry.derived.rallyIndex);
+  const cur = DB.rm.get(D.cur)?.match ?? items[0]?.rm.match;
+  const hasVid = (m) => !!(m.video?.url || DB.backend?.videoSrc?.(m));
+  const SHOW = 300;
+  const row = (it) => {
+    const m = it.rm.match; const r = it.entry.rally; const d = it.entry.derived; const e = r.ending || {};
+    const s = it.shot > 0 ? r.shots?.[it.shot - 1] : null;
+    const what = it.shot > 0 ? `Shot ${it.shot}${s?.type ? ` · ${esc(s.type === 'speedup' ? 'speed-up' : s.type)}` : ''}${s?.wing ? ` · ${s.wing === 'forehand' ? 'FH' : 'BH'}` : ''}` : `${r.shots?.length ?? 0} shots`;
+    const t = Number((it.shot > 0 ? s?.t : null) ?? r.tStart ?? 0);
+    const lead = it.shot > 0 ? 1.5 : 1;
+    const novid = DB.backend?.kind === 'drive' && !hasVid(m) ? ' <span class="dim">· no video</span>' : '';
+    return `<div class="dr pd${m.id === cur?.id ? '' : ' other'}"><button class="jump" data-t="${t}" data-lead="${lead}" data-mid="${esc(m.id)}">▶ ${mt(Math.max(0, t - lead))}</button>
+      <span class="num">${fmtDay(m.date)} G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}${novid}<br><span class="dim">${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''}</span></span>
+      <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
+  };
+  const FL = { forehand: 'Forehand', backhand: 'Backhand', left: 'Left Court', right: 'Right Court' };
+  const filt = D.flt ? `${FL[D.flt.split('=')[1]] ?? D.flt} · ` : '';
+  return `<section class="drill"><div class="drill-h"><h2>${esc(filt)}${esc(D.label)} · ${nm(pid)} <span class="dim">(${items.length})</span></h2><button class="mini" data-pdrillclose="1">Close</button></div>
+    <div class="drill-g"><div class="drill-list">${items.slice(0, SHOW).map(row).join('') || '<p class="dim">Nothing to show.</p>'}${items.length > SHOW ? `<p class="dim">Showing the newest ${SHOW} of ${items.length}.</p>` : ''}</div>
+    <div class="drill-v">${cur ? `<p class="dim">${fmtShort(cur.date)} · ${where(cur)}</p>${videoBox(cur, null, 'Video plays here once this match comes from your Google Drive. Pick a play to jump to its moment.')}` : ''}</div></div></section>`;
+}
 // ---------- Player page: Games/Matches tab, one row per game ----------
 function playerGamesTable(pid, ms) {
   const rows = [];
@@ -672,25 +755,7 @@ function playerViewInner(pid) {
     </div>
     <section><h2>With Each Partner</h2>${table(splitHead, splitRows(mates, 'partner'), 'stack')}</section>
     <section><h2>Against Each Opponent</h2>${table(splitHead, splitRows(opps, 'opponent'), 'stack')}</section>
-    ${(() => {
-      const pg = playerPages(ms.map((m) => DB.rm.get(m.id)))[pid];
-      const one = (page) => gtable(pageColumns(page).filter((c) => c.h !== 'G'), [{ label: '', x: pg }], { first: '' });
-      const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['smash', 'Smashes', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS]].filter(([k]) => pg[k].count);
-      return `<section><h2>Serving</h2>${one('serving')}</section><section><h2>Returning</h2>${one('returning')}</section>
-        ${kinds.length ? `<section><h2>Other Shots</h2>${gtable(shotCols((x) => x.b, ALL_LOCS, { rallies: true }), kinds.map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { b: pg[k] } })), { first: 'Shot' })}</section>` : ''}`;
-    })()}
-    <section><h2>3rd Shots</h2>${(() => {
-      const t3 = playerPages(ms.map((m) => DB.rm.get(m.id)))[pid].third;
-      const cols = pageColumns('third').slice(1); // the row label is the type
-      return gtable(cols, THIRD_TYPES.filter(([t]) => t !== 'lob' || t3.lob.count).map(([t, label]) => ({ label: `<span class="typ">${label}</span>`, x: { t: t3, type: t }, attrs: t === 'all' ? 'class="grpend"' : '' })), { first: 'Type' });
-    })()}</section>
-    <section><h2>How Rallies Ended</h2><p class="lead">Rallies that ended on this player: clean winners, and errors by kind. Errors total includes serve faults and violations.</p>${table(['', N('')], [
-        tr(['Winners', n(s.endings.winners)]), tr(['Errors (missed shots)', n(s.endings.errors)]),
-        tr(['Serve faults', n(s.endings.serveFaults)]), tr(['Kitchen violations', n(s.endings.kitchenViolations)]), tr(['Two-bounce violations', n(s.endings.twoBounceViolations)]), tr(['Other violations', n(s.endings.otherViolations)]),
-        tr(['<b>Errors total</b>', n(`<b>${s.endings.errorTotal}</b>`)]),
-      ])}<h3>E Location</h3><div class="bars">${MISS_LOCATIONS.map((l) => `<div class="bar"><span>${LOC[l]}</span><div class="track"><div class="fill" style="width:${(s.endings.missesByLocation[l] / locMax) * 100}%"></div></div><span class="n num">${s.endings.missesByLocation[l]}</span></div>`).join('')}</div></section>
-    <section><h2>Forehand and Backhand</h2><p class="lead">#, W and E on each wing. W is a clean winner; E is a miss on that shot.</p>${table(['Shot', N('FH #'), N('FH W'), N('FH E'), N('BH #'), N('BH W'), N('BH E')], cats.map((c) => tr([CAT[c], n(cell(c, 'forehand').shots), n(cell(c, 'forehand').winners), n(cell(c, 'forehand').errors), n(cell(c, 'backhand').shots), n(cell(c, 'backhand').winners), n(cell(c, 'backhand').errors)])))}</section>
-    <section><h2>Left and Right Court</h2><p class="lead">Where the player stood at contact, relative to their partner. Started ${s.ralliesByStartSide.left} rallies on the left and ${s.ralliesByStartSide.right} on the right.</p>${table(['Shot', N('LC #'), N('LC W'), N('LC E'), N('RC #'), N('RC W'), N('RC E')], cats.map((c) => tr([CAT[c], n(cell(c, 'left').shots), n(cell(c, 'left').winners), n(cell(c, 'left').errors), n(cell(c, 'right').shots), n(cell(c, 'right').winners), n(cell(c, 'right').errors)])))}</section>
+    ${playerStatSections(pid, ms)}
   </div></div>`;
 }
 
@@ -1388,6 +1453,15 @@ view.addEventListener('click', (ev) => {
     ui.sort = { page, col, dir: cur ? -cur.dir : (col === 'name' ? 1 : -1) };
     route(); return;
   }
+  const pdn = ev.target.closest('[data-pdrill]');
+  if (pdn) {
+    const pid = location.hash.replace(/^#player-/, '');
+    ui.pdrill = { pid, path: pdn.dataset.pdrill, flt: pdn.dataset.pflt, sec: pdn.dataset.sec, label: pdn.dataset.label || '', cur: null };
+    route();
+    document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (ev.target.dataset.pdrillclose) { ui.pdrill = null; route(); return; }
   const pt0 = ev.target.closest('[data-ptab]');
   if (pt0) { ui.playerTab = pt0.dataset.ptab; route(); return; }
   const pp = ev.target.closest('[data-pp]');
@@ -1420,6 +1494,11 @@ view.addEventListener('click', (ev) => {
   }
   const j = ev.target.closest('.jump');
   if (j) {
+    // Player-page plays come from many matches: switch the video to this play's match first.
+    if (j.dataset.mid && ui.pdrill && j.dataset.mid !== (ui.pdrill.cur ?? document.querySelector('.drill-v video, .drill-v #vid')?.dataset?.mid)) {
+      const firstMid = document.querySelector('.drill .jump[data-mid]')?.dataset.mid;
+      if (j.dataset.mid !== (ui.pdrill.cur ?? firstMid)) { ui.pdrill.cur = j.dataset.mid; route(); }
+    }
     const v = document.getElementById('vid');
     const t = Number(j.dataset.t);
     const lead = j.dataset.lead != null ? Number(j.dataset.lead) : 1;

@@ -215,6 +215,8 @@ th.n .sortb{align-items:flex-end}
 .drill-v{position:sticky;top:8px}
 .dr{display:grid;grid-template-columns:auto 110px minmax(0,1fr) minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:4px 0;border-top:1px solid var(--line);font-size:13px}
 @media(max-width:700px){.dr{grid-template-columns:auto auto minmax(0,1fr) auto}.dr>span:nth-of-type(3){display:none}}
+.dr.pd,.drill-g .dr.pd{grid-template-columns:auto auto minmax(0,1fr) auto}
+.dr.pd .num{white-space:nowrap}
 .dr .jump{margin:0;min-height:32px;padding:3px 10px;font-size:13px}
 .dr .mini{text-decoration:none;min-height:28px;display:inline-flex;align-items:center}
 @media(max-width:900px){.drill-g{grid-template-columns:1fr}.drill-v{order:-1;position:static}}

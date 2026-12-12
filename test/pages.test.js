@@ -75,3 +75,20 @@ test('volley/bounce filter: untagged shots 2 and 3 count as bounce, the serve as
   const one = [replayMatch(m)];
   assert.equal(playerPages(one, { contact: 'volley' })[s.hitter].dink.count, 1);
 });
+
+test('player drill-down: every number has exactly that many plays', () => {
+  for (const filters of [{}, { wing: 'forehand' }, { side: 'left' }]) {
+    const out = playerPages(rms.slice(0, 4), filters, { collect: 'P2' });
+    const x = out.P2;
+    const walk = (o, pre = '') => Object.entries(o).flatMap(([k, v]) => {
+      const p = pre ? `${pre}.${k}` : k;
+      if (!pre && ['prog', 'matches', 'games', 'matchWins', 'matchLosses', 'gameWins', 'gameLosses', 'pf', 'pa'].includes(k)) return [];
+      return typeof v === 'number' ? [[p, v]] : v && typeof v === 'object' ? walk(v, p) : [];
+    });
+    let checked = 0;
+    for (const [p, v] of walk(x)) { assert.equal(out.plays.get(p)?.length ?? 0, v, `${JSON.stringify(filters)} ${p}`); checked += v > 0; }
+    assert.ok(checked > 30);
+    // Shot-level plays point at a shot hit by the player (or the error shot after the last good one).
+    for (const it of out.plays.get('dink.count')) assert.equal(it.entry.rally.shots[it.shot - 1].hitter, 'P2');
+  }
+});

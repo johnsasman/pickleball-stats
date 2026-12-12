@@ -29,10 +29,13 @@ function blank() {
     matches: new Set(), games: 0, matchWins: 0, matchLosses: 0, gameWins: 0, gameLosses: 0, pf: 0, pa: 0,
     ralliesWon: 0, ralliesLost: 0, serveRallies: { won: 0, lost: 0 }, returnRallies: { won: 0, lost: 0 },
     lsWins: 0, winners: 0, bodyBags: 0, errors: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0,
+    // Rallies lost on this player, by kind (all are in errors), and where the misses went.
+    endBy: { error: 0, serve_fault: 0, kitchen_violation: 0, two_bounce_violation: 0, other_violation: 0 }, eLocAll: locs(),
     serving: block([2, 7]),
     returning: block([2, 7]),
-    third: Object.fromEntries(['all', 'drop', 'drive', 'lob'].map((t) => [t, block([3, 9])])),
+    third: Object.fromEntries(['all', 'drop', 'drive', 'lob', 'untyped'].map((t) => [t, block([3, 9])])),
     ...Object.fromEntries(SHOT_KINDS.map((k) => [k, block()])),
+    other: block(), // shots 3+ with no type yet
     prog: emptyProgression(),
   };
 }
@@ -45,7 +48,13 @@ const keep = (shot, f) => !!shot && (!f.wing || shot.wing === f.wing) && (!f.sid
   && (!f.contact || contactOf(shot, kOf.get(shot)) === f.contact);
 
 // replayed: [{match, games:[{finalScore, winnerTeam, rallies:[{rally, derived}]}], gamesWon}]
-export function playerPages(replayed, filters = {}) {
+// opts.collect = pid: also return, for that player, the plays behind every number ("drill-down"): a map from a
+// number's path (e.g. 'serving.w', 'dink.count', 'third.drop.ends.5', 'endBy.error') to a list of
+// { rm, entry, shot } (shot: 1-based number, 0 = the whole rally). Lists are found by comparing the player's
+// numbers before and after each rally, so a list always has exactly as many plays as its number.
+export function playerPages(replayed, filters = {}, opts = {}) {
+  const collect = opts.collect ?? null;
+  const plays = new Map();
   const P = new Map();
   const get = (pid) => { if (!P.has(pid)) P.set(pid, blank()); return P.get(pid); };
   const filtering = !!(filters.wing || filters.side || filters.contact);
@@ -73,6 +82,7 @@ export function playerPages(replayed, filters = {}) {
         const N = r.lastGoodShot;
         const e = r.ending || {};
         const missShot = MISS_ENDINGS.has(e.type) && e.type !== 'serve_fault' ? shots[N] : null; // the shot that missed
+        const before = collect ? flat(get(collect)) : null;
         // Results
         for (const pid of everyone) {
           const x = get(pid);
@@ -89,7 +99,7 @@ export function playerPages(replayed, filters = {}) {
           const shot = e.type === 'winner' ? shots[N - 1] : e.type === 'serve_fault' ? shots[0] : missShot ?? shots[N];
           if (!filtering || keep(shot, filters)) {
             if (e.type === 'winner') { x.winners += 1; if (e.bodyBag) x.bodyBags += 1; }
-            if (LOSING_ENDINGS.has(e.type)) x.errors += 1;
+            if (LOSING_ENDINGS.has(e.type)) { x.errors += 1; x.endBy[e.type] += 1; if (MISS_ENDINGS.has(e.type) && e.missLocation) x.eLocAll[e.missLocation] += 1; }
             if (VIOLATIONS.has(e.type)) x.violations += 1;
           }
         }
@@ -122,8 +132,8 @@ export function playerPages(replayed, filters = {}) {
           addHit(x.prog, h);
           if (h.k === 1) tally(x.serving, h, h.hitter);
           if (h.k === 2) returnHit = h;
-          if (h.k === 3) { tally(x.third.all, h, h.hitter); if (x.third[h.shot?.type]) tally(x.third[h.shot.type], h, h.hitter); }
-          if (h.k >= 3 && SHOT_KINDS.includes(h.shot?.type)) tally(x[h.shot.type], h, h.hitter);
+          if (h.k === 3) { tally(x.third.all, h, h.hitter); tally(x.third[['drop', 'drive', 'lob'].includes(h.shot?.type) ? h.shot.type : 'untyped'], h, h.hitter); }
+          if (h.k >= 3) tally(SHOT_KINDS.includes(h.shot?.type) ? x[h.shot.type] : x.other, h, h.hitter);
         }
         for (const [B, won] of inRally) { B.rallies += 1; if (won) B.ultW += 1; }
         // Returning: # is serves that landed in (returns faced), so an untouched ace still counts against the returner
@@ -148,8 +158,51 @@ export function playerPages(replayed, filters = {}) {
         if (s3?.hitter != null && N >= 3 && keep(s3, filters)) {
           for (const t of ['all', s3.type]) { const T = get(s3.hitter).third[t]; if (T) T.ends[bucket(N, 3, 9)] += 1; }
         }
+        if (collect) {
+          const after = flat(get(collect));
+          for (const [path, v] of after) {
+            const n = v - (before.get(path) ?? 0);
+            if (n > 0) addPlays(plays, path, n, { rm, entry: { rally: r, derived: d }, collect, shots, N, e, filters });
+          }
+        }
       }
     }
   }
-  return Object.fromEntries([...P].map(([pid, x]) => [pid, { ...x, matches: x.matches.size }]));
+  const out = Object.fromEntries([...P].map(([pid, x]) => [pid, { ...x, matches: x.matches.size }]));
+  if (collect) out.plays = plays;
+  return out;
+}
+
+// Every numeric leaf of a player's block: path -> value. Skips the progression block and results-only fields.
+const SKIP = new Set(['prog', 'matches', 'games', 'matchWins', 'matchLosses', 'gameWins', 'gameLosses', 'pf', 'pa']);
+function flat(x, pre = '', out = new Map()) {
+  for (const [k, v] of Object.entries(x)) {
+    if (!pre && SKIP.has(k)) continue;
+    const p = pre ? `${pre}.${k}` : k;
+    if (typeof v === 'number') out.set(p, v);
+    else if (v && typeof v === 'object' && !(v instanceof Set)) flat(v, p, out);
+  }
+  return out;
+}
+// Which shot of the rally a number is about, from the last part of its path.
+function addPlays(plays, path, n, { rm, entry, collect, shots, N, e, filters }) {
+  const parts = path.split('.');
+  const leaf = parts.at(-1);
+  const base = parts[0];
+  const errShot = e.type === 'serve_fault' ? 1 : N + 1;
+  let list;
+  if (parts.includes('ends') || ['rallies', 'ultW', 'ralliesWon', 'ralliesLost', 'won', 'lost'].includes(leaf)) list = [0];
+  else if (['w', 'oe', 'winners', 'lsWins', 'bodyBags'].includes(leaf)) list = [N];
+  else if (leaf === 'e' || parts.includes('eLoc') || parts.includes('eLocAll') || base === 'endBy' || ['errors', 'violations'].includes(leaf)) list = [errShot];
+  else if (leaf === 'setupErrors') list = [N - 1];
+  else if (leaf === 'erne' || leaf === 'atp') list = shots.flatMap((s, i) => (s.hitter === collect && s.special === leaf && keep(s, filters) ? [i + 1] : []));
+  else if (leaf === 'count') {
+    const k = base === 'serving' ? 1 : base === 'returning' ? 2 : base === 'third' ? 3 : null;
+    list = k ? [k] : shots.flatMap((s, i) => (i >= 2 && s.hitter === collect && (base === 'other' ? !SHOT_KINDS.includes(s.type) : s.type === base) && keep(s, filters) ? [i + 1] : []));
+    // An error credited without a recorded contact still counts as a hit: show it at its shot number.
+    while (list.length < n) list.push(errShot);
+  } else list = [0];
+  const arr = plays.get(path) ?? [];
+  for (let i = 0; i < n; i++) arr.push({ rm, entry, shot: list[Math.min(i, list.length - 1)] ?? 0 });
+  plays.set(path, arr);
 }
