@@ -277,3 +277,12 @@ body.bigvid{overflow:hidden}
 @media(max-width:700px){.vov:has(.vedit){position:static;margin-top:6px}.vov .vedit{background:#1f1230;width:100%}}
 /* Big mode on a PC: larger shot label (the edit panel keeps its size) */
 @media(min-width:900px){.vwrap.big .vov{top:14px;left:14px}.vwrap.big .vlab{font-size:22px;padding:8px 16px;border-radius:12px;gap:4px 14px}}
+/* Zoom: the frame clips the scaled video; touch pans/pinches go to our handler, not the page */
+.vstage{overflow:hidden;touch-action:pan-y}
+.vstage.zoomed{touch-action:none;cursor:grab}
+.vstage.zoomed video{cursor:grab}
+.vzl{position:absolute;right:8px;bottom:8px;background:rgba(20,11,29,.62);color:#fff;border-radius:6px;padding:2px 8px;font:600 12px Inter,system-ui,sans-serif;pointer-events:none}
+.vscrub{width:100%;margin:6px 0 0;accent-color:var(--purple)}
+.vwrap.big .vscrub{accent-color:var(--gold)}
+.vctl .vgl{font-style:normal;font-size:12px;color:var(--muted);align-self:center;margin-right:2px}
+.vwrap.big .vgl{color:#bba9d6}

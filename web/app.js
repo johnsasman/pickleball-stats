@@ -130,13 +130,18 @@ async function saveOwner() {
 // ---------- match view ----------
 // The match video, played inside the app (streamed from Drive through sw.js), else a link to it in Drive.
 // ---------- video player: skip, speed, frame step, big mode, and an overlay that names (and edits) the shot playing ----------
-ui.rate = 1; ui.ovOn = true; ui.bigVid = false; ui.ovEdit = null;
+ui.rate = 1; ui.ovOn = true; ui.bigVid = false; ui.ovEdit = null; ui.zoom = { z: 1, tx: 0, ty: 0 };
+ui.skipDead = (() => { try { return localStorage.getItem('pbs-skipdead') === '1'; } catch { return false; } })();
+const PAD_BEFORE = 1.5; const PAD_AFTER = 2;   // breathing room kept around each rally when skipping dead time
 const RATES = [0.25, 0.5, 0.75, 1];
 function vplayer(m, videoHtml) {
   const b = (vc, label, title, on) => `<button class="vbtn${on ? ' on' : ''}" data-vc="${vc}" title="${title}"${on != null ? ` aria-pressed="${!!on}"` : ''}>${label}</button>`;
-  return `<div class="vwrap${ui.bigVid ? ' big' : ''}" data-mid="${esc(m.id)}"><div class="vstage">${videoHtml}<div class="vov" id="vov"></div></div>
-    <div class="vctl">${b('back', '↺ 5s', 'Back 5 seconds (← key)')}${b('fwd', '5s ↻', 'Ahead 5 seconds (→ key)')}${b('fb', '◂ frame', 'Back one frame (, key)')}${b('ff', 'frame ▸', 'Ahead one frame (. key)')}
-      <span class="vsp">${RATES.map((r) => b(`rate:${r}`, `${r}×`, `Play at ${r}× speed`, ui.rate === r)).join('')}</span>
+  return `<div class="vwrap${ui.bigVid ? ' big' : ''}" data-mid="${esc(m.id)}"><div class="vstage">${videoHtml}<div class="vov" id="vov"></div><div class="vzl" id="vzl" hidden></div></div>
+    <input type="range" class="vscrub" id="vscrub" min="0" max="1000" value="0" aria-label="Video position"${ui.zoom.z > 1 ? '' : ' hidden'}>
+    <div class="vctl">${b('play', '▶︎ / ❚❚', 'Play or pause (space)')}${b('back', '↺ 5s', 'Back 5 seconds (← key)')}${b('fwd', '5s ↻', 'Ahead 5 seconds (→ key)')}${b('fb', '◂ frame', 'Back one frame (, key)')}${b('ff', 'frame ▸', 'Ahead one frame (. key)')}
+      <span class="vsp"><i class="vgl">Speed</i>${RATES.map((r) => b(`rate:${r}`, `${r}×`, `Play at ${r}× speed`, ui.rate === r)).join('')}</span>
+      <span class="vsp"><i class="vgl">Zoom</i>${[1, 2, 3].map((z) => b(`zoom:${z}`, `${z}×`, z === 1 ? 'No zoom' : `Zoom ${z}× (drag to move; pinch or scroll wheel also zooms)`, Math.round(ui.zoom.z * 10) === z * 10)).join('')}</span>
+      ${ui.review ? '' : b('skip', 'Skip dead time', `Jump over the time between rallies, keeping ${PAD_BEFORE} s before each serve and ${PAD_AFTER} s after the last hit`, ui.skipDead)}
       ${b('info', 'Info', 'Show the shot details on the video; tap them to edit', ui.ovOn)}${b('big', ui.bigVid ? 'Exit big' : 'Big', ui.bigVid ? 'Back to the page (Esc)' : 'Fill the screen and keep the shot details')}</div></div>`;
 }
 const TYPE_SHORT = { drive: 'Dv', drop: 'Dp', lob: 'Lb', dink: 'Dk', speedup: 'SU', smash: 'Sm', reset: 'RS' };
@@ -241,9 +246,65 @@ function vctl(btn) {
   const c = btn.dataset.vc;
   if (c === 'info') { ui.ovOn = !ui.ovOn; if (!ui.ovOn) ui.ovEdit = null; route(); return; }
   if (c === 'big') { ui.bigVid = !ui.bigVid; route(); return; }
+  if (c === 'skip') { ui.skipDead = !ui.skipDead; try { localStorage.setItem('pbs-skipdead', ui.skipDead ? '1' : '0'); } catch {} route(); return; }
+  if (c.startsWith('zoom:')) { const z = Number(c.slice(5)); const st = btn.closest('.vwrap')?.querySelector('.vstage'); setZoom(z, st ? st.clientWidth / 2 : 0, st ? st.clientHeight / 2 : 0, true); route(); return; }
+  if (c === 'play' && v?.tagName === 'VIDEO') { if (v.paused) v.play().catch(() => {}); else v.pause(); return; }
   if (c.startsWith('rate:')) { ui.rate = Number(c.slice(5)); if (v?.tagName === 'VIDEO') { v.playbackRate = ui.rate; v.defaultPlaybackRate = ui.rate; } route(); return; }
   if (v?.tagName !== 'VIDEO') return;
   vstep(v, c);
+}
+// Rally windows with breathing room, in time order, for skipping dead time.
+function rallyWindows(mid) {
+  const rm = DB.rm.get(mid);
+  if (!rm) return [];
+  const w = [];
+  for (const gm of rm.games) for (const { rally: r } of gm.rallies) {
+    const ts = (r.shots ?? []).map((x) => Number(x.t)).filter(Number.isFinite);
+    const a = Number.isFinite(Number(r.tStart)) && r.tStart != null ? Number(r.tStart) : ts[0];
+    const z = Math.max(...ts, Number.isFinite(Number(r.tEnd)) && r.tEnd != null ? Number(r.tEnd) : -Infinity);
+    if (Number.isFinite(a) && Number.isFinite(z)) w.push([a - PAD_BEFORE, z + PAD_AFTER]);
+  }
+  return w.sort((p, q) => p[0] - q[0]);
+}
+function skipDeadTime(v) {
+  if (!ui.skipDead || ui.review || v.paused || v.seeking) return;
+  const mid = v.closest('.vwrap')?.dataset.mid;
+  const now = v.currentTime;
+  const w = rallyWindows(mid);
+  if (!w.length || w.some(([a, z]) => now >= a && now < z)) return;
+  const next = w.find(([a]) => a > now);
+  if (next) v.currentTime = next[0];
+}
+// Zoom: the video is scaled inside its frame; drag (or one finger) moves it, the wheel or a pinch zooms around that point.
+function applyZoom() {
+  const v = document.querySelector('video#vid'); const st = v?.closest('.vstage');
+  if (!v || !st || v.tagName !== 'VIDEO') return;
+  const { z, tx, ty } = ui.zoom;
+  v.style.transformOrigin = '0 0';
+  v.style.transform = z > 1 ? `translate(${tx}px, ${ty}px) scale(${z})` : '';
+  // Native controls would be scaled out of view, so while zoomed our own buttons and the slider take over.
+  if (z > 1) v.removeAttribute('controls'); else v.setAttribute('controls', '');
+  st.classList.toggle('zoomed', z > 1);
+  const sc = document.getElementById('vscrub'); if (sc) sc.hidden = z <= 1;
+  const zl = document.getElementById('vzl'); if (zl) { zl.hidden = z <= 1; zl.textContent = `${z.toFixed(1)}×`; }
+}
+function setZoom(z, cx, cy, absolute) {
+  const st = document.querySelector('.vstage');
+  const W = st?.clientWidth ?? 0; const H = st?.clientHeight ?? 0;
+  const Z = ui.zoom;
+  const nz = Math.min(4, Math.max(1, absolute ? z : Z.z * z));
+  // Keep the point under (cx, cy) fixed while zooming.
+  let tx = cx - ((cx - Z.tx) / Z.z) * nz; let ty = cy - ((cy - Z.ty) / Z.z) * nz;
+  tx = Math.min(0, Math.max(W - W * nz, tx)); ty = Math.min(0, Math.max(H - H * nz, ty));
+  ui.zoom = nz <= 1.01 ? { z: 1, tx: 0, ty: 0 } : { z: nz, tx, ty };
+  applyZoom();
+}
+function panZoom(dx, dy) {
+  const st = document.querySelector('.vstage'); const Z = ui.zoom;
+  if (!st || Z.z <= 1) return;
+  const W = st.clientWidth; const H = st.clientHeight;
+  Z.tx = Math.min(0, Math.max(W - W * Z.z, Z.tx + dx)); Z.ty = Math.min(0, Math.max(H - H * Z.z, Z.ty + dy));
+  applyZoom();
 }
 function vstep(v, c) {
   const F = 1 / 30;
@@ -1542,13 +1603,14 @@ function route() {
   if (vv) { if (vv.playbackRate !== ui.rate) vv.playbackRate = ui.rate; vv.defaultPlaybackRate = ui.rate; }
   document.body.classList.toggle('bigvid', !!document.querySelector('.vwrap.big'));
   updateOverlay();
+  applyZoom();
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
 }
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#review-')) ui.review = null;
-  ui.game = null; ui.ovEdit = null; ui.bigVid = false;
+  ui.game = null; ui.ovEdit = null; ui.bigVid = false; ui.zoom = { z: 1, tx: 0, ty: 0 };
   ui.playerFilter = { partner: '', opponent: '', setting: '' };
   route();
   window.scrollTo(0, 0);
@@ -1649,9 +1711,62 @@ view.addEventListener('click', (ev) => {
 for (const evn of ['timeupdate', 'seeked', 'loadedmetadata']) view.addEventListener(evn, (ev) => {
   if (ev.target.id !== 'vid') return;
   if (evn === 'loadedmetadata' && ev.target.playbackRate !== ui.rate) ev.target.playbackRate = ui.rate;
+  if (evn === 'timeupdate') skipDeadTime(ev.target);
+  const sc = document.getElementById('vscrub');
+  if (sc && ev.target.duration) sc.value = String(Math.round((ev.target.currentTime / ev.target.duration) * 1000));
   updateOverlay();
 }, true);
 view.addEventListener('play', (ev) => { if (ev.target.id === 'vid' && ui.ovEdit) { ui.ovEdit = null; updateOverlay(); } }, true);
+view.addEventListener('input', (ev) => {
+  if (ev.target.id !== 'vscrub') return;
+  const v = document.querySelector('video#vid');
+  if (v?.duration) v.currentTime = (Number(ev.target.value) / 1000) * v.duration;
+});
+// Zoom gestures on the video frame: wheel (PC), pinch (phone), drag to move when zoomed.
+const ptrs = new Map(); let pinch0 = null;
+view.addEventListener('wheel', (ev) => {
+  const st = ev.target.closest?.('.vstage');
+  if (!st || ev.target.closest('.vov')) return;
+  if (ui.zoom.z <= 1 && ev.deltaY > 0) return;
+  ev.preventDefault();
+  const r = st.getBoundingClientRect();
+  setZoom(Math.exp(-ev.deltaY * 0.0015), ev.clientX - r.left, ev.clientY - r.top);
+  syncZoomButtons();
+}, { passive: false });
+view.addEventListener('pointerdown', (ev) => {
+  const st = ev.target.closest?.('.vstage');
+  if (!st || ev.target.closest('.vov')) return;
+  ptrs.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY });
+  if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), z: ui.zoom.z }; }
+});
+view.addEventListener('pointermove', (ev) => {
+  const p = ptrs.get(ev.pointerId);
+  if (!p) return;
+  const st = document.querySelector('.vstage'); const r = st?.getBoundingClientRect();
+  const dx = ev.clientX - p.x; const dy = ev.clientY - p.y;
+  p.x = ev.clientX; p.y = ev.clientY;
+  if (ptrs.size === 2 && pinch0 && r) {
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    setZoom((pinch0.z * d) / Math.max(1, pinch0.d) / ui.zoom.z, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+  } else if (ptrs.size === 1 && ui.zoom.z > 1) panZoom(dx, dy);
+});
+const ptrEnd = (ev) => {
+  const p = ptrs.get(ev.pointerId);
+  ptrs.delete(ev.pointerId);
+  if (ptrs.size < 2) { if (pinch0) syncZoomButtons(); pinch0 = null; }
+  // A tap (no drag) on the zoomed video plays or pauses it, since its own controls are hidden then.
+  if (p && ui.zoom.z > 1 && Math.hypot(ev.clientX - p.x0, ev.clientY - p.y0) < 6 && ev.type === 'pointerup') {
+    const v = document.querySelector('video#vid'); if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); }
+  }
+};
+view.addEventListener('pointerup', ptrEnd); view.addEventListener('pointercancel', ptrEnd);
+function syncZoomButtons() {
+  for (const bt of document.querySelectorAll('[data-vc^="zoom:"]')) {
+    const on = Math.round(ui.zoom.z * 10) === Number(bt.dataset.vc.slice(5)) * 10;
+    bt.classList.toggle('on', on); bt.setAttribute('aria-pressed', String(on));
+  }
+}
 document.addEventListener('keydown', (ev) => {
   const v = document.querySelector('video#vid');
   if (!v || v.tagName !== 'VIDEO' || ev.metaKey || ev.ctrlKey || ev.altKey || ev.target.closest?.('input, select, textarea')) return;
@@ -1659,6 +1774,11 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && ui.bigVid) { ui.bigVid = false; route(); }
   else if (ev.key === 'ArrowLeft') { ev.preventDefault(); vstep(v, 'back'); }
   else if (ev.key === 'ArrowRight') { ev.preventDefault(); vstep(v, 'fwd'); }
+  else if (ev.key === '+' || ev.key === '=' || ev.key === '-' || ev.key === '0') {
+    const st = v.closest('.vstage');
+    if (ev.key === '0') setZoom(1, 0, 0, true); else setZoom(ev.key === '-' ? 1 / 1.25 : 1.25, (st?.clientWidth ?? 0) / 2, (st?.clientHeight ?? 0) / 2);
+    syncZoomButtons();
+  }
   else if (ev.key === ',') vstep(v, 'fb');
   else if (ev.key === '.') vstep(v, 'ff');
   else if (ev.key === ' ' && onPage) { ev.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
