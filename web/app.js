@@ -165,7 +165,8 @@ function ovFind(list, now) {
 }
 function ovHtml(m, it) {
   const s = it.s; const n = it.k + 1; const d = it.d;
-  const bits = [`Shot ${n}${n === 1 ? ' (serve)' : n === 2 ? ' (return)' : ''}`, s.hitter ? firstName(s.hitter) : '? hitter', s.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s.type ? TYPE_FULL[s.type] : '', s.courtSide ? (s.courtSide === 'left' ? 'Left' : 'Right') : '', n >= 2 ? (contactOf(s, n) === 'volley' ? 'Volley' : contactOf(s, n) === 'bounce' ? 'Bounce' : '') : '', s.special === 'atp' ? 'ATP' : s.special === 'erne' ? 'Erne' : '', s.netCord ? 'Net cord' : ''].filter(Boolean);
+  const cv = n >= 2 ? contactOf(s, n) : null;
+  const bits = [`Shot ${n}${n === 1 ? ' (serve)' : n === 2 ? ' (return)' : ''}`, s.hitter ? firstName(s.hitter) : '? hitter', s.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s.courtSide ? (s.courtSide === 'left' ? 'LC' : 'RC') : '', s.type ? TYPE_SHORT[s.type] : '', cv === 'volley' ? 'V' : cv === 'bounce' ? 'B' : '', s.special === 'atp' ? 'A' : '', s.special === 'erne' ? 'E' : '', s.netCord ? 'N' : ''].filter(Boolean);
   const head = `<span class="vh">G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span>`;
   const E = ui.ovEdit;
   if (!E || E.mid !== m.id) return `<button class="vlab" data-ov="open" title="Tap to pause and edit this shot">${head}<span>${bits.join(' · ')}</span><span class="ved">✎</span></button>`;
