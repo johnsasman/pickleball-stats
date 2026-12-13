@@ -110,6 +110,17 @@ def make_proxy(src: str, dst: str, height: int = 720):
     )
 
 
+def video_fps(path: str) -> float | None:
+    """Frame rate of the playback copy, so the app's frame-step buttons move exactly one frame."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                              "-of", "csv=p=0", path], capture_output=True, text=True, check=True).stdout.strip()
+        a, b = out.split("/") if "/" in out else (out, "1")
+        return round(float(a) / float(b), 3) if float(b) else None
+    except Exception:
+        return None
+
+
 def check_answer_key(match: dict) -> str | None:
     key = (match.get("answerKey") or {}).get("scores")
     if not key:
@@ -190,7 +201,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             from .identity import label_looks
             log(f"Telling partners apart by appearance: {label_looks(clips)}", logf)
         match, summary = infer_match(clips, setup, ip)
-        match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4"}
+        match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4", "fps": video_fps(proxy)}
         match["processing"] = {
             "version": __version__, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "seconds": round(time.time() - t0), "vision": not args.no_vision,

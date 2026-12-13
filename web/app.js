@@ -318,7 +318,9 @@ function panZoom(dx, dy) {
   applyZoom();
 }
 function vstep(v, c) {
-  const F = 1 / 30;
+  // One frame: the notebook records the playback copy's frame rate; iPhone 60 fps video is the default.
+  const fps = Number(DB.rm.get(v.closest('.vwrap')?.dataset.mid)?.match.video?.fps) || 60;
+  const F = 1 / fps;
   if (c === 'back') v.currentTime = Math.max(0, v.currentTime - 5);
   else if (c === 'fwd') v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 5);
   else if (c === 'fb' || c === 'ff') { v.pause(); v.currentTime = Math.max(0, v.currentTime + (c === 'fb' ? -F : F)); }
