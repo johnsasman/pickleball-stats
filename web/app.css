@@ -275,3 +275,5 @@ body.bigvid{overflow:hidden}
 @media(max-width:600px){.vctl .vbtn{padding:4px 8px;font-size:12px;min-height:36px}.vctl .vsp{margin:0}}
 /* Phones: the edit panel sits under the video instead of covering it */
 @media(max-width:700px){.vov:has(.vedit){position:static;margin-top:6px}.vov .vedit{background:#1f1230;width:100%}}
+/* Big mode on a PC: larger shot label (the edit panel keeps its size) */
+@media(min-width:900px){.vwrap.big .vov{top:14px;left:14px}.vwrap.big .vlab{font-size:22px;padding:8px 16px;border-radius:12px;gap:4px 14px}}
