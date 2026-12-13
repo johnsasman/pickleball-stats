@@ -286,3 +286,8 @@ body.bigvid{overflow:hidden}
 .vwrap.big .vscrub{accent-color:var(--gold)}
 .vctl .vgl{font-style:normal;font-size:12px;color:var(--muted);align-self:center;margin-right:2px}
 .vwrap.big .vgl{color:#bba9d6}
+.vscrubrow{display:flex;align-items:center;gap:8px;margin-top:6px}
+.vscrubrow[hidden]{display:none}
+.vscrubrow .vscrub{flex:1;margin:0;height:28px}
+.vtime{font-size:15px;white-space:nowrap;color:var(--muted)}
+.vwrap.big .vtime{color:#ddd}

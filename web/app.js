@@ -137,8 +137,8 @@ const RATES = [0.25, 0.5, 0.75, 1];
 function vplayer(m, videoHtml) {
   const b = (vc, label, title, on) => `<button class="vbtn${on ? ' on' : ''}" data-vc="${vc}" title="${title}"${on != null ? ` aria-pressed="${!!on}"` : ''}>${label}</button>`;
   return `<div class="vwrap${ui.bigVid ? ' big' : ''}" data-mid="${esc(m.id)}"><div class="vstage">${videoHtml}<div class="vov" id="vov"></div><div class="vzl" id="vzl" hidden></div></div>
-    <input type="range" class="vscrub" id="vscrub" min="0" max="1000" value="0" aria-label="Video position"${ui.zoom.z > 1 ? '' : ' hidden'}>
-    <div class="vctl">${b('play', '▶︎ / ❚❚', 'Play or pause (space)')}${b('back', '↺ 5s', 'Back 5 seconds (← key)')}${b('fwd', '5s ↻', 'Ahead 5 seconds (→ key)')}${b('fb', '◂ frame', 'Back one frame (, key)')}${b('ff', 'frame ▸', 'Ahead one frame (. key)')}
+    <div class="vscrubrow" id="vscrubrow"${ownControls() ? '' : ' hidden'}><input type="range" class="vscrub" id="vscrub" min="0" max="1000" value="0" aria-label="Video position"><span class="vtime num" id="vtime"></span></div>
+    <div class="vctl">${b('play', '▶︎ / ❚❚', 'Play or pause (space; on a phone you can also tap the video)')}${b('back', '↺ 5s', 'Back 5 seconds (← key)')}${b('fwd', '5s ↻', 'Ahead 5 seconds (→ key)')}${b('fb', '◂ frame', 'Back one frame (, key)')}${b('ff', 'frame ▸', 'Ahead one frame (. key)')}
       <span class="vsp"><i class="vgl">Speed</i>${RATES.map((r) => b(`rate:${r}`, `${r}×`, `Play at ${r}× speed`, ui.rate === r)).join('')}</span>
       <span class="vsp"><i class="vgl">Zoom</i>${[1, 2, 3].map((z) => b(`zoom:${z}`, `${z}×`, z === 1 ? 'No zoom' : `Zoom ${z}× (drag to move; pinch or scroll wheel also zooms)`, Math.round(ui.zoom.z * 10) === z * 10)).join('')}</span>
       ${ui.review ? '' : b('skip', 'Skip dead time', `Jump over the time between rallies, keeping ${PAD_BEFORE} s before each serve and ${PAD_AFTER} s after the last hit`, ui.skipDead)}
@@ -276,6 +276,16 @@ function skipDeadTime(v) {
   if (next) v.currentTime = next[0];
 }
 // Zoom: the video is scaled inside its frame; drag (or one finger) moves it, the wheel or a pinch zooms around that point.
+// On touch screens (iPhone) the built-in controls put a big play button and ±10 s icons over a paused video and dim it,
+// so there the video has no built-in controls: our buttons, the slider and a tap on the video run it instead.
+const touchScreen = () => window.matchMedia?.('(pointer: coarse)').matches;
+const ownControls = () => ui.zoom.z > 1 || touchScreen();
+const clock = (t) => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+function syncScrub(v) {
+  const sc = document.getElementById('vscrub'); const tl = document.getElementById('vtime');
+  if (sc && v?.duration) sc.value = String(Math.round((v.currentTime / v.duration) * 1000));
+  if (tl && v) tl.textContent = `${clock(v.currentTime)} / ${clock(v.duration)}`;
+}
 function applyZoom() {
   const v = document.querySelector('video#vid'); const st = v?.closest('.vstage');
   if (!v || !st || v.tagName !== 'VIDEO') return;
@@ -283,9 +293,10 @@ function applyZoom() {
   v.style.transformOrigin = '0 0';
   v.style.transform = z > 1 ? `translate(${tx}px, ${ty}px) scale(${z})` : '';
   // Native controls would be scaled out of view, so while zoomed our own buttons and the slider take over.
-  if (z > 1) v.removeAttribute('controls'); else v.setAttribute('controls', '');
+  if (ownControls()) v.removeAttribute('controls'); else v.setAttribute('controls', '');
   st.classList.toggle('zoomed', z > 1);
-  const sc = document.getElementById('vscrub'); if (sc) sc.hidden = z <= 1;
+  const row = document.getElementById('vscrubrow'); if (row) row.hidden = !ownControls();
+  syncScrub(v);
   const zl = document.getElementById('vzl'); if (zl) { zl.hidden = z <= 1; zl.textContent = `${z.toFixed(1)}×`; }
 }
 function setZoom(z, cx, cy, absolute) {
@@ -1712,8 +1723,7 @@ for (const evn of ['timeupdate', 'seeked', 'loadedmetadata']) view.addEventListe
   if (ev.target.id !== 'vid') return;
   if (evn === 'loadedmetadata' && ev.target.playbackRate !== ui.rate) ev.target.playbackRate = ui.rate;
   if (evn === 'timeupdate') skipDeadTime(ev.target);
-  const sc = document.getElementById('vscrub');
-  if (sc && ev.target.duration) sc.value = String(Math.round((ev.target.currentTime / ev.target.duration) * 1000));
+  syncScrub(ev.target);
   updateOverlay();
 }, true);
 view.addEventListener('play', (ev) => { if (ev.target.id === 'vid' && ui.ovEdit) { ui.ovEdit = null; updateOverlay(); } }, true);
@@ -1756,7 +1766,7 @@ const ptrEnd = (ev) => {
   ptrs.delete(ev.pointerId);
   if (ptrs.size < 2) { if (pinch0) syncZoomButtons(); pinch0 = null; }
   // A tap (no drag) on the zoomed video plays or pauses it, since its own controls are hidden then.
-  if (p && ui.zoom.z > 1 && Math.hypot(ev.clientX - p.x0, ev.clientY - p.y0) < 6 && ev.type === 'pointerup') {
+  if (p && ownControls() && Math.hypot(ev.clientX - p.x0, ev.clientY - p.y0) < 6 && ev.type === 'pointerup') {
     const v = document.querySelector('video#vid'); if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); }
   }
 };
