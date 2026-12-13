@@ -129,10 +129,131 @@ async function saveOwner() {
 
 // ---------- match view ----------
 // The match video, played inside the app (streamed from Drive through sw.js), else a link to it in Drive.
+// ---------- video player: skip, speed, frame step, big mode, and an overlay that names (and edits) the shot playing ----------
+ui.rate = 1; ui.ovOn = true; ui.bigVid = false; ui.ovEdit = null;
+const RATES = [0.25, 0.5, 0.75, 1];
+function vplayer(m, videoHtml) {
+  const b = (vc, label, title, on) => `<button class="vbtn${on ? ' on' : ''}" data-vc="${vc}" title="${title}"${on != null ? ` aria-pressed="${!!on}"` : ''}>${label}</button>`;
+  return `<div class="vwrap${ui.bigVid ? ' big' : ''}" data-mid="${esc(m.id)}"><div class="vstage">${videoHtml}<div class="vov" id="vov"></div></div>
+    <div class="vctl">${b('back', '↺ 5s', 'Back 5 seconds (← key)')}${b('fwd', '5s ↻', 'Ahead 5 seconds (→ key)')}${b('fb', '◂ frame', 'Back one frame (, key)')}${b('ff', 'frame ▸', 'Ahead one frame (. key)')}
+      <span class="vsp">${RATES.map((r) => b(`rate:${r}`, `${r}×`, `Play at ${r}× speed`, ui.rate === r)).join('')}</span>
+      ${b('info', 'Info', 'Show the shot details on the video; tap them to edit', ui.ovOn)}${b('big', ui.bigVid ? 'Exit big' : 'Big', ui.bigVid ? 'Back to the page (Esc)' : 'Fill the screen and keep the shot details')}</div></div>`;
+}
+const TYPE_SHORT = { drive: 'Dv', drop: 'Dp', lob: 'Lb', dink: 'Dk', speedup: 'SU', smash: 'Sm', reset: 'RS' };
+const TYPE_FULL = { drive: 'Drive', drop: 'Drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', smash: 'Smash', reset: 'Reset' };
+const firstName = (pid) => esc(DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid);
+// Shots of one match in time order. On the review page the rally being reviewed shows (and edits) the unsaved draft.
+function ovShots(mid) {
+  const rm = DB.rm.get(mid);
+  if (!rm) return [];
+  const R = ui.review?.matchId === mid && ui.review.draft ? ui.review : null;
+  const [rg, rr] = R ? R.queue[R.pos] ?? [] : [];
+  const out = [];
+  rm.games.forEach((gm, g) => gm.rallies.forEach(({ rally, derived }, r) => {
+    const draft = R && g === rg && r === rr;
+    const shots = draft ? R.draft.shots : rally.shots ?? [];
+    shots.forEach((s, k) => { if (s.t != null) out.push({ g, r, k, t: Number(s.t), s, d: derived, draft, n: shots.length }); });
+  }));
+  return out.sort((a, b) => a.t - b.t);
+}
+function ovFind(list, now) {
+  let cur = null;
+  for (const it of list) { if (it.t <= now + 0.1) cur = it; else break; }
+  if (!cur) return null;
+  const last = cur.k === cur.n - 1;
+  return now - cur.t > (last ? 2.5 : 4) ? null : cur;   // between rallies: show nothing
+}
+function ovHtml(m, it) {
+  const s = it.s; const n = it.k + 1; const d = it.d;
+  const bits = [`Shot ${n}${n === 1 ? ' (serve)' : n === 2 ? ' (return)' : ''}`, s.hitter ? firstName(s.hitter) : '? hitter', s.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s.type ? TYPE_FULL[s.type] : '', s.courtSide ? (s.courtSide === 'left' ? 'Left' : 'Right') : '', n >= 2 ? (contactOf(s, n) === 'volley' ? 'Volley' : contactOf(s, n) === 'bounce' ? 'Bounce' : '') : '', s.special === 'atp' ? 'ATP' : s.special === 'erne' ? 'Erne' : '', s.netCord ? 'Net cord' : ''].filter(Boolean);
+  const head = `<span class="vh">G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span>`;
+  const E = ui.ovEdit;
+  if (!E || E.mid !== m.id) return `<button class="vlab" data-ov="open" title="Tap to pause and edit this shot">${head}<span>${bits.join(' · ')}</span><span class="ved">✎</span></button>`;
+  const team = m.teams[teamOfShot(n, d.servingTeam)];
+  const c = (attrs, label, on, title = '', cls = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
+  const tg = (key, cur, a, b, la, lb) => `<button class="chip sm tg ${cur === a ? 'ta' : cur === b ? 'tb' : ''}" data-ov="cyc" data-key="${key}" data-a="${a}" data-b="${b}">${cur === a ? la : cur === b ? lb : '?'}</button>`;
+  return `<div class="vedit">${head}<b>Shot ${n}</b>${it.draft ? ' <span class="vdim">(this rally\'s review, save it below)</span>' : ''}
+    <span class="vnav"><button class="vbtn" data-ov="prev" title="Previous shot">◂ Shot</button><button class="vbtn" data-ov="next" title="Next shot">Shot ▸</button><button class="vbtn" data-ov="done">Done</button></span>
+    <div class="vrow"><i>Hitter</i>${team.map((p) => c(`data-ov="hit" data-v="${esc(p)}"`, firstName(p), s.hitter === p, nm(p), `t${teamOf(m, p)}`)).join('')}</div>
+    ${typesForShot(n).length ? `<div class="vrow"><i>Type</i>${typesForShot(n).map((t) => c(`data-ov="type" data-v="${t}"`, TYPE_SHORT[t], s.type === t, TYPE_FULL[t])).join('')}</div>` : ''}
+    <div class="vrow"><i>Wing</i>${tg('wing', s.wing, 'forehand', 'backhand', 'F', 'B')}<i>Court</i>${tg('courtSide', s.courtSide, 'left', 'right', 'L', 'R')}${n >= 2 ? `<i>Bnce</i>${tg('contact', contactOf(s, n), 'bounce', 'volley', 'B', 'V')}` : ''}
+      <i>Extra</i>${n >= 3 ? `${c('data-ov="special" data-v="atp"', 'A', s.special === 'atp', 'ATP')}${c('data-ov="special" data-v="erne"', 'E', s.special === 'erne', 'Erne')}` : ''}${c('data-ov="netcord"', 'N', !!s.netCord, 'Net cord')}</div></div>`;
+}
+function updateOverlay() {
+  const w = document.querySelector('.vwrap'); const v = document.querySelector('video#vid'); const box = document.getElementById('vov');
+  if (!w || !v || !box) return;
+  const m = DB.rm.get(w.dataset.mid)?.match;
+  if (!m || !ui.ovOn) { box.innerHTML = ''; box.hidden = true; return; }
+  const list = ovShots(m.id);
+  const E = ui.ovEdit?.mid === m.id ? ui.ovEdit : null;
+  const it = E ? list.find((x) => x.g === E.g && x.r === E.r && x.k === E.k) : ovFind(list, v.currentTime);
+  if (E && !it) ui.ovEdit = null;
+  const html = it ? ovHtml(m, it) : '';
+  if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  box.hidden = !html;
+}
+const ovSaveTimers = new Map();
+function ovAct(btn) {
+  const w = btn.closest('.vwrap'); const v = document.querySelector('video#vid');
+  const m = DB.rm.get(w.dataset.mid)?.match;
+  if (!m || !v) return;
+  const act = btn.dataset.ov;
+  const list = ovShots(m.id);
+  if (act === 'open') {
+    const it = ovFind(list, v.currentTime);
+    if (!it) return;
+    v.pause(); ui.ovEdit = { mid: m.id, g: it.g, r: it.r, k: it.k }; updateOverlay(); return;
+  }
+  const E = ui.ovEdit;
+  if (!E) return;
+  const idx = list.findIndex((x) => x.g === E.g && x.r === E.r && x.k === E.k);
+  if (act === 'done') { ui.ovEdit = null; updateOverlay(); return; }
+  if (act === 'prev' || act === 'next') {
+    const it = list[idx + (act === 'prev' ? -1 : 1)];
+    if (it) { ui.ovEdit = { mid: m.id, g: it.g, r: it.r, k: it.k }; v.currentTime = Math.max(0, it.t - 0.3); }
+    updateOverlay(); return;
+  }
+  const it = list[idx];
+  if (!it) return;
+  const s = it.s; const n = it.k + 1; const val = btn.dataset.v;
+  if (act === 'hit') s.hitter = val;
+  else if (act === 'type') s.type = s.type === val ? null : val;
+  else if (act === 'cyc') {
+    const { key, a, b } = btn.dataset;
+    const cur = key === 'contact' ? contactOf(s, n) : s[key];
+    s[key] = cur === a ? b : cur === b ? null : a;
+  } else if (act === 'special') { if (s.special === val) delete s.special; else s.special = val; }
+  else if (act === 'netcord') { if (s.netCord) delete s.netCord; else s.netCord = true; }
+  if (!it.draft) {
+    // Outside the review draft the fix is saved straight away (to Drive a moment later, so quick taps make one save).
+    const rally = m.games[it.g].rallies[it.r];
+    rally.review = { ...(rally.review || {}), edited: true };
+    m.edited = true;
+    refresh(m);
+    clearTimeout(ovSaveTimers.get(m.id));
+    ovSaveTimers.set(m.id, setTimeout(() => persist(DB.backend.saveCorrection(m)), 1500));
+  }
+  route();
+}
+function vctl(btn) {
+  const v = document.querySelector('video#vid');
+  const c = btn.dataset.vc;
+  if (c === 'info') { ui.ovOn = !ui.ovOn; if (!ui.ovOn) ui.ovEdit = null; route(); return; }
+  if (c === 'big') { ui.bigVid = !ui.bigVid; route(); return; }
+  if (c.startsWith('rate:')) { ui.rate = Number(c.slice(5)); if (v?.tagName === 'VIDEO') { v.playbackRate = ui.rate; v.defaultPlaybackRate = ui.rate; } route(); return; }
+  if (v?.tagName !== 'VIDEO') return;
+  vstep(v, c);
+}
+function vstep(v, c) {
+  const F = 1 / 30;
+  if (c === 'back') v.currentTime = Math.max(0, v.currentTime - 5);
+  else if (c === 'fwd') v.currentTime = Math.min(v.duration || Infinity, v.currentTime + 5);
+  else if (c === 'fb' || c === 'ff') { v.pause(); v.currentTime = Math.max(0, v.currentTime + (c === 'fb' ? -F : F)); }
+}
 function videoBox(m, start, fallback) {
   const src = m.video?.url || DB.backend?.videoSrc?.(m);
   const t = start != null ? `#t=${Math.max(0, start - 1)}` : '';
-  if (src) return `<video id="vid" class="video" controls playsinline preload="metadata" src="${esc(src)}${t}"></video>`;
+  if (src) return vplayer(m, `<video id="vid" class="video" controls playsinline preload="metadata" src="${esc(src)}${t}"></video>`);
   const vlink = DB.backend?.videoLink(m);
   return `<div class="video" id="vid">${vlink ? `<a class="vlink" href="${esc(vlink)}" target="_blank" rel="noopener">Open the video in Google Drive</a>` : esc(fallback)}</div>`;
 }
@@ -1416,18 +1537,26 @@ function route() {
     if (moved && t) oldVid.currentTime = Number(t);  // review moved to another rally: go to its start
     if (wasPlaying && oldVid.paused) oldVid.play().catch(() => {});
   }
+  const vv = document.querySelector('video#vid');
+  if (vv) { if (vv.playbackRate !== ui.rate) vv.playbackRate = ui.rate; vv.defaultPlaybackRate = ui.rate; }
+  document.body.classList.toggle('bigvid', !!document.querySelector('.vwrap.big'));
+  updateOverlay();
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
 }
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#review-')) ui.review = null;
-  ui.game = null;
+  ui.game = null; ui.ovEdit = null; ui.bigVid = false;
   ui.playerFilter = { partner: '', opponent: '', setting: '' };
   route();
   window.scrollTo(0, 0);
 });
 view.addEventListener('click', (ev) => {
+  const ovb = ev.target.closest('[data-ov]');
+  if (ovb) { ovAct(ovb); return; }
+  const vcb = ev.target.closest('[data-vc]');
+  if (vcb) { vctl(vcb); return; }
   if (ev.target.id === 'dismissErr') { DB.error = null; route(); return; }
   if (ev.target.dataset.clearmf) { ui.matchFilter = {}; route(); return; }
   if (ev.target.dataset.del) { ev.stopPropagation(); ui.confirmDel = ev.target.dataset.del; route(); return; }
@@ -1515,6 +1644,23 @@ view.addEventListener('click', (ev) => {
   }
   const r = ev.target.closest('tr.go');
   if (r && !ev.target.closest('a')) location.hash = r.dataset.href;
+});
+for (const evn of ['timeupdate', 'seeked', 'loadedmetadata']) view.addEventListener(evn, (ev) => {
+  if (ev.target.id !== 'vid') return;
+  if (evn === 'loadedmetadata' && ev.target.playbackRate !== ui.rate) ev.target.playbackRate = ui.rate;
+  updateOverlay();
+}, true);
+view.addEventListener('play', (ev) => { if (ev.target.id === 'vid' && ui.ovEdit) { ui.ovEdit = null; updateOverlay(); } }, true);
+document.addEventListener('keydown', (ev) => {
+  const v = document.querySelector('video#vid');
+  if (!v || v.tagName !== 'VIDEO' || ev.metaKey || ev.ctrlKey || ev.altKey || ev.target.closest?.('input, select, textarea')) return;
+  const onPage = ev.target === document.body || ev.target === v;
+  if (ev.key === 'Escape' && ui.bigVid) { ui.bigVid = false; route(); }
+  else if (ev.key === 'ArrowLeft') { ev.preventDefault(); vstep(v, 'back'); }
+  else if (ev.key === 'ArrowRight') { ev.preventDefault(); vstep(v, 'fwd'); }
+  else if (ev.key === ',') vstep(v, 'fb');
+  else if (ev.key === '.') vstep(v, 'ff');
+  else if (ev.key === ' ' && onPage) { ev.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
 });
 view.addEventListener('keydown', (ev) => { const r = ev.target.closest?.('tr.go'); if (r && ev.key === 'Enter') location.hash = r.dataset.href; });
 view.addEventListener('input', (ev) => {
