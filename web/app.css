@@ -291,3 +291,12 @@ body.bigvid{overflow:hidden}
 .vscrubrow .vscrub{flex:1;margin:0;height:28px}
 .vtime{font-size:15px;white-space:nowrap;color:var(--muted)}
 .vwrap.big .vtime{color:#ddd}
+/* ---------- search ---------- */
+.qbox{display:flex;gap:8px;margin:14px 0 4px;max-width:720px}
+.qbox input{flex:1;font:16px Inter,system-ui,sans-serif;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+.qbox input:focus{outline:2px solid var(--purple-2);outline-offset:1px}
+.qex{font-size:13px;margin:4px 0 12px;line-height:2}
+.qchip{font:13px Inter,system-ui,sans-serif;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:999px;padding:3px 10px;cursor:pointer}
+.qund{margin:0 0 6px;font-size:14px}
+.qtag{display:inline-block;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 7px;margin:2px 2px 0 0;font-size:13px}
+.qnote{margin:2px 0;font-size:13px}

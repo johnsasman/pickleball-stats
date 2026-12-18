@@ -1,6 +1,6 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf } from './report.js';
-import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf } from './engine/index.js';
+import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -483,9 +483,11 @@ function matchView(id) {
   </div></div>
   <div class="band"><div class="wrap">
     <div class="seg" role="group" aria-label="Games">${[null, ...rm.games.map((_, i) => i)].map((i) => `<button data-game="${i ?? ''}" aria-pressed="${ui.game === i}">${i == null ? 'All games' : `Game ${i + 1}`}</button>`).join('')}</div>
+    ${searchBox(`match-${m.id}`, `Searches ${g == null ? 'this match' : `game ${g + 1}`} unless you say "game 2" or "all games".`)}
+    ${searchPanel(`match-${m.id}`, { rms: [rm, ...DB.matches.filter((x) => x.id !== m.id).map((x) => DB.rm.get(x.id)).filter(Boolean)], me: DB.owner, meName: DB.players.get(DB.owner)?.firstName ?? (DB.players.get(DB.owner)?.name ?? '').split(' ')[0], currentMatchId: m.id, currentGame: g, defaultScope: g == null ? { kind: 'match' } : { kind: 'game', game: g } })}
     <div class="grid2">
       <section><h2>Teams</h2>${statTable(teamCols, true)}</section>
-      <section><h2>Video</h2>${ui.drill?.matchId === m.id ? '<div class="video">The video is playing in the list panel.</div>' : vid}</section>
+      <section><h2>Video</h2>${ui.drill?.matchId === m.id || ui.search?.page === `match-${m.id}` ? '<div class="video">The video is playing in the list panel.</div>' : vid}</section>
     </div>
     ${ui.drill?.matchId === m.id ? drillPanel(rm, g) : ''}
     <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Points Won are the points won on their own serve. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
@@ -853,27 +855,61 @@ function pdrillPanel(pid, ms) {
   if (leaf === 'aces') items = [...(out.plays.get(`${base}.w`) ?? []), ...(out.plays.get(`${base}.oe`) ?? [])];
   else if (leaf === 'ultL') items = (out.plays.get(`${base}.rallies`) ?? []).filter((it) => it.entry.derived.winnerTeam !== teamOf(it.rm.match, pid));
   else items = out.plays.get(D.path) ?? [];
+  const pb = playsBody(items, D.cur);
+  items = pb.items;
+  const FL = { forehand: 'Forehand', backhand: 'Backhand', left: 'Left Court', right: 'Right Court' };
+  const filt = D.flt ? `${FL[D.flt.split('=')[1]] ?? D.flt} · ` : '';
+  return `<section class="drill"><div class="drill-h"><h2>${esc(filt)}${esc(D.label)} · ${nm(pid)} <span class="dim">(${items.length})</span></h2><button class="mini" data-pdrillclose="1">Close</button></div>
+    ${pb.html}</section>`;
+}
+// ---------- Search: plain English (typed or dictated) -> the plays that match, with video ----------
+const SEARCH_EXAMPLES = ['my backhands this game', 'winners this game', 'times they hit it into the net', '3rd shot drops', 'my partner speed-ups', 'body bags'];
+function searchBox(page, scopeHint) {
+  const S = ui.search?.page === page ? ui.search : null;
+  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays"><button class="hbtn gold" type="submit">Search</button></form>
+    ${S ? '' : `<p class="qex dim">Type or dictate (the mic on your phone keyboard works). ${esc(scopeHint)} Try: ${SEARCH_EXAMPLES.map((x) => `<button type="button" class="qchip" data-qex="${esc(x)}" data-qpage="${esc(page)}">${esc(x)}</button>`).join(' ')}</p>`}`;
+}
+// ctx: { rms (in scope for "all"), me, currentMatchId, currentGame, defaultScope, meName }
+function searchPanel(page, ctx) {
+  const S = ui.search;
+  if (!S || S.page !== page || !S.text.trim()) return '';
+  const players = [...DB.players.values()].map((p) => ({ id: p.id, name: p.name ?? p.id, firstName: p.firstName, lastName: p.lastName }));
+  const { filter, understood, unknown } = parseQuery(S.text, { players, me: ctx.me });
+  const res = runQuery(ctx.rms, filter, ctx);
+  const pb = playsBody(res.items, S.cur);
+  const what = understood.map((u) => (u === 'me' && ctx.meName ? `me (${ctx.meName})` : u === 'my partner' && ctx.meName ? `${ctx.meName}'s partner` : u));
+  const notes = [];
+  if (!understood.length) notes.push('I didn\'t recognise anything in that search, so this shows every shot. Try words like backhand, winner, drop, net, volley, or a player\'s name.');
+  if (unknown.length) notes.push(`Ignored: ${unknown.map(esc).join(', ')}.`);
+  for (const [key, cnt] of Object.entries(res.untagged)) notes.push(`${esc(FIELDS[key].label)}: ${esc(res.trustNote(key))}. ${cnt} shot${cnt === 1 ? '' : 's'} in this search had no ${esc(FIELDS[key].label.toLowerCase())} yet, so they can't show up.`);
+  if (filter.who) notes.push('Who hit each shot and how rallies ended come from the video pipeline unless you fixed them in review.');
+  const label = filter.mode === 'rallies' ? 'rall' + (res.items.length === 1 ? 'y' : 'ies') : res.items.length === 1 ? 'play' : 'plays';
+  return `<section class="drill qres" data-panel="search"><div class="drill-h"><h2>${res.items.length} ${label} <span class="dim">· ${esc(res.scopeLabel)}</span></h2><button class="mini" data-qclose="1">Close</button></div>
+    <p class="qund">${what.length ? `Searched for: ${what.map((w) => `<span class="qtag">${esc(w)}</span>`).join(' ')}` : ''}</p>
+    ${notes.map((x) => `<p class="dim qnote">${x}</p>`).join('')}
+    ${pb.html}</section>`;
+}
+// The list of plays (newest first) beside the video of the one picked; shared by player-page numbers and search.
+function playsBody(items, curMid) {
   const when = (it) => `${it.rm.match.date ?? ''}${it.rm.match.startTime ?? ''}`;
   items = [...items].sort((a, b) => when(b).localeCompare(when(a)) || b.entry.derived.gameIndex - a.entry.derived.gameIndex || b.entry.derived.rallyIndex - a.entry.derived.rallyIndex);
-  const cur = DB.rm.get(D.cur)?.match ?? items[0]?.rm.match;
+  const cur = DB.rm.get(curMid)?.match ?? items[0]?.rm.match;
   const hasVid = (m) => !!(m.video?.url || DB.backend?.videoSrc?.(m));
   const SHOW = 300;
   const row = (it) => {
     const m = it.rm.match; const r = it.entry.rally; const d = it.entry.derived; const e = r.ending || {};
     const s = it.shot > 0 ? r.shots?.[it.shot - 1] : null;
-    const what = it.shot > 0 ? `Shot ${it.shot}${s?.type ? ` · ${esc(s.type === 'speedup' ? 'speed-up' : s.type)}` : ''}${s?.wing ? ` · ${s.wing === 'forehand' ? 'FH' : 'BH'}` : ''}` : `${r.shots?.length ?? 0} shots`;
+    const cv = it.shot >= 2 && s ? contactOf(s, it.shot) : null;
+    const what = it.shot > 0 ? [`Shot ${it.shot}`, s?.hitter ? firstName(s.hitter) : '', s?.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s?.type ? TYPE_FULL[s.type] : '', s?.courtSide ? (s.courtSide === 'left' ? 'LC' : 'RC') : '', cv === 'volley' ? 'Volley' : ''].filter(Boolean).join(' · ') : `${r.shots?.length ?? 0} shots`;
     const t = Number((it.shot > 0 ? s?.t : null) ?? r.tStart ?? 0);
     const lead = it.shot > 0 ? 1.5 : 1;
     const novid = DB.backend?.kind === 'drive' && !hasVid(m) ? ' <span class="dim">· no video</span>' : '';
     return `<div class="dr pd${m.id === cur?.id ? '' : ' other'}"><button class="jump" data-t="${t}" data-lead="${lead}" data-mid="${esc(m.id)}">▶ ${mt(Math.max(0, t - lead))}</button>
-      <span class="num">${fmtDay(m.date)} G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}${novid}<br><span class="dim">${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''}</span></span>
+      <span class="num">${fmtDay(m.date)} G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}${novid}<br><span class="dim">${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''}${e.missLocation ? ` · ${LOC[e.missLocation]}` : ''}</span></span>
       <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
   };
-  const FL = { forehand: 'Forehand', backhand: 'Backhand', left: 'Left Court', right: 'Right Court' };
-  const filt = D.flt ? `${FL[D.flt.split('=')[1]] ?? D.flt} · ` : '';
-  return `<section class="drill"><div class="drill-h"><h2>${esc(filt)}${esc(D.label)} · ${nm(pid)} <span class="dim">(${items.length})</span></h2><button class="mini" data-pdrillclose="1">Close</button></div>
-    <div class="drill-g"><div class="drill-list">${items.slice(0, SHOW).map(row).join('') || '<p class="dim">Nothing to show.</p>'}${items.length > SHOW ? `<p class="dim">Showing the newest ${SHOW} of ${items.length}.</p>` : ''}</div>
-    <div class="drill-v">${cur ? `<p class="dim">${fmtShort(cur.date)} · ${where(cur)}</p>${videoBox(cur, null, 'Video plays here once this match comes from your Google Drive. Pick a play to jump to its moment.')}` : ''}</div></div></section>`;
+  return { items, html: `<div class="drill-g"><div class="drill-list">${items.slice(0, SHOW).map(row).join('') || '<p class="dim">Nothing to show.</p>'}${items.length > SHOW ? `<p class="dim">Showing the newest ${SHOW} of ${items.length}.</p>` : ''}</div>
+    <div class="drill-v">${cur ? `<p class="dim">${fmtShort(cur.date)} · ${where(cur)}</p>${videoBox(cur, null, 'Video plays here once this match comes from your Google Drive. Pick a play to jump to its moment.')}` : ''}</div></div>` };
 }
 // ---------- Player page: Games/Matches tab, one row per game ----------
 function playerGamesTable(pid, ms) {
@@ -951,6 +987,8 @@ function playerViewInner(pid) {
     </div>
     <section><h2>With Each Partner</h2>${table(splitHead, splitRows(mates, 'partner'), 'stack')}</section>
     <section><h2>Against Each Opponent</h2>${table(splitHead, splitRows(opps, 'opponent'), 'stack')}</section>
+    <section><h2>Search ${nm(pid)}'s Plays</h2>${searchBox(`player-${pid}`, `"My" and "me" mean ${DB.players.get(pid)?.firstName ?? nm(pid)} here. Searches all games that fit the filters above unless you say "this game" (the latest).`)}
+    ${searchPanel(`player-${pid}`, { rms: [...ms].sort((a, b) => `${b.date}${b.startTime ?? ''}`.localeCompare(`${a.date}${a.startTime ?? ''}`)).map((x) => DB.rm.get(x.id)).filter(Boolean), me: pid, meName: DB.players.get(pid)?.firstName ?? null, currentMatchId: null, currentGame: null, defaultScope: { kind: 'all' } })}</section>
     ${playerStatSections(pid, ms)}
   </div></div>`;
 }
@@ -1623,12 +1661,15 @@ function route() {
 }
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#review-')) ui.review = null;
-  ui.game = null; ui.ovEdit = null; ui.bigVid = false; ui.zoom = { z: 1, tx: 0, ty: 0 };
+  ui.game = null; ui.ovEdit = null; ui.bigVid = false; ui.search = null; ui.zoom = { z: 1, tx: 0, ty: 0 };
   ui.playerFilter = { partner: '', opponent: '', setting: '' };
   route();
   window.scrollTo(0, 0);
 });
 view.addEventListener('click', (ev) => {
+  const qx = ev.target.closest('[data-qex]');
+  if (qx) { ui.search = { page: qx.dataset.qpage, text: qx.dataset.qex, cur: null }; ui.drill = null; ui.pdrill = null; route(); document.querySelector('.qres')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (ev.target.dataset.qclose) { ui.search = null; route(); return; }
   const ovb = ev.target.closest('[data-ov]');
   if (ovb) { ovAct(ovb); return; }
   const vcb = ev.target.closest('[data-vc]');
@@ -1642,6 +1683,7 @@ view.addEventListener('click', (ev) => {
   if (dn) {
     const id = dn.dataset.mid;
     const parts = [...dn.parentElement.querySelectorAll('[data-drill], .dn0')];
+    ui.search = null;
     ui.drill = { matchId: id, key: dn.dataset.drill, who: dn.dataset.who, label: dn.dataset.label, part: parts.indexOf(dn) };
     route();
     document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1661,6 +1703,7 @@ view.addEventListener('click', (ev) => {
   const pdn = ev.target.closest('[data-pdrill]');
   if (pdn) {
     const pid = location.hash.replace(/^#player-/, '');
+    ui.search = null;
     ui.pdrill = { pid, path: pdn.dataset.pdrill, flt: pdn.dataset.pflt, sec: pdn.dataset.sec, label: pdn.dataset.label || '', cur: null };
     route();
     document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1700,9 +1743,10 @@ view.addEventListener('click', (ev) => {
   const j = ev.target.closest('.jump');
   if (j) {
     // Player-page plays come from many matches: switch the video to this play's match first.
-    if (j.dataset.mid && ui.pdrill && j.dataset.mid !== (ui.pdrill.cur ?? document.querySelector('.drill-v video, .drill-v #vid')?.dataset?.mid)) {
-      const firstMid = document.querySelector('.drill .jump[data-mid]')?.dataset.mid;
-      if (j.dataset.mid !== (ui.pdrill.cur ?? firstMid)) { ui.pdrill.cur = j.dataset.mid; route(); }
+    const PS = j.closest('[data-panel="search"]') ? ui.search : ui.pdrill;
+    if (j.dataset.mid && PS) {
+      const firstMid = j.closest('.drill')?.querySelector('.jump[data-mid]')?.dataset.mid;
+      if (j.dataset.mid !== (PS.cur ?? firstMid)) { PS.cur = j.dataset.mid; route(); }
     }
     const v = document.getElementById('vid');
     const t = Number(j.dataset.t);
@@ -1729,6 +1773,17 @@ for (const evn of ['timeupdate', 'seeked', 'loadedmetadata']) view.addEventListe
   updateOverlay();
 }, true);
 view.addEventListener('play', (ev) => { if (ev.target.id === 'vid' && ui.ovEdit) { ui.ovEdit = null; updateOverlay(); } }, true);
+view.addEventListener('submit', (ev) => {
+  const fm = ev.target.closest('[data-qform]');
+  if (!fm) return;
+  ev.preventDefault();
+  const text = fm.querySelector('input[name=q]').value;
+  ui.search = text.trim() ? { page: fm.dataset.qform, text, cur: null } : null;
+  if (ui.search) { ui.drill = null; ui.pdrill = null; }
+  route();
+  document.activeElement?.blur?.(); // closes the phone keyboard
+  document.querySelector('.qres')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 view.addEventListener('input', (ev) => {
   if (ev.target.id !== 'vscrub') return;
   const v = document.querySelector('video#vid');

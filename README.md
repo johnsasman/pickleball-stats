@@ -123,3 +123,7 @@ What it can and can't tell, before tuning on real video:
   unforced, and miss locations start blank, until you change them in review.
 - Third-shot drop/drive/lob and dinks/speed-ups come from timing between pops. The thresholds are guesses.
 - Kitchen and two-bounce violations are not detected.
+
+## Search
+
+The search box on the match and player pages turns plain English ("my backhand winners in game 2", "times they hit it into the net") into a filter and lists the matching plays with video. `engine/query.js` holds it all: `FIELDS` is the catalog of searchable shot fields (words, how to read the value, how trustworthy it is right now), `parseQuery` turns text into a filter, `runQuery` returns the plays. To make a new field searchable, add a `FIELDS` entry. An AI translator could later replace `parseQuery` by producing the same filter shape.
