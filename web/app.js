@@ -845,7 +845,7 @@ function playerStatSections(pid, ms) {
     sec('side', 'Left and Right Court', 'Where the player stood at contact, relative to their partner.', split('left', 'right', 'Left Court', 'Right Court', 'side')),
   ].join('');
 }
-// The plays behind one player-page number, newest first, next to the video of the play picked.
+// The plays behind one player-page number, oldest first, next to the video of the play picked.
 function pdrillPanel(pid, ms) {
   const D = ui.pdrill;
   const rms = ms.map((m) => DB.rm.get(m.id)).filter(Boolean);
@@ -1010,10 +1010,11 @@ function clipEnd(r, shot, t) {
   return shot > 0 ? Math.min(t + 4, rallyEnd + 1.5) : rallyEnd + 2;
 }
 const playAllBtn = () => `<button class="mini${ui.playAll ? ' on' : ''}" data-playall="1" aria-pressed="${!!ui.playAll}" title="Play every clip in this list, one after another">${ui.playAll ? '❚❚ Stop playing all' : '▶ Play all'}</button>`;
-// The list of plays (newest first) beside the video of the one picked; shared by player-page numbers and search.
+// The list of plays (oldest first) beside the video of the one picked; shared by player-page numbers and search.
 function playsBody(items, curMid) {
   const when = (it) => `${it.rm.match.date ?? ''}${it.rm.match.startTime ?? ''}`;
-  items = [...items].sort((a, b) => when(b).localeCompare(when(a)) || b.entry.derived.gameIndex - a.entry.derived.gameIndex || b.entry.derived.rallyIndex - a.entry.derived.rallyIndex);
+  // Chronological: oldest match, game, rally and shot first, so Play all runs in the order things happened.
+  items = [...items].sort((a, b) => when(a).localeCompare(when(b)) || a.entry.derived.gameIndex - b.entry.derived.gameIndex || a.entry.derived.rallyIndex - b.entry.derived.rallyIndex || a.shot - b.shot);
   const cur = DB.rm.get(curMid)?.match ?? items[0]?.rm.match;
   const hasVid = (m) => !!(m.video?.url || DB.backend?.videoSrc?.(m));
   const SHOW = 300;
@@ -1029,7 +1030,7 @@ function playsBody(items, curMid) {
       <span class="num">${fmtDay(m.date)} G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}${novid}<br><span class="dim">${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''}${e.missLocation ? ` · ${LOC[e.missLocation]}` : ''}</span></span>
       <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
   };
-  return { items, html: `<div class="drill-g"><div class="drill-list">${items.slice(0, SHOW).map(row).join('') || '<p class="dim">Nothing to show.</p>'}${items.length > SHOW ? `<p class="dim">Showing the newest ${SHOW} of ${items.length}.</p>` : ''}</div>
+  return { items, html: `<div class="drill-g"><div class="drill-list">${items.slice(0, SHOW).map(row).join('') || '<p class="dim">Nothing to show.</p>'}${items.length > SHOW ? `<p class="dim">Showing the first ${SHOW} of ${items.length}.</p>` : ''}</div>
     <div class="drill-v">${cur ? `<p class="dim">${fmtShort(cur.date)} · ${where(cur)}</p>${videoBox(cur, null, 'Video plays here once this match comes from your Google Drive. Pick a play to jump to its moment.')}` : ''}</div></div>` };
 }
 // ---------- Player page: Games/Matches tab, one row per game ----------

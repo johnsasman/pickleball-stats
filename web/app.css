@@ -324,3 +324,8 @@ body.bigvid,html:has(body.bigvid){background:#000}
 .dr.now{background:color-mix(in srgb,var(--gold) 22%,transparent);border-radius:6px}
 .drill-b{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .mini.on{background:var(--purple);color:#fff;border-color:var(--purple)}
+/* Big mode must sit above everything: a sticky parent (the list's video column, review's side column) would trap it
+   under the header and sticky table cells, so those stop being sticky, and the header hides, while Big is on. */
+body.bigvid .top{display:none}
+body.bigvid .drill-v,body.bigvid .rv-side{position:static}
+body.bigvid table.stats td:first-child,body.bigvid table.stats th:first-child{position:static}
