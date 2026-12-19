@@ -866,8 +866,36 @@ function pdrillPanel(pid, ms) {
 const SEARCH_EXAMPLES = ['my backhands this game', 'winners this game', 'times they hit it into the net', '3rd shot drops', 'my partner speed-ups', 'body bags'];
 function searchBox(page, scopeHint) {
   const S = ui.search?.page === page ? ui.search : null;
-  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays"><button class="hbtn gold" type="submit">Search</button></form>
+  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays">${SpeechRec ? `<button class="qmic" type="button" data-qmic="1" title="Tap and say what you want to see" aria-label="Search by voice"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ''}<button class="hbtn gold" type="submit">Search</button></form>
     ${S ? '' : `<p class="qex dim">Type or dictate (the mic on your phone keyboard works). ${esc(scopeHint)} Try: ${SEARCH_EXAMPLES.map((x) => `<button type="button" class="qchip" data-qex="${esc(x)}" data-qpage="${esc(page)}">${esc(x)}</button>`).join(' ')}</p>`}`;
+}
+// Voice search: the browser's own speech recognition (Chrome, Edge, Safari on Mac and iPhone). Tap the mic, speak,
+// and the search runs as soon as you stop. Browsers without it (Firefox) just don't show the mic.
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let recog = null;
+function voiceSearch(btn) {
+  const form = btn.closest('[data-qform]'); const input = form?.querySelector('input[name=q]');
+  if (!form || !input) return;
+  if (recog) { recog.stop(); return; } // second tap stops listening
+  recog = new SpeechRec();
+  recog.lang = 'en-US'; recog.interimResults = true; recog.maxAlternatives = 1; recog.continuous = false;
+  const before = input.value; let finalText = '';
+  btn.classList.add('on'); input.value = ''; input.placeholder = 'Listening… say what you want to see';
+  recog.onresult = (e) => {
+    let txt = '';
+    for (const r of e.results) txt += r[0].transcript;
+    input.value = txt;
+    if (e.results[e.results.length - 1].isFinal) finalText = txt;
+  };
+  recog.onerror = (e) => {
+    input.placeholder = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone blocked: allow it for this site in your browser settings' : e.error === 'no-speech' ? 'Didn\'t hear anything, tap the mic and try again' : `Voice search failed (${e.error})`;
+  };
+  recog.onend = () => {
+    recog = null; btn.classList.remove('on');
+    const text = (finalText || input.value).trim();
+    if (text) form.requestSubmit(); else input.value = before;
+  };
+  try { recog.start(); } catch { recog = null; btn.classList.remove('on'); }
 }
 // ctx: { rms (in scope for "all"), me, currentMatchId, currentGame, defaultScope, meName }
 function searchPanel(page, ctx) {
@@ -1667,6 +1695,8 @@ window.addEventListener('hashchange', () => {
   window.scrollTo(0, 0);
 });
 view.addEventListener('click', (ev) => {
+  const qm = ev.target.closest('[data-qmic]');
+  if (qm) { voiceSearch(qm); return; }
   const qx = ev.target.closest('[data-qex]');
   if (qx) { ui.search = { page: qx.dataset.qpage, text: qx.dataset.qex, cur: null }; ui.drill = null; ui.pdrill = null; route(); document.querySelector('.qres')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   if (ev.target.dataset.qclose) { ui.search = null; route(); return; }

@@ -300,3 +300,7 @@ body.bigvid{overflow:hidden}
 .qund{margin:0 0 6px;font-size:14px}
 .qtag{display:inline-block;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:1px 7px;margin:2px 2px 0 0;font-size:13px}
 .qnote{margin:2px 0;font-size:13px}
+.qmic{flex:none;width:44px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--purple-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.qmic.on{background:#c62828;border-color:#c62828;color:#fff;animation:qpulse 1.2s ease-in-out infinite}
+@keyframes qpulse{50%{box-shadow:0 0 0 6px rgba(198,40,40,.25)}}
+@media(prefers-reduced-motion:reduce){.qmic.on{animation:none}}
