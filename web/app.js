@@ -867,60 +867,88 @@ function pdrillPanel(pid, ms) {
 const SEARCH_EXAMPLES = ['my backhands this game', 'winners this game', 'times they hit it into the net', '3rd shot drops', 'my partner speed-ups', 'body bags'];
 function searchBox(page, scopeHint) {
   const S = ui.search?.page === page ? ui.search : null;
-  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays">${SpeechRec ? `<button class="qmic" type="button" data-qmic="1" title="Tap and say what you want to see" aria-label="Search by voice"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ''}<button class="hbtn gold" type="submit">Search</button></form>
+  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays">${SpeechRec ? `<button class="qmic" type="button" data-qmic="1" title="Tap and say what you want to see" aria-label="Search by voice"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ''}<button class="hbtn gold" type="submit">Search</button></form>${SpeechRec ? `<p class="qvs dim" data-for="${esc(page)}"${V.page === page && V.log.length ? '' : ' hidden'}>${V.page === page && V.log.length ? `Mic: ${esc(V.log.join(' → '))}` : ''}</p>` : ''}
     ${S ? '' : `<p class="qex dim">Type or dictate (the mic on your phone keyboard works). ${esc(scopeHint)} Try: ${SEARCH_EXAMPLES.map((x) => `<button type="button" class="qchip" data-qex="${esc(x)}" data-qpage="${esc(page)}">${esc(x)}</button>`).join(' ')}</p>`}`;
 }
 // Voice search: the browser's own speech recognition (Chrome, Edge, Safari on Mac and iPhone). Tap the mic, speak,
 // and the search runs as soon as you stop. Browsers without it (Firefox) just don't show the mic.
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-// iPhone Safari often never fires "end" after the first search, which left the old session marked as listening, so the
-// next tap only "stopped" it and nothing was heard. So each session finishes itself: on a final result, after 1.5 s of
-// no new words, or after 12 s in all, and it is always aborted and forgotten when it finishes.
-let voice = null;
-function voiceSearch(btn) {
-  const form = btn.closest('[data-qform]');
-  if (!form?.querySelector('input[name=q]')) return;
-  if (voice) { voice.finish(true); return; } // a tap while listening: search what was heard so far
-  const page = form.dataset.qform;
-  const inp = () => document.querySelector(`[data-qform="${CSS.escape(page)}"] input[name=q]`); // the page may redraw
-  const mic = () => document.querySelector(`[data-qform="${CSS.escape(page)}"] [data-qmic]`);
+// Voice: ONE recognizer, reused for every search (iPhone Safari tends to hear nothing from a second, new recognizer).
+// A small status line under the box shows what the browser reports (listening, heard you, finished, or the error),
+// so a problem on a phone can be described. Each listen also finishes itself: on a final result, after 1.5 s with
+// no new words, or after 12 s, because Safari doesn't always report that it stopped.
+const V = { rec: null, state: 'idle', page: null, heard: '', before: '', quiet: null, total: null, stopAt: 0, log: [] };
+const vInput = () => document.querySelector(`[data-qform="${CSS.escape(V.page ?? '')}"] input[name=q]`);
+const vMic = () => document.querySelector(`[data-qform="${CSS.escape(V.page ?? '')}"] [data-qmic]`);
+function vStatus(txt) {
+  V.log.push(txt); if (V.log.length > 6) V.log.shift();
+  const el = document.querySelector(`[data-qform="${CSS.escape(V.page ?? '')}"] + .qvs, .qvs[data-for="${CSS.escape(V.page ?? '')}"]`);
+  if (el) { el.textContent = `Mic: ${V.log.join(' → ')}`; el.hidden = false; }
+}
+function vRecognizer() {
+  if (V.rec) return V.rec;
   const rec = new SpeechRec();
   rec.lang = 'en-US'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
-  const before = inp().value;
-  let heard = ''; let quiet = null; let done = false;
-  const total = setTimeout(() => S.finish(true), 12000);
-  const S = {
-    finish(search) {
-      if (done) return;
-      done = true; voice = null;
-      clearTimeout(quiet); clearTimeout(total);
-      rec.onresult = rec.onerror = rec.onend = null;
-      try { rec.abort(); } catch { /* already stopped */ }
-      mic()?.classList.remove('on');
-      const i = inp();
-      if (!i) return;
-      i.placeholder = 'Search plays, e.g. my backhand winners in game 2';
-      const text = heard.trim();
-      if (search && text) { i.value = text; i.closest('form').requestSubmit(); } else if (!text) i.value = before;
-    },
-  };
-  voice = S;
-  mic()?.classList.add('on'); inp().value = ''; inp().placeholder = 'Listening… say what you want to see';
+  rec.onstart = () => { V.state = 'listening'; vStatus('listening'); };
+  rec.onaudiostart = () => vStatus('mic on');
+  rec.onspeechstart = () => vStatus('hearing you');
   rec.onresult = (e) => {
     let txt = '';
     for (const r of e.results) txt += r[0].transcript;
-    heard = txt; if (inp()) inp().value = txt;
-    clearTimeout(quiet);
-    if (e.results[e.results.length - 1].isFinal) S.finish(true);
-    else quiet = setTimeout(() => S.finish(true), 1500);
+    V.heard = txt; const i = vInput(); if (i) i.value = txt;
+    clearTimeout(V.quiet);
+    if (e.results[e.results.length - 1].isFinal) vFinish(true);
+    else V.quiet = setTimeout(() => vFinish(true), 1500);
   };
   rec.onerror = (e) => {
-    const i = inp();
-    S.finish(false);
-    if (i) i.placeholder = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone blocked: allow it for this site in your browser settings' : e.error === 'no-speech' ? 'Didn\'t hear anything, tap the mic and try again' : e.error === 'aborted' ? i.placeholder : `Voice search failed (${e.error}), tap the mic to try again`;
+    vStatus(`error: ${e.error}`);
+    const i = vInput();
+    if (i && e.error !== 'aborted') i.placeholder = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone blocked: allow it for this site in your browser settings' : e.error === 'no-speech' ? 'Didn\'t hear anything, tap the mic and try again' : `Voice search failed (${e.error}), tap the mic to try again`;
+    vFinish(false);
   };
-  rec.onend = () => S.finish(true);
-  try { rec.start(); } catch { S.finish(false); }
+  rec.onend = () => { vStatus('ended'); vFinish(true); V.state = 'idle'; };
+  V.rec = rec;
+  return rec;
+}
+function vFinish(search) {
+  if (V.state === 'idle' || V.state === 'stopping') return;
+  V.state = 'stopping'; V.stopAt = Date.now();
+  clearTimeout(V.quiet); clearTimeout(V.total);
+  try { V.rec?.stop(); } catch { /* not running */ }
+  vMic()?.classList.remove('on');
+  const i = vInput();
+  const text = V.heard.trim();
+  vStatus(search && text ? 'searched' : text ? 'stopped' : 'heard nothing');
+  if (i) {
+    i.placeholder = 'Search plays, e.g. my backhand winners in game 2';
+    if (search && text) { i.value = text; i.closest('form').requestSubmit(); } else if (!text) i.value = V.before;
+  }
+  // If the browser never reports the end, treat it as ended shortly after stopping.
+  setTimeout(() => { if (V.state === 'stopping' && Date.now() - V.stopAt >= 1400) V.state = 'idle'; }, 1500);
+}
+function voiceSearch(btn) {
+  const form = btn.closest('[data-qform]');
+  if (!form?.querySelector('input[name=q]')) return;
+  if (V.state === 'listening' || V.state === 'starting') { vFinish(true); return; } // a tap while listening: search now
+  if (V.state === 'stopping') {
+    // Still winding down from the last search. If that's taking too long, start over with a fresh recognizer.
+    if (Date.now() - V.stopAt < 700) return;
+    try { V.rec?.abort(); } catch { /* ignore */ }
+    V.rec = null; V.state = 'idle';
+  }
+  V.page = form.dataset.qform; V.heard = ''; V.log = [];
+  const i = vInput(); V.before = i.value; i.value = ''; i.placeholder = 'Listening… say what you want to see';
+  vMic()?.classList.add('on');
+  V.state = 'starting'; vStatus('starting');
+  V.total = setTimeout(() => vFinish(true), 12000);
+  try { vRecognizer().start(); }
+  catch (err) {
+    // "already started" (Safari kept the old session): restart it with a fresh recognizer.
+    vStatus(`restart (${err.name})`);
+    try { V.rec?.abort(); } catch { /* ignore */ }
+    V.rec = null;
+    try { vRecognizer().start(); } catch (e2) { vStatus(`could not start (${e2.name})`); vFinish(false); V.state = 'idle'; }
+  }
 }
 // ctx: { rms (in scope for "all"), me, currentMatchId, currentGame, defaultScope, meName }
 function searchPanel(page, ctx) {

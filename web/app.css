@@ -304,3 +304,4 @@ body.bigvid{overflow:hidden}
 .qmic.on{background:#c62828;border-color:#c62828;color:#fff;animation:qpulse 1.2s ease-in-out infinite}
 @keyframes qpulse{50%{box-shadow:0 0 0 6px rgba(198,40,40,.25)}}
 @media(prefers-reduced-motion:reduce){.qmic.on{animation:none}}
+.qvs{font-size:12px;margin:2px 0 6px}
