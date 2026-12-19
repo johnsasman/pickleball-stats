@@ -58,3 +58,9 @@ test('engine: rallies we lost on serve = my team served and lost', () => {
   for (const rm of rms) for (const g of rm.games) for (const { derived: d } of g.rallies) if (!d.replay && d.servingTeam === 'A' && d.winnerTeam === 'B') n += 1;
   assert.equal(items.length, n);
 });
+test('engine: body bags against me = times I was hit', () => {
+  const tagged = rms.map((rm) => rm.match).map((m) => { const c = structuredClone(m); let k = 0; for (const g of c.games) for (const r of g.rallies) { k += 1; if (r.ending?.type === 'winner' && k % 3 === 0 && teams.B.includes(r.ending.player)) { r.ending.bodyBag = true; r.ending.bodyBagHit = k % 2 ? 'P1' : 'P2'; } } return c; }).map(replayMatch);
+  const st = computeStats(tagged).players.P1;
+  assert.equal(runQuery(tagged, P('body bags against me').filter, all).items.length, st.endings.bodyBagsAgainst);
+  assert.ok(st.endings.bodyBagsAgainst > 0);
+});

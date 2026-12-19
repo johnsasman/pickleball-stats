@@ -30,6 +30,7 @@ export function normalizeEnding(rally) {
   const e = rally?.ending;
   if (e && LEGACY_ENDING[e.type]) e.type = LEGACY_ENDING[e.type];
   if (e && e.setupError && e.type !== 'winner') delete e.setupError; // set-up errors only go with a winner
+  if (e && e.bodyBagHit && !(e.type === 'winner' && e.bodyBag)) delete e.bodyBagHit; // who was hit only goes with a body bag
   return rally;
 }
 

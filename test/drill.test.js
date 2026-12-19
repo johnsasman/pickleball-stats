@@ -10,7 +10,11 @@ const tag = (m) => {
     k += 1;
     const e = r.ending || {};
     if (k % 5 === 0 && e.type === 'winner' && r.lastGoodShot >= 2) e.setupError = true;
-    if (k % 3 === 0 && e.type === 'winner') e.bodyBag = true;
+    if (k % 3 === 0 && e.type === 'winner') {
+      e.bodyBag = true;
+      const opp = teams.A.includes(e.player) ? teams.B : teams.A;
+      if (k % 2) e.bodyBagHit = opp[k % 4 < 2 ? 0 : 1]; // some body bags say who was hit, some don't
+    }
     if (k % 7 === 0 && r.shots.length >= 4) r.shots[3].special = k % 2 ? 'atp' : 'erne';
   }
   return m;
@@ -25,7 +29,7 @@ const STAT = {
   returns: [(x) => x.return.returnsFaced], returnWins: [(x) => x.return.ralliesWonOnReturn], returnWinners: [(x) => x.return.returnWinners], returnFaults: [(x) => x.return.returnErrors],
   drives: [(x) => x.thirdShot.byType.drive.count], drivesWon: [(x) => x.thirdShot.byType.drive.pointsWon],
   drops: [(x) => x.thirdShot.byType.drop.count], dropsWon: [(x) => x.thirdShot.byType.drop.pointsWon],
-  lsWinners: [(x) => x.endings.lsWinners], setupErrors: [(x) => x.endings.setupErrors], bodyBags: [(x) => x.endings.bodyBags], atps: [(x) => x.endings.atps], ernes: [(x) => x.endings.ernes], winners: [(x) => x.endings.winners],
+  lsWinners: [(x) => x.endings.lsWinners], setupErrors: [(x) => x.endings.setupErrors], bodyBags: [(x) => x.endings.bodyBags], bodyBagsAgainst: [(x) => x.endings.bodyBagsAgainst], atps: [(x) => x.endings.atps], ernes: [(x) => x.endings.ernes], winners: [(x) => x.endings.winners],
   errors: [(x) => x.endings.errorTotal],
   dinkRallies: [(x) => x.dink.rallies], dinks: [(x) => x.dink.count], dinkWins: [(x) => x.dink.ralliesWon], dinkLosses: [(x) => x.dink.rallies - x.dink.ralliesWon],
   speedUpRallies: [(x) => x.speedup.rallies], speedUps: [(x) => x.speedup.count], speedUpWins: [(x) => x.speedup.ralliesWon], speedUpLosses: [(x) => x.speedup.rallies - x.speedup.ralliesWon],

@@ -63,6 +63,7 @@ export function parseQuery(text, ctx = {}) {
   take(words(['all games', 'every game', 'all matches', 'every match', 'all time', 'ever', 'overall', 'career', 'all my games', 'all of my games']), () => { f.scope = { kind: 'all', game: null }; understood.push('all games'); });
 
   // Outcomes and specific events (longest phrases first).
+  take(words(['body bags against', 'body bag against', 'bodybags against', 'got body bagged', 'body bagged', 'hit by a body bag', 'hit by body bags', 'got hit', 'was hit', 'were hit', 'been hit', 'bba']), () => { f.outcome = 'bodyBagAgainst'; understood.push('body bags against'); });
   take(words(['set up errors', 'set-up errors', 'setup errors', 'set up error', 'set-up error', 'setup error', 'set ups', 'set-ups', 'setups']), () => { f.outcome = 'setupError'; understood.push('set-up errors'); });
   take(words(['last shot winners', 'last shot winner', 'last good shots', 'last good shot', 'last shots', 'lsw']), () => { f.outcome = 'lastShot'; understood.push('last good shots'); });
   take(words(['return winners', 'return winner']), () => { f.outcome = 'winner'; f.shotNums = [2]; understood.push('return winners'); });
@@ -177,6 +178,12 @@ export function runQuery(rms, filter, ctx = {}) {
         shots.forEach((s, k) => {
           const n = k + 1;
           const pid = s.hitter ?? (n === errShot ? r.ending?.player : null);
+          if (f.outcome === 'bodyBagAgainst') {
+            // "Who" is the player who was hit, and the play is the winning shot that hit them.
+            if (!(n === N && etype === 'winner' && r.ending?.bodyBag && r.ending.bodyBagHit != null && whoMatches(f.who, r.ending.bodyBagHit, m, ctx))) return;
+            items.push({ rm, entry, shot: n });
+            return;
+          }
           if (!whoMatches(f.who, pid, m, ctx)) return;
           if (f.shotNums && !f.shotNums.includes(n)) return;
           if (f.shotFrom && n < f.shotFrom) return;

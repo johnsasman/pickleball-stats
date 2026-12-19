@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { generateMatch, replayMatch, computeStats, playerPages } from '../engine/index.js';
 
 const teams = { A: ['P1', 'P2'], B: ['P3', 'P4'] };
-const rms = Array.from({ length: 20 }, (_, i) => replayMatch(generateMatch({ seed: i + 1, id: `M${i}`, teams })));
+// Add review-only tags (body bags with who was hit) so their counts and plays are checked too.
+const tagBB = (m) => { let k = 0; for (const g of m.games) for (const r of g.rallies) { k += 1; const e = r.ending || {}; if (k % 4 === 0 && e.type === 'winner') { e.bodyBag = true; e.bodyBagHit = (teams.A.includes(e.player) ? teams.B : teams.A)[k % 8 ? 0 : 1]; } } return m; };
+const rms = Array.from({ length: 20 }, (_, i) => replayMatch(tagBB(generateMatch({ seed: i + 1, id: `M${i}`, teams }))));
 
 test('player pages agree with the stats engine', () => {
   const pages = playerPages(rms);
@@ -18,6 +20,8 @@ test('player pages agree with the stats engine', () => {
     assert.equal(x.returning.ultW, s.return.ralliesWonOnReturn);
     assert.ok(x.returning.e >= s.return.returnErrors);
     assert.equal(x.winners, s.endings.winners);
+    assert.equal(x.bodyBags, s.endings.bodyBags);
+    assert.equal(x.bba, s.endings.bodyBagsAgainst);
     assert.equal(x.errors, s.endings.errorTotal);
     assert.equal(x.speedup.rallies, s.speedup.rallies);
     assert.equal(x.speedup.ultW, s.speedup.ralliesWon);

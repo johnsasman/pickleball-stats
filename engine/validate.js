@@ -39,6 +39,7 @@ export function validateRally(r, d, match) {
     if (t !== wantTeam) add(`Ending "${e.type}" credited to ${e.player}, who is not on the ${LOSING_ENDINGS.has(e.type) ? 'losing' : 'winning'} team`);
   }
   if (e.bodyBag && e.type !== 'winner') add('Only a winner can be a body bag', 'warning');
+  if (e.bodyBagHit != null && e.player != null && match?.teams && (match.teams.A.includes(e.player) === match.teams.A.includes(e.bodyBagHit))) add('The player hit by a body bag should be on the other team', 'warning');
   if (e.type === 'serve_fault') {
     if (N !== 0) add('Serve fault but last good shot is not 0');
     if (e.player != null && e.player !== d.server) add('Serve fault credited to someone other than the server');

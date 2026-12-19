@@ -372,7 +372,7 @@ const ROWS = [
   ['Winners', [['winners', (x) => x.endings.winners]]],
   ['Errors', [['errors', (x) => x.endings.errorTotal]]],
   ['Set-Up Errors', [['setupErrors', (x) => x.endings.setupErrors]]],
-  ['Body Bags / ATPs / Ernes', [['bodyBags', (x) => x.endings.bodyBags], ['atps', (x) => x.endings.atps], ['ernes', (x) => x.endings.ernes]]],
+  ['BB For / BB Against / ATP / Erne', [['bodyBags', (x) => x.endings.bodyBags], ['bodyBagsAgainst', (x) => x.endings.bodyBagsAgainst], ['atps', (x) => x.endings.atps], ['ernes', (x) => x.endings.ernes]]],
   ['Dinks: Rallies / Total / Ult W / Ult L', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
   ['Speed-Ups: Rallies / Total / Ult W / Ult L', [['speedUpRallies', (x) => x.speedup.rallies], ['speedUps', (x) => x.speedup.count], ['speedUpWins', (x) => x.speedup.ralliesWon], ['speedUpLosses', (x) => x.speedup.rallies - x.speedup.ralliesWon]]],
 ];
@@ -385,7 +385,7 @@ const ROW_TIP = {
   '3rd Shot Drives / Ult W': '3rd-shot drives / rallies the team went on to win', '3rd Shot Drops / Ult W': '3rd-shot drops / rallies the team went on to win',
   'Last Shot Winners': 'Rallies won with this shot as the last good one (winner or opponent error)', 'Winners': 'Clean winners',
   'Errors': 'Rallies lost on this player\'s shot or violation, including serve faults', 'Set-Up Errors': 'The shot just before an opponent\'s winner (tagged in review, not in Errors)',
-  'Body Bags / ATPs / Ernes': 'Winners that hit an opponent / around-the-post shots / Ernes',
+  'BB For / BB Against / ATP / Erne': 'Winners that hit an opponent / times hit by an opponent\'s winner / around-the-post shots / Ernes',
   'Dinks: Rallies / Total / Ult W / Ult L': 'Rallies with a dink / dinks hit / those rallies won / those rallies lost',
   'Speed-Ups: Rallies / Total / Ult W / Ult L': 'Rallies with a speed-up / speed-ups hit / those rallies won / those rallies lost',
 };
@@ -609,7 +609,7 @@ const TIP = {
   'E': 'Error: the rally was lost on this shot or a violation', 'E %': 'Errors as a share of #', 'Ult W': 'Ultimately won: the team went on to win the rally',
   'Ult W %': 'Share of rallies the team went on to win', 'Ult L': 'Ultimately lost: the team went on to lose the rally', 'Aces': 'Serves that were the last good shot (W + Opp E), including return errors',
   'Ace %': 'Aces as a share of serves', 'G': 'Games played', 'GW': 'Games won', 'GL': 'Games lost', 'GW %': 'Share of games won', 'PF': 'Points for', 'PA': 'Points against',
-  'LSW': 'Last shot winners: rallies won with this player\'s shot as the last good one (W + Opp E)', 'BB': 'Body bags: winners that hit an opponent', 'Erne': 'Ernes (tagged in review)', 'ATP': 'Around the post (tagged in review)',
+  'LSW': 'Last shot winners: rallies won with this player\'s shot as the last good one (W + Opp E)', 'BB': 'Body bags: winners that hit an opponent', 'BBA': 'Body bags against: times this player was hit by an opponent\'s winner (who was hit is tagged in review)', 'Erne': 'Ernes (tagged in review)', 'ATP': 'Around the post (tagged in review)',
   'LSW/G': 'Last shot winners per game', 'W/G': 'Winners per game', 'E/G': 'Errors per game', 'W/E': 'Winners per error', 'Viol': 'Violations: kitchen, two-bounce and other (also counted in E)',
   'SUE': 'Set-up errors: the shot just before an opponent\'s winner (tagged in review, not in E)', 'Rallies': 'Rallies with at least one of these shots by the player', '% of 3rd': 'Share of this player\'s 3rd shots of this type',
   'Net': 'Errors into the net', 'Short': 'Serves that landed short of the service box', 'WL': 'Errors wide left', 'WR': 'Errors wide right', 'Long': 'Errors long',
@@ -645,7 +645,7 @@ function gtable(cols, rows, { first = 'Player', sort = null, link = null } = {})
   const cellHtml = (c, r) => {
     const v = c.f(r.x);
     if (!link || r.base == null || c.p == null || !(Number(String(v).replace(/<[^>]*>/g, '')) > 0)) return v;
-    return link(c.p ? `${r.base}.${c.p}` : r.base, v, c, r);
+    return link(c.p ? (r.base ? `${r.base}.${c.p}` : c.p) : r.base, v, c, r);
   };
   const body = rows.map((r) => `<tr ${r.attrs ?? ''}>${`<td class="${r.cls ?? ''}">${r.label}</td>`}${cols.map((c) => `<td class="n ${c.cls ?? ''}">${cellHtml(c, r)}</td>`).join('')}</tr>`).join('');
   return `<div class="scroll"><table class="stats wide-stats"><thead><tr>${top}</tr>${grouped ? `<tr>${sub}</tr>` : ''}</thead><tbody>${body}</tbody></table></div>`;
@@ -685,9 +685,9 @@ function pageColumns(page) {
     case 'results': return [C('G', (x) => x.games), C('GW', (x) => x.gameWins), C('GL', (x) => x.gameLosses), C('GW %', (x) => P(x.gameWins, x.gameWins + x.gameLosses)), C('PF', (x) => x.pf), C('PA', (x) => x.pa, 'sep'),
       ...[['Total Rallies', (x) => [x.ralliesWon, x.ralliesLost]], ['Serve Rallies', (x) => [x.serveRallies.won, x.serveRallies.lost]], ['Return Rallies', (x) => [x.returnRallies.won, x.returnRallies.lost]]]
         .flatMap(([grp, wlf]) => [C('Ult W', (x) => wlf(x)[0], '', grp), C('Ult L', (x) => wlf(x)[1], '', grp), C('Ult W %', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
-    case 'detail': return [C('G', (x) => x.games), C('LSW', (x) => x.lsWins), C('W', (x) => x.winners), C('BB', (x) => x.bodyBags), C('Erne', (x) => x.erne), C('ATP', (x) => x.atp), C('LSW/G', (x) => g(x, x.lsWins)), C('W/G', (x) => g(x, x.winners), 'sep'),
-      C('E', (x) => x.errors), C('E/G', (x) => g(x, x.errors)), C('W/E', (x) => ratio(x.winners, x.errors), 'sep'),
-      C('Viol', (x) => x.violations), C('SUE', (x) => x.setupErrors)];
+    case 'detail': return [C('G', (x) => x.games), C('LSW', (x) => x.lsWins, '', undefined, 'lsWins'), C('W', (x) => x.winners, '', undefined, 'winners'), C('BB', (x) => x.bodyBags, '', undefined, 'bodyBags'), C('Erne', (x) => x.erne, '', undefined, 'erne'), C('ATP', (x) => x.atp, '', undefined, 'atp'), C('LSW/G', (x) => g(x, x.lsWins)), C('W/G', (x) => g(x, x.winners), 'sep'),
+      C('E', (x) => x.errors, '', undefined, 'errors'), C('E/G', (x) => g(x, x.errors)), C('W/E', (x) => ratio(x.winners, x.errors), 'sep'),
+      C('BBA', (x) => x.bba, '', undefined, 'bba'), C('Viol', (x) => x.violations, '', undefined, 'violations'), C('SUE', (x) => x.setupErrors, '', undefined, 'setupErrors')];
     case 'serving': return [C('G', (x) => x.games), ...shotCols((x) => x.serving, ALL_LOCS, { aces: true }), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 1, (x) => x.serving.ends)];
     case 'returning': return [C('G', (x) => x.games), ...shotCols((x) => x.returning, RALLY_LOCS), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 0, (x) => x.returning.ends)];
     case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'),
@@ -804,7 +804,7 @@ function emptyPage() {
 }
 
 // ---------- Player page Stats tab: every count opens the plays behind it (pdrillPanel), across all matches ----------
-const SEC_TITLE = { serving: 'Serving', returning: 'Returning', other: 'Shots', third: '3rd Shots', ended: 'Ended', wing: '', side: '' };
+const SEC_TITLE = { detail: 'Overall Detail', serving: 'Serving', returning: 'Returning', other: 'Shots', third: '3rd Shots', ended: 'Ended', wing: '', side: '' };
 const flt2obj = (flt) => Object.fromEntries((flt || '').split('&').filter(Boolean).map((kv) => kv.split('=')));
 function playerStatSections(pid, ms) {
   const rms = ms.map((m) => DB.rm.get(m.id)).filter(Boolean);
@@ -834,6 +834,7 @@ function playerStatSections(pid, ms) {
   const locs = MISS_LOCATIONS.map((l) => ({ label: LOC[l], x: { v: pg.eLocAll[l] }, base: `eLocAll.${l}` }));
   const vcol = [C('', (x) => x.v, '', undefined, '')];
   return [
+    sec('detail', 'Overall Detail', '', one('detail', '', 'detail')),
     sec('serving', 'Serving', '', one('serving', 'serving', 'serving')),
     sec('returning', 'Returning', '', one('returning', 'returning', 'returning')),
     kinds.length ? sec('other', 'Shots by Type', 'Every shot from the 3rd on, by type. Untyped is shots not tagged yet.', gtable(shotCols((x) => x.b, ALL_LOCS, { rallies: true }), kinds.map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { b: pg[k] }, base: k })), { first: 'Shot', link: link('other') })) : '',
@@ -872,30 +873,54 @@ function searchBox(page, scopeHint) {
 // Voice search: the browser's own speech recognition (Chrome, Edge, Safari on Mac and iPhone). Tap the mic, speak,
 // and the search runs as soon as you stop. Browsers without it (Firefox) just don't show the mic.
 const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-let recog = null;
+// iPhone Safari often never fires "end" after the first search, which left the old session marked as listening, so the
+// next tap only "stopped" it and nothing was heard. So each session finishes itself: on a final result, after 1.5 s of
+// no new words, or after 12 s in all, and it is always aborted and forgotten when it finishes.
+let voice = null;
 function voiceSearch(btn) {
-  const form = btn.closest('[data-qform]'); const input = form?.querySelector('input[name=q]');
-  if (!form || !input) return;
-  if (recog) { recog.stop(); return; } // second tap stops listening
-  recog = new SpeechRec();
-  recog.lang = 'en-US'; recog.interimResults = true; recog.maxAlternatives = 1; recog.continuous = false;
-  const before = input.value; let finalText = '';
-  btn.classList.add('on'); input.value = ''; input.placeholder = 'Listening… say what you want to see';
-  recog.onresult = (e) => {
+  const form = btn.closest('[data-qform]');
+  if (!form?.querySelector('input[name=q]')) return;
+  if (voice) { voice.finish(true); return; } // a tap while listening: search what was heard so far
+  const page = form.dataset.qform;
+  const inp = () => document.querySelector(`[data-qform="${CSS.escape(page)}"] input[name=q]`); // the page may redraw
+  const mic = () => document.querySelector(`[data-qform="${CSS.escape(page)}"] [data-qmic]`);
+  const rec = new SpeechRec();
+  rec.lang = 'en-US'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
+  const before = inp().value;
+  let heard = ''; let quiet = null; let done = false;
+  const total = setTimeout(() => S.finish(true), 12000);
+  const S = {
+    finish(search) {
+      if (done) return;
+      done = true; voice = null;
+      clearTimeout(quiet); clearTimeout(total);
+      rec.onresult = rec.onerror = rec.onend = null;
+      try { rec.abort(); } catch { /* already stopped */ }
+      mic()?.classList.remove('on');
+      const i = inp();
+      if (!i) return;
+      i.placeholder = 'Search plays, e.g. my backhand winners in game 2';
+      const text = heard.trim();
+      if (search && text) { i.value = text; i.closest('form').requestSubmit(); } else if (!text) i.value = before;
+    },
+  };
+  voice = S;
+  mic()?.classList.add('on'); inp().value = ''; inp().placeholder = 'Listening… say what you want to see';
+  rec.onresult = (e) => {
     let txt = '';
     for (const r of e.results) txt += r[0].transcript;
-    input.value = txt;
-    if (e.results[e.results.length - 1].isFinal) finalText = txt;
+    heard = txt; if (inp()) inp().value = txt;
+    clearTimeout(quiet);
+    if (e.results[e.results.length - 1].isFinal) S.finish(true);
+    else quiet = setTimeout(() => S.finish(true), 1500);
   };
-  recog.onerror = (e) => {
-    input.placeholder = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone blocked: allow it for this site in your browser settings' : e.error === 'no-speech' ? 'Didn\'t hear anything, tap the mic and try again' : `Voice search failed (${e.error})`;
+  rec.onerror = (e) => {
+    const i = inp();
+    S.finish(false);
+    if (i) i.placeholder = e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Microphone blocked: allow it for this site in your browser settings' : e.error === 'no-speech' ? 'Didn\'t hear anything, tap the mic and try again' : e.error === 'aborted' ? i.placeholder : `Voice search failed (${e.error}), tap the mic to try again`;
   };
-  recog.onend = () => {
-    recog = null; btn.classList.remove('on');
-    const text = (finalText || input.value).trim();
-    if (text) form.requestSubmit(); else input.value = before;
-  };
-  try { recog.start(); } catch { recog = null; btn.classList.remove('on'); }
+  rec.onend = () => S.finish(true);
+  try { rec.start(); } catch { S.finish(false); }
 }
 // ctx: { rms (in scope for "all"), me, currentMatchId, currentGame, defaultScope, meName }
 function searchPanel(page, ctx) {
@@ -1158,7 +1183,8 @@ function reviewView() {
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
         ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>`}
-        ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>` : ''}
+        ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>
+          ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${teamOf(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
@@ -1216,7 +1242,8 @@ function reviewAct(btn) {
   else if (act === 'side') x.shots[i].courtSide = x.shots[i].courtSide === v ? null : v;
   else if (act === 'netcord') { if (x.shots[i].netCord) delete x.shots[i].netCord; else x.shots[i].netCord = true; } // ball clipped the net cord and went over
   else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
-  else if (act === 'bodybag') { if (x.ending.bodyBag) delete x.ending.bodyBag; else x.ending = { ...x.ending, bodyBag: true }; }
+  else if (act === 'bodybag') { if (x.ending.bodyBag) { delete x.ending.bodyBag; delete x.ending.bodyBagHit; } else x.ending = { ...x.ending, bodyBag: true }; }
+  else if (act === 'bbhit') { if (x.ending.bodyBagHit === v) delete x.ending.bodyBagHit; else x.ending = { ...x.ending, bodyBagHit: v }; }
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
   else if (act === 'ins') {
     const a = x.shots[i]; const b = x.shots[i + 1];

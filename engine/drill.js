@@ -30,6 +30,7 @@ const ITEMS = {
   errors: (r, d, pid) => (SELF_INFLICTED.has(r.ending?.type) && r.ending.player === pid ? [r.ending.type === 'serve_fault' ? 1 : r.lastGoodShot + 1] : []),
   setupErrors: (r, d, pid) => { const e = r.ending || {}; const N = r.lastGoodShot; return e.setupError && e.type === 'winner' && N >= 2 && r.shots?.[N - 2]?.hitter === pid ? [N - 1] : []; },
   bodyBags: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.bodyBag && r.ending.player === pid ? [r.lastGoodShot] : []),
+  bodyBagsAgainst: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.bodyBag && r.ending.bodyBagHit === pid ? [r.lastGoodShot] : []),
   atps: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'atp' && s.hitter === pid ? [i + 1] : [])),
   ernes: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'erne' && s.hitter === pid ? [i + 1] : [])),
   dinkRallies: (r, d, pid) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) ? [0] : []),
