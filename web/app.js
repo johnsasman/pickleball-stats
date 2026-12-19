@@ -349,11 +349,11 @@ function drillPanel(rm, g) {
     const end = `${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''} · ${(() => { const T = m.teams[d.winnerTeam]; const f = T.map((q) => DB.players.get(q)?.firstName || ''); return (f[0] && f[1] && f[0] !== f[1] ? f.map(esc) : T.map(nm)).join(' & '); })()} won`;
     const t = it.t ?? r.tStart ?? 0;
     const lead = it.shot > 0 ? 1.5 : 1; // the label is where the video lands: just before the shot or the serve
-    return `<div class="dr"><button class="jump" data-t="${Number(t)}" data-lead="${lead}">▶ ${mt(Math.max(0, Number(t) - lead))}</button>
+    return `<div class="dr"><button class="jump" data-t="${Number(t)}" data-lead="${lead}" data-end="${clipEnd(r, it.shot, Number(t))}">▶ ${mt(Math.max(0, Number(t) - lead))}</button>
       <span class="num">G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}</span><span class="dim">${end}</span>
       <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
   };
-  return `<section class="drill"><div class="drill-h"><h2>${esc(part)} · ${whoName} <span class="dim">(${items.length})</span></h2><button class="mini" data-drillclose="1">Close</button></div>
+  return `<section class="drill"><div class="drill-h"><h2>${esc(part)} · ${whoName} <span class="dim">(${items.length})</span></h2><span class="drill-b">${playAllBtn()}<button class="mini" data-drillclose="1">Close</button></span></div>
     <div class="drill-g"><div class="drill-list">${items.map(row).join('') || '<p class="dim">Nothing to show.</p>'}</div>
     <div class="drill-v">${videoBox(m, items.length ? Number(items[0].t ?? items[0].rally.tStart ?? 0) - (items[0].shot > 0 ? 0.5 : 0) : null, 'Video plays here once this match comes from your Google Drive. Pick an item to jump to its moment.')}</div></div></section>`;
 }
@@ -860,14 +860,14 @@ function pdrillPanel(pid, ms) {
   items = pb.items;
   const FL = { forehand: 'Forehand', backhand: 'Backhand', left: 'Left Court', right: 'Right Court' };
   const filt = D.flt ? `${FL[D.flt.split('=')[1]] ?? D.flt} · ` : '';
-  return `<section class="drill"><div class="drill-h"><h2>${esc(filt)}${esc(D.label)} · ${nm(pid)} <span class="dim">(${items.length})</span></h2><button class="mini" data-pdrillclose="1">Close</button></div>
+  return `<section class="drill"><div class="drill-h"><h2>${esc(filt)}${esc(D.label)} · ${nm(pid)} <span class="dim">(${items.length})</span></h2><span class="drill-b">${playAllBtn()}<button class="mini" data-pdrillclose="1">Close</button></span></div>
     ${pb.html}</section>`;
 }
 // ---------- Search: plain English (typed or dictated) -> the plays that match, with video ----------
 const SEARCH_EXAMPLES = ['my backhands this game', 'winners this game', 'times they hit it into the net', '3rd shot drops', 'my partner speed-ups', 'body bags'];
 function searchBox(page, scopeHint) {
   const S = ui.search?.page === page ? ui.search : null;
-  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays">${SpeechRec ? `<button class="qmic" type="button" data-qmic="1" title="Tap and say what you want to see" aria-label="Search by voice"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ''}<button class="hbtn gold" type="submit">Search</button></form>${SpeechRec ? `<p class="qvs dim" data-for="${esc(page)}"${V.page === page && V.log.length ? '' : ' hidden'}>${V.page === page && V.log.length ? `Mic: ${esc(V.log.join(' → '))}` : ''}</p>` : ''}
+  return `<form class="qbox" data-qform="${esc(page)}" role="search"><input type="search" name="q" enterkeyhint="search" autocomplete="off" value="${esc(S?.text ?? '')}" placeholder="Search plays, e.g. my backhand winners in game 2" aria-label="Search plays">${SpeechRec ? `<button class="qmic" type="button" data-qmic="1" title="${touchScreen() ? 'Opens the keyboard: tap its mic and speak' : 'Click and say what you want to see'}" aria-label="Search by voice"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg></button>` : ''}<button class="hbtn gold" type="submit">Search</button></form>
     ${S ? '' : `<p class="qex dim">Type or dictate (the mic on your phone keyboard works). ${esc(scopeHint)} Try: ${SEARCH_EXAMPLES.map((x) => `<button type="button" class="qchip" data-qex="${esc(x)}" data-qpage="${esc(page)}">${esc(x)}</button>`).join(' ')}</p>`}`;
 }
 // Voice search: the browser's own speech recognition (Chrome, Edge, Safari on Mac and iPhone). Tap the mic, speak,
@@ -880,11 +880,7 @@ const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || 
 const V = { rec: null, state: 'idle', page: null, heard: '', before: '', quiet: null, total: null, stopAt: 0, log: [] };
 const vInput = () => document.querySelector(`[data-qform="${CSS.escape(V.page ?? '')}"] input[name=q]`);
 const vMic = () => document.querySelector(`[data-qform="${CSS.escape(V.page ?? '')}"] [data-qmic]`);
-function vStatus(txt) {
-  V.log.push(txt); if (V.log.length > 6) V.log.shift();
-  const el = document.querySelector(`[data-qform="${CSS.escape(V.page ?? '')}"] + .qvs, .qvs[data-for="${CSS.escape(V.page ?? '')}"]`);
-  if (el) { el.textContent = `Mic: ${V.log.join(' → ')}`; el.hidden = false; }
-}
+function vStatus(txt) { V.log.push(txt); if (V.log.length > 6) V.log.shift(); } // kept for debugging, not shown
 function vRecognizer() {
   if (V.rec) return V.rec;
   const rec = new SpeechRec();
@@ -956,6 +952,15 @@ function vFinish(search) {
 function voiceSearch(btn) {
   const form = btn.closest('[data-qform]');
   if (!form?.querySelector('input[name=q]')) return;
+  if (touchScreen()) {
+    // Phones: Safari's speech recognition only hears the first search, so the mic opens the keyboard for Apple's own
+    // dictation instead. The search runs on its own 2 s after the words stop changing (or tap Search).
+    const i = form.querySelector('input[name=q]');
+    V.kbd = form.dataset.qform;
+    i.value = ''; i.placeholder = 'Tap the mic on your keyboard and speak';
+    i.focus();
+    return;
+  }
   if (V.state === 'listening' || V.state === 'starting') { vFinish(true); return; } // a tap while listening: search now
   if (V.state === 'stopping') {
     // Still winding down from the last search. If that's taking too long, start over with a fresh recognizer.
@@ -993,11 +998,18 @@ function searchPanel(page, ctx) {
   for (const [key, cnt] of Object.entries(res.untagged)) notes.push(`${esc(FIELDS[key].label)}: ${esc(res.trustNote(key))}. ${cnt} shot${cnt === 1 ? '' : 's'} in this search had no ${esc(FIELDS[key].label.toLowerCase())} yet, so they can't show up.`);
   if (filter.who) notes.push('Who hit each shot and how rallies ended come from the video pipeline unless you fixed them in review.');
   const label = filter.mode === 'rallies' ? 'rall' + (res.items.length === 1 ? 'y' : 'ies') : res.items.length === 1 ? 'play' : 'plays';
-  return `<section class="drill qres" data-panel="search"><div class="drill-h"><h2>${res.items.length} ${label} <span class="dim">· ${esc(res.scopeLabel)}</span></h2><button class="mini" data-qclose="1">Close</button></div>
+  return `<section class="drill qres" data-panel="search"><div class="drill-h"><h2>${res.items.length} ${label} <span class="dim">· ${esc(res.scopeLabel)}</span></h2><span class="drill-b">${playAllBtn()}<button class="mini" data-qclose="1">Close</button></span></div>
     <p class="qund">${what.length ? `Searched for: ${what.map((w) => `<span class="qtag">${esc(w)}</span>`).join(' ')}` : ''}</p>
     ${notes.map((x) => `<p class="dim qnote">${x}</p>`).join('')}
     ${pb.html}</section>`;
 }
+// Continuous play: each list item's clip runs from its ▶ time to clipEnd, then the next item plays.
+function clipEnd(r, shot, t) {
+  const ts = (r.shots ?? []).map((x) => Number(x.t)).filter(Number.isFinite);
+  const rallyEnd = Math.max(Number(r.tEnd) || 0, ...ts, t);
+  return shot > 0 ? Math.min(t + 4, rallyEnd + 1.5) : rallyEnd + 2;
+}
+const playAllBtn = () => `<button class="mini${ui.playAll ? ' on' : ''}" data-playall="1" aria-pressed="${!!ui.playAll}" title="Play every clip in this list, one after another">${ui.playAll ? '❚❚ Stop playing all' : '▶ Play all'}</button>`;
 // The list of plays (newest first) beside the video of the one picked; shared by player-page numbers and search.
 function playsBody(items, curMid) {
   const when = (it) => `${it.rm.match.date ?? ''}${it.rm.match.startTime ?? ''}`;
@@ -1013,7 +1025,7 @@ function playsBody(items, curMid) {
     const t = Number((it.shot > 0 ? s?.t : null) ?? r.tStart ?? 0);
     const lead = it.shot > 0 ? 1.5 : 1;
     const novid = DB.backend?.kind === 'drive' && !hasVid(m) ? ' <span class="dim">· no video</span>' : '';
-    return `<div class="dr pd${m.id === cur?.id ? '' : ' other'}"><button class="jump" data-t="${t}" data-lead="${lead}" data-mid="${esc(m.id)}">▶ ${mt(Math.max(0, t - lead))}</button>
+    return `<div class="dr pd${m.id === cur?.id ? '' : ' other'}"><button class="jump" data-t="${t}" data-lead="${lead}" data-end="${clipEnd(r, it.shot, t)}" data-mid="${esc(m.id)}">▶ ${mt(Math.max(0, t - lead))}</button>
       <span class="num">${fmtDay(m.date)} G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span><span>${what}${novid}<br><span class="dim">${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''}${e.missLocation ? ` · ${LOC[e.missLocation]}` : ''}</span></span>
       <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
   };
@@ -1766,13 +1778,14 @@ function route() {
   document.body.classList.toggle('bigvid', !!document.querySelector('.vwrap.big'));
   updateOverlay();
   applyZoom();
+  markClip();
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === nav) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
 }
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#review-')) ui.review = null;
-  ui.game = null; ui.ovEdit = null; ui.bigVid = false; ui.search = null; ui.zoom = { z: 1, tx: 0, ty: 0 };
+  ui.game = null; ui.ovEdit = null; ui.bigVid = false; ui.search = null; ui.clip = null; ui.playAll = false; ui.zoom = { z: 1, tx: 0, ty: 0 };
   ui.playerFilter = { partner: '', opponent: '', setting: '' };
   route();
   window.scrollTo(0, 0);
@@ -1781,8 +1794,8 @@ view.addEventListener('click', (ev) => {
   const qm = ev.target.closest('[data-qmic]');
   if (qm) { voiceSearch(qm); return; }
   const qx = ev.target.closest('[data-qex]');
-  if (qx) { ui.search = { page: qx.dataset.qpage, text: qx.dataset.qex, cur: null }; ui.drill = null; ui.pdrill = null; route(); document.querySelector('.qres')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  if (ev.target.dataset.qclose) { ui.search = null; route(); return; }
+  if (qx) { ui.clip = null; ui.search = { page: qx.dataset.qpage, text: qx.dataset.qex, cur: null }; ui.drill = null; ui.pdrill = null; route(); document.querySelector('.qres')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (ev.target.dataset.qclose) { ui.search = null; ui.clip = null; route(); return; }
   const ovb = ev.target.closest('[data-ov]');
   if (ovb) { ovAct(ovb); return; }
   const vcb = ev.target.closest('[data-vc]');
@@ -1797,12 +1810,13 @@ view.addEventListener('click', (ev) => {
     const id = dn.dataset.mid;
     const parts = [...dn.parentElement.querySelectorAll('[data-drill], .dn0')];
     ui.search = null;
+    ui.clip = null;
     ui.drill = { matchId: id, key: dn.dataset.drill, who: dn.dataset.who, label: dn.dataset.label, part: parts.indexOf(dn) };
     route();
     document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
-  if (ev.target.dataset.drillclose) { ui.drill = null; route(); return; }
+  if (ev.target.dataset.drillclose) { ui.drill = null; ui.clip = null; route(); return; }
   const sb = ev.target.closest('[data-sort]');
   if (sb) {
     ev.stopPropagation();
@@ -1817,12 +1831,13 @@ view.addEventListener('click', (ev) => {
   if (pdn) {
     const pid = location.hash.replace(/^#player-/, '');
     ui.search = null;
+    ui.clip = null;
     ui.pdrill = { pid, path: pdn.dataset.pdrill, flt: pdn.dataset.pflt, sec: pdn.dataset.sec, label: pdn.dataset.label || '', cur: null };
     route();
     document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
-  if (ev.target.dataset.pdrillclose) { ui.pdrill = null; route(); return; }
+  if (ev.target.dataset.pdrillclose) { ui.pdrill = null; ui.clip = null; route(); return; }
   const pt0 = ev.target.closest('[data-ptab]');
   if (pt0) { ui.playerTab = pt0.dataset.ptab; route(); return; }
   const pp = ev.target.closest('[data-pp]');
@@ -1853,14 +1868,35 @@ view.addEventListener('click', (ev) => {
     else if (act === 'close') { if (ui.report?.url) URL.revokeObjectURL(ui.report.url); ui.report = null; route(); }
     return;
   }
+  if (ev.target.closest('[data-playall]')) {
+    ui.playAll = !ui.playAll;
+    if (!ui.playAll) { ui.clip = null; document.querySelectorAll('.dr.now').forEach((x) => x.classList.remove('now')); route(); return; }
+    route();
+    const list = [...document.querySelectorAll('.drill .jump[data-end]')];
+    const v = document.getElementById('vid');
+    // Carry on from the clip that's playing, else start at the top.
+    const at = ui.clip ? list[ui.clip.idx] : list[0];
+    if (at) doJump(at, v && !v.paused && ui.clip ? 'keep' : null);
+    return;
+  }
   const j = ev.target.closest('.jump');
-  if (j) {
+  if (j) { doJump(j); return; }
+  const r = ev.target.closest('tr.go');
+  if (r && !ev.target.closest('a')) location.hash = r.dataset.href;
+});
+function doJump(j, mode) {
+  {
     // Player-page plays come from many matches: switch the video to this play's match first.
+    const list = [...document.querySelectorAll('.drill .jump[data-end]')];
+    const idx = list.indexOf(j);
+    ui.clip = idx >= 0 && j.dataset.end ? { idx, end: Number(j.dataset.end), n: list.length } : null;
     const PS = j.closest('[data-panel="search"]') ? ui.search : ui.pdrill;
     if (j.dataset.mid && PS) {
       const firstMid = j.closest('.drill')?.querySelector('.jump[data-mid]')?.dataset.mid;
       if (j.dataset.mid !== (PS.cur ?? firstMid)) { PS.cur = j.dataset.mid; route(); }
     }
+    markClip();
+    if (mode === 'keep') return;
     const v = document.getElementById('vid');
     const t = Number(j.dataset.t);
     const lead = j.dataset.lead != null ? Number(j.dataset.lead) : 1;
@@ -1872,16 +1908,27 @@ view.addEventListener('click', (ev) => {
     }
     else if (v) v.textContent = `With video loaded, playback would start at ${mt(Math.max(0, t - lead))}.`;
     const box = v?.getBoundingClientRect();
-    if (box && (box.top < 0 || box.bottom > window.innerHeight)) v.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    return;
+    if (!ui.bigVid && box && (box.top < 0 || box.bottom > window.innerHeight)) v.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
-  const r = ev.target.closest('tr.go');
-  if (r && !ev.target.closest('a')) location.hash = r.dataset.href;
-});
+}
+// Highlight the clip that's playing in its list, and say where Play all is.
+function markClip() {
+  const list = [...document.querySelectorAll('.drill .jump[data-end]')];
+  list.forEach((b, i) => b.closest('.dr')?.classList.toggle('now', !!ui.clip && i === ui.clip.idx));
+  const pb = document.querySelector('[data-playall]');
+  if (pb && ui.playAll && ui.clip) pb.textContent = `❚❚ Stop (${ui.clip.idx + 1} of ${list.length})`;
+}
+function nextClip(v) {
+  if (!ui.playAll || !ui.clip || v.paused || v.seeking || v.currentTime < ui.clip.end) return;
+  const list = [...document.querySelectorAll('.drill .jump[data-end]')];
+  const nx = list[ui.clip.idx + 1];
+  if (nx) doJump(nx);
+  else { v.pause(); ui.playAll = false; ui.clip = null; route(); }
+}
 for (const evn of ['timeupdate', 'seeked', 'loadedmetadata']) view.addEventListener(evn, (ev) => {
   if (ev.target.id !== 'vid') return;
   if (evn === 'loadedmetadata' && ev.target.playbackRate !== ui.rate) ev.target.playbackRate = ui.rate;
-  if (evn === 'timeupdate') skipDeadTime(ev.target);
+  if (evn === 'timeupdate') { if (ui.playAll) nextClip(ev.target); else skipDeadTime(ev.target); }
   syncScrub(ev.target);
   updateOverlay();
 }, true);
@@ -1890,13 +1937,23 @@ view.addEventListener('submit', (ev) => {
   const fm = ev.target.closest('[data-qform]');
   if (!fm) return;
   ev.preventDefault();
+  V.kbd = null; clearTimeout(kbdTimer);
   const text = fm.querySelector('input[name=q]').value;
-  ui.search = text.trim() ? { page: fm.dataset.qform, text, cur: null } : null;
+  ui.search = text.trim() ? { page: fm.dataset.qform, text, cur: null } : null; ui.clip = null;
   if (ui.search) { ui.drill = null; ui.pdrill = null; }
   route();
   document.activeElement?.blur?.(); // closes the phone keyboard
   document.querySelector('.qres')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
+let kbdTimer = null;
+view.addEventListener('input', (ev) => {
+  const f = ev.target.closest?.('[data-qform]');
+  if (f && V.kbd === f.dataset.qform && ev.target.name === 'q') {
+    clearTimeout(kbdTimer);
+    kbdTimer = setTimeout(() => { if (V.kbd === f.dataset.qform && ev.target.value.trim()) { V.kbd = null; f.requestSubmit(); } }, 2000);
+  }
+});
+view.addEventListener('focusout', (ev) => { if (ev.target.name === 'q') { V.kbd = null; clearTimeout(kbdTimer); } });
 view.addEventListener('input', (ev) => {
   if (ev.target.id !== 'vscrub') return;
   const v = document.querySelector('video#vid');
