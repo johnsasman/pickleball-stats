@@ -63,6 +63,7 @@ async function load() {
   DB.sample = d.sample;
   DB.players = new Map(d.players.map((p) => [p.id, withNames(p)]));
   DB.pending = d.pending;
+  DB.inbox = d.inbox ?? [];
   DB.matches = d.matches.sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
   DB.courts = d.courts ?? seedCourts();
   DB.deleted = d.deleted ?? [];
@@ -572,7 +573,7 @@ function matchesView() {
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
       ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
-    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>', delControl(m.id, 'setup')])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
+    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>', `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
     ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
@@ -1466,6 +1467,27 @@ const SWITCH_OPTS = (ptw) => {
     ['games_deciding', `After each game, and at ${mid} in the deciding game`], ['games_every', `After each game, and at ${mid} in every game`],
     ['every', `Only at ${mid} in every game`]];
 };
+// Inbox videos not already named by another waiting setup (the one being edited keeps its own).
+function inboxChoices(S) {
+  const taken = new Set(DB.pending.filter((p) => p.id !== S.editId).map((p) => p.video?.fileName).filter(Boolean));
+  return (DB.inbox || []).filter((v) => !taken.has(v.name)).sort((a, b) => a.name.localeCompare(b.name));
+}
+// Load a waiting setup back into the form to change it.
+function setupFromPending(m) {
+  const S = blankSetup();
+  const rule = Object.entries(SWITCH_RULES).find(([, r]) => JSON.stringify(r) === JSON.stringify(m.switchEnds ?? null))?.[0] ?? 'never';
+  const st = m.midGame ? m.midGameStart : m.firstGameStart;
+  const recv = st ? (st.servingTeam === 'A' ? 'B' : 'A') : null;
+  Object.assign(S, {
+    editId: m.id, video: m.video ? { ...m.video } : null, date: m.date || '', startTime: m.startTime || '', courtId: m.venue?.courtId || '',
+    temperatureF: m.temperatureF ?? '', slots: { A: [...m.teams.A], B: [...m.teams.B] }, shirts: { ...(m.shirts || {}) },
+    firstServer: m.midGame ? (st?.server || '') : (st ? st.right[st.servingTeam] : ''), receiverRight: m.midGame ? (st?.receiverRight || '') : (st ? st.right[recv] : ''),
+    midGame: !!m.midGame, mgCall: m.midGameStart?.call || '', pointsToWin: m.format?.pointsToWin ?? 11, gamesToWin: m.format?.gamesToWin ?? 2,
+    switchEnds: rule, answer: (m.answerKey?.scores || []).map((x) => x.join('-')).join(', '), notes: m.answerKey?.notes || '',
+  });
+  for (const k of Object.keys(S.shirts)) if (S.shirts[k] == null) delete S.shirts[k];
+  return S;
+}
 function blankSetup() {
   return {
     video: null, date: '', startTime: '', courtId: '', newCourt: blankCourtForm(), temperatureF: '',
@@ -1476,7 +1498,7 @@ function blankSetup() {
 function setupView() {
   const S = (ui.setup ??= blankSetup());
   if (S.saved) {
-    return `<div class="band board"><div class="wrap"><h1>Match saved</h1></div></div><div class="band"><div class="wrap form">
+    return `<div class="band board"><div class="wrap"><h1>${S.editId ? 'Changes saved' : 'Match saved'}</h1></div></div><div class="band"><div class="wrap form">
       <p><b>${esc(S.saved.id)}</b> is waiting for its video to be processed. It shows at the top of the match list until then.</p>
       <p>Next, share the video to the <b>Pickleball/Inbox</b> folder with the Google Drive app${S.saved.video ? ` (the file is ${esc(S.saved.video.fileName)})` : ''}. Then run the Colab notebook, and this match fills in.</p>
       <p><button class="jump" data-su="copy">Copy the setup file</button> <span id="copyNote" class="dim"></span></p>
@@ -1496,12 +1518,13 @@ function setupView() {
   const recv = serverTeam ? S.slots[other(serverTeam)] : [];
   const courts = [...DB.courts].sort((a, b) => a.name.localeCompare(b.name));
   const shirtClash = (() => { const c = chosen.map((p) => S.shirts[p]).filter(Boolean); return c.length !== new Set(c).size; })();
-  return `<div class="band board"><div class="wrap"><h1>Add a match</h1><p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
+  return `<div class="band board"><div class="wrap"><h1>${S.editId ? `Edit match ${esc(S.editId)}` : 'Add a match'}</h1><p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
   <div class="band"><div class="wrap">${adminTabs('admin-match')}<div class="form">
     <section><h2>Video</h2>
       <label class="file">Pick the video from your phone<input type="file" accept="video/*" data-s="video"></label>
       <p class="dim">Picking it here only reads its name, date and length. Nothing uploads. Upload it afterwards with the Google Drive app, into Pickleball/Inbox.</p>
-      ${S.video ? `<p>${esc(S.video.fileName)} · ${(S.video.size / 1e9).toFixed(2)} GB${S.video.durationSec ? ` · ${mt(S.video.durationSec)} long` : ''}. The date and time below were filled in from the file. Check them.</p>` : '<p class="dim">Optional now. The date and time fill in from the file.</p>'}
+      ${inboxChoices(S).length ? `<label class="wide">Or choose a video already in your Drive Inbox<select data-s="inboxVideo"><option value="">Choose</option>${inboxChoices(S).map((v) => `<option value="${esc(v.name)}"${S.video?.fileName === v.name ? ' selected' : ''}>${esc(v.name)}${v.size ? ` · ${(v.size / 1e9).toFixed(2)} GB` : ''}${v.durationSec ? ` · ${mt(v.durationSec)}` : ''}</option>`).join('')}</select></label>` : ''}
+      ${S.video ? `<p>${esc(S.video.fileName)} · ${(S.video.size / 1e9).toFixed(2)} GB${S.video.durationSec ? ` · ${mt(S.video.durationSec)} long` : ''}. The date and time below were filled in from the file. Check them.</p>` : '<p class="dim">Optional now. The date and time fill in from the file.</p>'}${S.editId ? ' <span class="dim">Picking a file on this screen fills the date and time only if they are blank.</span>' : ''}
     </section>
     <section><h2>When and where</h2><div class="row">
       <label>Date<input type="date" data-s="date" value="${esc(S.date)}"></label>
@@ -1531,7 +1554,7 @@ function setupView() {
       <label class="wide">Notes<textarea data-s="notes" rows="3">${esc(S.notes)}</textarea></label>
     </section>
     ${S.errors.length ? `<div class="why">${S.errors.map((e) => `<p class="flag">${esc(e)}</p>`).join('')}</div>` : ''}
-    <p><button class="primary" data-su="save">Save match</button></p>
+    <p><button class="primary" data-su="save">${S.editId ? 'Save changes' : 'Save match'}</button>${S.editId ? ' <button class="jump" data-su="another">Cancel editing</button>' : ''}</p>
   </div></div></div>`;
 }
 function newPlayerForm() {
@@ -1566,6 +1589,11 @@ function setupInput(t) {
   if (k === 'shirt') { S.shirts[t.dataset.k] = t.value; return true; }
   if (k === 'firstServer') { S.firstServer = t.value; S.receiverRight = ''; return true; }
   if (k === 'receiverRight') { S.receiverRight = t.value; return false; }
+  if (k === 'inboxVideo') {
+    const v = (DB.inbox || []).find((x) => x.name === t.value);
+    S.video = v ? { fileName: v.name, size: v.size, durationSec: v.durationSec } : null;
+    return true;
+  }
   if (k === 'video') {
     const f = t.files?.[0];
     if (!f) return false;
@@ -1625,7 +1653,7 @@ function saveSetup() {
   }
   const court = DB.courts.find((c) => c.id === S.courtId);
   const m = {
-    id: nextId('M', [...DB.matches, ...DB.pending].map((x) => x.id).concat(DB.deleted)),
+    id: S.editId || nextId('M', [...DB.matches, ...DB.pending].map((x) => x.id).concat(DB.deleted)),
     status: 'awaiting_video',
     date: S.date, startTime: S.startTime || null,
     venue: { courtId: court.id, setting: court.setting, court: court.name, city: court.city, state: court.state },
@@ -1642,7 +1670,8 @@ function saveSetup() {
     answerKey: S.answer ? { scores: S.answer.split(',').map((x) => x.trim().split('-').map(Number)), notes: S.notes } : (S.notes ? { scores: null, notes: S.notes } : null),
     games: [],
   };
-  DB.pending.unshift(m);
+  const at = DB.pending.findIndex((p) => p.id === m.id);
+  if (at >= 0) DB.pending[at] = m; else DB.pending.unshift(m);
   persist(DB.backend.savePending(DB.pending));
   S.saved = m;
 }
@@ -1869,6 +1898,12 @@ view.addEventListener('click', (ev) => {
   if (ev.target.dataset.qclose) { ui.search = null; ui.clip = null; route(); return; }
   const ovb = ev.target.closest('[data-ov]');
   if (ovb) { ovAct(ovb); return; }
+  const es = ev.target.closest('[data-editsetup]');
+  if (es) {
+    const pm = DB.pending.find((p) => p.id === es.dataset.editsetup);
+    if (pm) { ui.setup = setupFromPending(pm); if (location.hash === '#admin-match') route(); else location.hash = 'admin-match'; window.scrollTo(0, 0); }
+    return;
+  }
   const vcb = ev.target.closest('[data-vc]');
   if (vcb) { vctl(vcb); return; }
   if (ev.target.id === 'dismissErr') { DB.error = null; route(); return; }

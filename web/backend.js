@@ -169,7 +169,7 @@ export function driveBackend() {
       F.corr = await folder('corrections', F.app, true);
       // Playback copies the notebook made (Data/video/<id>.mp4), and originals in Inbox or Processed.
       const [fv, fp] = await Promise.all([folder('video', F.data, false), folder('Processed', F.root, false)]);
-      const vidsIn = (id) => (id ? list(`'${id}' in parents and trashed=false and mimeType contains 'video/'`).catch(() => []) : Promise.resolve([]));
+      const vidsIn = (id) => (id ? list(`'${id}' in parents and trashed=false and mimeType contains 'video/'`, 'files(id,name,size,modifiedTime,webViewLink,videoMediaMetadata(durationMillis))').catch(() => []) : Promise.resolve([]));
       const [appFiles, matchFiles, corrFiles, inboxV, procV, playV] = await Promise.all([
         jsonFiles(F.app), jsonFiles(F.matches), jsonFiles(F.corr), vidsIn(F.inbox), vidsIn(fp), vidsIn(fv),
       ]);
@@ -189,7 +189,8 @@ export function driveBackend() {
         matches.push(corr[`${m.id}.json`] ? await readJson(corr[`${m.id}.json`]) : m);
       }));
       const done = new Set(matches.map((m) => m.id));
-      return { owner: config.ownerId ?? null, sample: false, players, matches, pending: pending.filter((p) => !done.has(p.id) && !gone.has(p.id)), courts, deleted, model };
+      const inbox = inboxV.map((v) => ({ name: v.name, size: Number(v.size) || null, durationSec: v.videoMediaMetadata?.durationMillis ? Math.round(v.videoMediaMetadata.durationMillis / 1000) : null }));
+      return { owner: config.ownerId ?? null, sample: false, inbox, players, matches, pending: pending.filter((p) => !done.has(p.id) && !gone.has(p.id)), courts, deleted, model };
     },
     async savePlayers(players) { files['players.json'] = await writeJson(F.app, 'players.json', players, files['players.json']); },
     async savePending(pending) { files['setups.json'] = await writeJson(F.app, 'setups.json', pending, files['setups.json']); },
