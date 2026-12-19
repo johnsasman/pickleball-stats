@@ -329,3 +329,5 @@ body.bigvid,html:has(body.bigvid){background:#000}
 body.bigvid .top{display:none}
 body.bigvid .drill-v,body.bigvid .rv-side{position:static}
 body.bigvid table.stats td:first-child,body.bigvid table.stats th:first-child{position:static}
+.ends-row { align-items: center; gap: 10px 18px; margin: 6px 0; }
+.ends-row .check { margin: 0; }

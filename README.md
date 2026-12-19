@@ -124,6 +124,15 @@ What it can and can't tell, before tuning on real video:
 - Third-shot drop/drive/lob and dinks/speed-ups come from timing between pops. The thresholds are guesses.
 - Kitchen and two-bounce violations are not detected.
 
+Teams changing ends. Vision calls the team nearest the camera "A" for the whole video. The match setup says when the
+teams switch ends (`switchEnds`: after each game, and/or at the midpoint, 6/8/11, in every game or only the deciding
+one). `infer.py` first finds where the switches fall from the serving team, server side and score calls, relabels the
+clips after each switch so "A" is always the same team, then tells partners apart and scores as usual. The match file
+gets `endSwitches` (start time of the first rally at the new ends). If they are wrong, the review page's "Teams changed
+ends?" section saves `rescore: {endSwitches: [times]}` in the correction file. The next notebook run re-scores that
+match from `Data/logs/<id>.debug.json` (no video, seconds) and moves the old correction file to `App/corrections-old/`.
+Automatic detection from the players' looks is planned with ball tracking.
+
 ## Search
 
 The search box on the match and player pages turns plain English ("my backhand winners in game 2", "times they hit it into the net") into a filter and lists the matching plays with video. `engine/query.js` holds it all: `FIELDS` is the catalog of searchable shot fields (words, how to read the value, how trustworthy it is right now), `parseQuery` turns text into a filter, `runQuery` returns the plays. To make a new field searchable, add a `FIELDS` entry. An AI translator could later replace `parseQuery` by producing the same filter shape.

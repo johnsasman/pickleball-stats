@@ -1273,9 +1273,52 @@ function reviewView() {
 function tools(m) {
   return `<section class="tools"><h3>Your corrections for this match</h3><p class="lead">${m.edited ? `This match includes your corrections${DB.backend?.kind === 'drive' ? ', saved in your Drive' : ', saved in this browser'}.` : 'No corrections saved yet.'}</p>
     <label class="check"><input type="checkbox" data-learn="1"${m.learn === false ? '' : ' checked'}> Use this match's corrections to tune the system (untick for test clips or unusual videos)</label>
+    ${endsSection(m)}
     <h3>Partners mixed up?</h3><p class="lead">If the video swapped two partners for the whole match (every shot of one credited to the other), swap them here. It changes every rally of this match, and tapping it again swaps them back.</p>
     <p>${['A', 'B'].map((t) => `<button class="jump" data-act="swap" data-v="${t}">Swap ${nm(m.teams[t][0])} and ${nm(m.teams[t][1])}</button>`).join(' ')}</p>
     <button class="jump" data-act="copy">Copy the corrected match file</button> ${m.edited ? '<button class="jump" data-act="discard">Discard all corrections</button>' : ''}<span id="copyNote" class="dim"></span></section>`;
+}
+// Where the teams changed ends. The processing worked these out from the setup's rule; fixing them here asks the
+// next notebook run to score the match again from its saved readings (no video needed).
+function endsSwitchList(m) {
+  return (m.rescore?.endSwitches ?? m.endSwitches ?? []).map(Number);
+}
+function endsSection(m) {
+  const R = ui.review;
+  const rm = DB.rm.get(m.id);
+  const cur = R.ends ?? endsSwitchList(m);
+  const near = (t) => cur.some((x) => Math.abs(x - t) < 0.05);
+  const call = (g, r) => rm?.games[g]?.rallies[r]?.derived?.scoreCall || '';
+  const rows = m.games.map((gm, g) => {
+    const t0 = gm.rallies[0]?.tStart;
+    const during = gm.rallies.findIndex((x, r) => r > 0 && near(x.tStart));
+    return `<div class="row ends-row"><b>Game ${g + 1}</b>
+      ${g > 0 && t0 != null ? `<label class="check"><input type="checkbox" data-ends="before" data-g="${g}"${near(t0) ? ' checked' : ''}> Switched before this game</label>` : ''}
+      <label>During the game<select data-ends="during" data-g="${g}"><option value="">No switch</option>${gm.rallies.map((x, r) => r === 0 || x.tStart == null ? '' : `<option value="${r}"${during === r ? ' selected' : ''}>Before rally ${r + 1} (${mt(x.tStart)}, ${esc(call(g, r))})</option>`).join('')}</select></label></div>`;
+  }).join('');
+  const changed = R.ends && JSON.stringify([...R.ends].sort((a, b) => a - b)) !== JSON.stringify(endsSwitchList(m).sort((a, b) => a - b));
+  const drive = DB.backend?.kind === 'drive';
+  return `<h3>Teams changed ends?</h3><p class="lead">${m.endSwitches?.length ? `The processing has the teams changing ends ${m.endSwitches.length === 1 ? 'once' : `${m.endSwitches.length} times`}${m.endSwitchesFrom === 'review' ? ', where you marked' : ''}.` : 'The processing has the teams on the same ends for the whole video.'} If that's wrong, mark where they really switched. The next notebook run then scores the whole match again (in seconds, no video needed). Any other fixes you made to this match are set aside then, so do this first.</p>
+    ${m.rescore?.requested && !changed ? `<p class="flag">Waiting for the notebook: the next run re-scores this match with ${m.rescore.endSwitches.length ? `${m.rescore.endSwitches.length} change${m.rescore.endSwitches.length > 1 ? 's' : ''} of ends` : 'no changes of ends'}. <button class="mini" data-act="endscancel">Cancel</button></p>` : ''}
+    ${rows}
+    ${changed ? `<p>${drive ? '<button class="primary" data-act="endssave">Re-score with these changes</button>' : '<span class="dim">Connect Google Drive to send this to the notebook.</span>'} <button class="jump" data-act="endsundo">Undo</button></p>` : ''}`;
+}
+function endsInput(t) {
+  const R = ui.review;
+  const m = DB.rm.get(R.matchId).match;
+  const g = Number(t.dataset.g);
+  const gm = m.games[g];
+  let cur = R.ends ?? endsSwitchList(m);
+  const inGame = (x) => gm.rallies.some((y, r) => r > 0 && Math.abs(y.tStart - x) < 0.05);
+  if (t.dataset.ends === 'before') {
+    const t0 = gm.rallies[0].tStart;
+    cur = cur.filter((x) => Math.abs(x - t0) >= 0.05);
+    if (t.checked) cur.push(t0);
+  } else {
+    cur = cur.filter((x) => !inGame(x));
+    if (t.value !== '') cur.push(gm.rallies[Number(t.value)].tStart);
+  }
+  R.ends = cur.sort((a, b) => a - b);
 }
 function reviewAct(btn) {
   const R = ui.review;
@@ -1368,6 +1411,14 @@ function reviewAct(btn) {
     refresh(m);
     persist(DB.backend.saveCorrection(m));
     if (R.queue.length) loadDraft();
+  } else if (act === 'endssave' || act === 'endscancel') {
+    if (act === 'endssave') m.rescore = { endSwitches: [...ui.review.ends], requested: new Date().toISOString() };
+    else delete m.rescore;
+    ui.review.ends = null;
+    m.edited = true;
+    persist(DB.backend.saveCorrection(m));
+  } else if (act === 'endsundo') {
+    ui.review.ends = null;
   } else if (act === 'copy') {
     navigator.clipboard.writeText(JSON.stringify(m, null, 2))
       .then(() => { document.getElementById('copyNote').textContent = ' Copied.'; })
@@ -1401,6 +1452,20 @@ function nextId(prefix, ids) {
   const max = Math.max(0, ...[...ids].map((id) => Number(String(id).slice(prefix.length)) || 0));
   return `${prefix}${String(max + 1).padStart(4, '0')}`;
 }
+// When the teams change ends during the video (the pipeline relabels the near team from then on).
+const SWITCH_RULES = {
+  never: null,
+  games: { betweenGames: true, midpoint: 'none' },
+  games_deciding: { betweenGames: true, midpoint: 'deciding' },
+  games_every: { betweenGames: true, midpoint: 'every' },
+  every: { betweenGames: false, midpoint: 'every' },
+};
+const SWITCH_OPTS = (ptw) => {
+  const mid = Math.ceil((ptw || 11) / 2);
+  return [['never', 'Never (same ends the whole video)'], ['games', 'After each game'],
+    ['games_deciding', `After each game, and at ${mid} in the deciding game`], ['games_every', `After each game, and at ${mid} in every game`],
+    ['every', `Only at ${mid} in every game`]];
+};
 function blankSetup() {
   return {
     video: null, date: '', startTime: '', courtId: '', newCourt: blankCourtForm(), temperatureF: '',
@@ -1435,6 +1500,7 @@ function setupView() {
   <div class="band"><div class="wrap">${adminTabs('admin-match')}<div class="form">
     <section><h2>Video</h2>
       <label class="file">Pick the video from your phone<input type="file" accept="video/*" data-s="video"></label>
+      <p class="dim">Picking it here only reads its name, date and length. Nothing uploads. Upload it afterwards with the Google Drive app, into Pickleball/Inbox.</p>
       ${S.video ? `<p>${esc(S.video.fileName)} · ${(S.video.size / 1e9).toFixed(2)} GB${S.video.durationSec ? ` · ${mt(S.video.durationSec)} long` : ''}. The date and time below were filled in from the file. Check them.</p>` : '<p class="dim">Optional now. The date and time fill in from the file.</p>'}
     </section>
     <section><h2>When and where</h2><div class="row">
@@ -1457,9 +1523,11 @@ function setupView() {
       ${S.midGame ? '' : '<p class="dim">The first server always starts on the right, at 0-0-2. Later games are picked up from the video.</p>'}
       <div class="row"><label>Games to<select data-s="pointsToWin">${[11, 15, 21].map((x) => `<option${S.pointsToWin === x ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
       <label>Match format<select data-s="gamesToWin"><option value="1"${S.gamesToWin === 1 ? ' selected' : ''}>One game</option><option value="2"${S.gamesToWin === 2 ? ' selected' : ''}>Best of 3</option><option value="3"${S.gamesToWin === 3 ? ' selected' : ''}>Best of 5</option></select></label></div>
+      <div class="row"><label class="wide">Teams switch ends<select data-s="switchEnds">${SWITCH_OPTS(S.pointsToWin).map(([v, l]) => `<option value="${v}"${(S.switchEnds || 'never') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
+      <p class="dim">The camera side team is the one nearest the camera at the start of the video. If the teams change ends some other way, process as "Never" and mark where they switched on the review page.</p>
     </section>
     <section><h2>Answer key</h2><p class="lead">Optional. Used to check the system's scoring.</p>
-      <label class="wide">Final scores, camera-side team first<input data-s="answer" placeholder="11-8, 9-11, 11-6" value="${esc(S.answer)}"></label>
+      <label class="wide">Final scores, camera-side team (at the start) first<input data-s="answer" placeholder="11-8, 9-11, 11-6" value="${esc(S.answer)}"></label>
       <label class="wide">Notes<textarea data-s="notes" rows="3">${esc(S.notes)}</textarea></label>
     </section>
     ${S.errors.length ? `<div class="why">${S.errors.map((e) => `<p class="flag">${esc(e)}</p>`).join('')}</div>` : ''}
@@ -1485,7 +1553,8 @@ function setupInput(t) {
   if (k === 'courtId') { S.courtId = t.value; return true; }
   if (k === 'midGame') { S.midGame = t.checked; return true; }
   if (k === 'mgCall') { S[k] = t.value; return false; }
-  if (k === 'pointsToWin' || k === 'gamesToWin') { S[k] = Number(t.value); return false; }
+  if (k === 'pointsToWin' || k === 'gamesToWin') { S[k] = Number(t.value); return k === 'pointsToWin'; }
+  if (k === 'switchEnds') { S.switchEnds = t.value; return false; }
   if (k === 'slot') {
     const [team, i] = [t.dataset.k[0], Number(t.dataset.k[1])];
     if (t.value === '__new') { S.adding = t.dataset.k; S.newP = { firstName: '', lastName: '', nicknames: '', hand: 'right' }; S.dupes = []; return true; }
@@ -1565,6 +1634,7 @@ function saveSetup() {
     cameraSide: 'A',
     shirts: Object.fromEntries(ids.map((p) => [p, S.shirts[p] || null])),
     format: { pointsToWin: S.pointsToWin, winBy: 2, gamesToWin: S.gamesToWin },
+    switchEnds: SWITCH_RULES[S.switchEnds || 'never'],
     midGame: !!S.midGame,
     midGameStart: S.midGame ? { servingTeam, server: S.firstServer, receiverRight: S.receiverRight, call: (S.mgCall || '').replace(/\s/g, '') || null } : null,
     firstGameStart: !S.midGame && servingTeam && S.receiverRight ? { servingTeam, right: { [servingTeam]: S.firstServer, [other(servingTeam)]: S.receiverRight } } : null,
@@ -2039,6 +2109,7 @@ view.addEventListener('input', (ev) => {
 });
 view.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset.ends && ui.review) { endsInput(t); route(); return; }
   if (t.dataset.learn && ui.review) {
     const m = DB.rm.get(ui.review.matchId)?.match;
     if (m) { m.learn = t.checked; persist(DB.backend.saveCorrection(m)); }

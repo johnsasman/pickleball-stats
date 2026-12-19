@@ -2,6 +2,7 @@
 
 Some tests call node (the JS engine) and ffmpeg; they are skipped when those are missing.
 """
+import copy
 import json
 import os
 import random
@@ -291,6 +292,46 @@ class InferenceTests(unittest.TestCase):
             got = [(x["A"], x["B"]) for x in node_validate(match)["finalScores"]]
             good += got == [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth]
         self.assertGreaterEqual(good, 3, f"mid-game start: final scores right in {good}/4")
+
+    def test_teams_switch_ends(self):
+        # Ends change after each game and at 6 in game 3. The near team (vision's "A") is really team B after a change.
+        from pipeline.identity import label_looks
+        from pipeline.infer import swap_obs
+        rule = {"betweenGames": True, "midpoint": "deciding"}
+        good, good_forced, switches_right, n = 0, 0, 0, 0
+        for seed in range(1, 6):
+            data = node("synth", str(seed))
+            m, truth = data["match"], data["truth"]
+            rng = random.Random(seed)
+            clips, want_sw, prev = [], [], 0
+            for gi, (g, tg) in enumerate(zip(m["games"], truth)):
+                for r, tr in zip(g["rallies"], tg["rallies"]):
+                    o = observe(tr, r["shots"], rng)
+                    f = (gi + (1 if gi == 2 and max(tr["scoreBefore"].values()) >= 6 else 0)) % 2
+                    if f != prev:
+                        want_sw.append(round(r["tStart"], 2))
+                    prev = f
+                    clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": [{"t": s["t"]} for s in r["shots"]], "obs": swap_obs(o) if f else o})
+            for c in clips:  # what vision reports: no flipped marker
+                if c["obs"]:
+                    c["obs"].pop("flipped", None)
+            label_looks(clips)
+            want = [(t["finalScore"]["A"], t["finalScore"]["B"]) for t in truth]
+            setup = {"id": m["id"], "date": m["date"], "teams": TEAMS, "format": {**m["format"], "gamesToWin": 2},
+                     "firstGameStart": m["games"][0]["start"], "video": None, "switchEnds": rule}
+            match, summary = infer_match(copy.deepcopy(clips), setup)
+            got = [(x["A"], x["B"]) for x in node_validate(match)["finalScores"]]
+            good += got == want
+            switches_right += match["endSwitches"] == want_sw
+            # a review fix gives the exact times
+            match2, _ = infer_match(copy.deepcopy(clips), {**setup, "switchEnds": None, "endSwitchTimes": want_sw})
+            good_forced += [(x["A"], x["B"]) for x in node_validate(match2)["finalScores"]] == want
+            self.assertEqual(match2["endSwitches"], want_sw)
+            n += 1
+        print(f"\n  ends switching: scores right {good}/{n} from the rule, {good_forced}/{n} from review times; switch points right {switches_right}/{n}")
+        self.assertGreaterEqual(good, n - 1)
+        self.assertGreaterEqual(good_forced, n - 1)
+        self.assertGreaterEqual(switches_right, n - 1)
 
     def test_mid_game_server_entry_keeps_players_straight(self):
         # Without the server and right receiver, partners can come out swapped (nothing in the video names them).

@@ -81,6 +81,108 @@ def _starts(teams):
                 yield serving, {"A": ra, "B": rb}
 
 
+# ---------- teams switching ends ----------
+# Vision names the team nearest the camera "A" for the whole video. When the teams change ends, the near team is
+# really team B until they change back. The setup says when that happens (setup["switchEnds"]): after each game,
+# and/or when the leading team first reaches the midpoint (6 in a game to 11, 8 to 15, 11 to 21), in every game or
+# only the deciding one. A review fix can instead list the exact times (setup["endSwitchTimes"]).
+
+_SW = {"A": "B", "B": "A"}
+
+
+def switch_rule(setup: dict) -> dict | None:
+    se = setup.get("switchEnds") or {}
+    return se if (se.get("betweenGames") or se.get("midpoint") in ("every", "deciding")) else None
+
+
+def switch_count(done: tuple, s: State, rule: dict, fmt: dict, start_max: int = 0) -> int:
+    """How many times the teams have changed ends before a rally served from state s (games done so far in done)."""
+    mid = (fmt["pointsToWin"] + 1) // 2
+    deciding = 2 * fmt["gamesToWin"] - 2
+
+    def mid_here(i):
+        return rule.get("midpoint") == "every" or (rule.get("midpoint") == "deciding" and i == deciding)
+
+    n = 0
+    for i, g in enumerate(done):
+        if rule.get("betweenGames"):
+            n += 1
+        if mid_here(i) and max(g) >= mid and not (i == 0 and start_max >= mid):
+            n += 1
+    if not s.over and mid_here(len(done)) and max(s.score) >= mid and not (len(done) == 0 and start_max >= mid):
+        n += 1
+    return n
+
+
+def _swk(k):
+    return _SW[k[0]] + k[1:] if isinstance(k, str) and k[:1] in _SW and (len(k) == 1 or k[1] == ":") else k
+
+
+def _swd(d):
+    return {_swk(k): v for k, v in d.items()} if isinstance(d, dict) else d
+
+
+def swap_obs(obs: dict | None) -> dict | None:
+    """The same video reading with teams A and B exchanged (for rallies played after the teams changed ends).
+    Left/right need no change: vision already reads them from each team's own point of view."""
+    if not obs:
+        return obs
+    o = dict(obs)
+    if o.get("servingTeam") in _SW:
+        o["servingTeam"] = _SW[o["servingTeam"]]
+    for k in ("look", "right", "rightLook", "lookConf"):
+        if k in o:
+            o[k] = _swd(o[k])
+    if o.get("shots"):
+        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped") if k in so}} for so in o["shots"]]
+    o["flipped"] = not o.get("flipped", False)
+    return o
+
+
+def _strip_looks(obs: dict | None) -> dict | None:
+    """Drop what label_looks worked out (it must be redone once the teams' ends are known)."""
+    if not obs:
+        return obs
+    o = {k: v for k, v in obs.items() if k not in ("rightLook", "lookConf", "right")}
+    if o.get("shots"):
+        o["shots"] = [{k: v for k, v in so.items() if k != "swapped"} for so in o["shots"]]
+    return o
+
+
+def _start_max(setup: dict) -> int:
+    mg = setup.get("midGameStart") or {}
+    call = [int(x) for x in str(mg.get("call") or "").replace(" ", "").split("-") if x.isdigit()]
+    return max(call[:2]) if setup.get("midGame") and len(call) >= 2 else 0
+
+
+def action_flips(clips: list[dict], setup: dict, actions: list[dict], rule: dict) -> list[int]:
+    """1 for each clip played with the teams at the other ends from the start of the video, else 0."""
+    teams = setup["teams"]
+    fmt = {"pointsToWin": 11, "winBy": 2, "gamesToWin": 2, **(setup.get("format") or {})}
+    sm = _start_max(setup)
+    s = actions[0]["startState"] if actions and actions[0].get("startState") else None
+    if s is None:
+        return [0] * len(clips)
+    done, out = (), []
+    for act in actions:
+        if act["kind"] != "junk":
+            for w in act["hidden"]:
+                if not s.over:
+                    s = apply(s, w, teams, fmt["pointsToWin"], fmt["winBy"])
+                    done += (s.score,) if s.over else ()
+            if act["newGame"]:
+                s = start_state(teams, *act["newGame"])
+        out.append(switch_count(done, s, rule, fmt, sm) % 2)
+        if act["kind"] != "junk" and act["winner"] != "replay" and not s.over:
+            s = apply(s, act["winner"], teams, fmt["pointsToWin"], fmt["winBy"])
+            done += (s.score,) if s.over else ()
+    return out
+
+
+def forced_flips(clips: list[dict], times: list) -> list[int]:
+    return [sum(1 for t in times if float(t) <= c["tStart"] + 0.05) % 2 for c in clips]
+
+
 def decode(clips: list[dict], setup: dict, p: InferParams | None = None) -> list[dict]:
     return decode_scored(clips, setup, p)[0]
 
@@ -91,6 +193,8 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
     teams = setup["teams"]
     fmt = {"pointsToWin": 11, "winBy": 2, "gamesToWin": 2, **(setup.get("format") or {})}
     ptw, wb, gtw = fmt["pointsToWin"], fmt["winBy"], fmt["gamesToWin"]
+    rule = switch_rule(setup) if setup.get("endSwitchTimes") is None else None
+    sm = _start_max(setup)
     fg = setup.get("firstGameStart")
     if fg and not setup.get("midGame"):
         nodes = {((), start_state(teams, fg["servingTeam"], fg["right"])): (0.0, None, None)}  # key -> (logp, prev key, action)
@@ -127,6 +231,7 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
     history = []
     for clip in clips:
         obs = clip.get("obs")
+        obs_sw = swap_obs(obs) if rule else None  # how the reading looks if the teams have changed ends
         new = {}
         seen = bool(obs and (obs.get("servingTeam") or obs.get("server") or obs.get("serverSide") or obs.get("call")))
         # A clip where the video saw no serve set-up is as likely noise as a rally.
@@ -162,7 +267,8 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
                     cands.append((d, st, {"newGame": None, "hidden": hidden}, prior))
             for d, st, extra, prior in cands:
                 snap = snapshot(st, teams)
-                e = emission(obs, snap, teams, p)
+                o = obs_sw if rule and switch_count(d, st, rule, fmt, sm) % 2 else obs
+                e = emission(o, snap, teams, p)
                 if seen and not extra["newGame"]:
                     # a do-over: a real serve, but the next rally starts from the very same spot
                     push((d, st), lp + real_prior + prior + e + _log(p.p_replay), key, {"kind": "real", "winner": "replay", **extra})
@@ -279,7 +385,8 @@ def court_depths(clips: list[dict], near: str = "A") -> dict | None:
     for c in clips:
         for so in (c.get("obs") or {}).get("shots") or []:
             for slot, y in (so.get("feet") or {}).items():
-                ys[slot[0]].append(y)
+                # after the teams change ends, slot "B:..." is the one near the camera: count it with the near team
+                ys[_SW[slot[0]] if (c.get("obs") or {}).get("flipped") else slot[0]].append(y)
     if min(len(v) for v in ys.values()) < 40:
         return None
     far = "B" if near == "A" else "A"
@@ -480,10 +587,11 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
             })
             continue
         conf = min(0.97, 1 / (1 + math.exp(-mg)))
-        games[-1]["rallies"].append(build_rally(clip, snap, e["winner"], teams, p, conf, depths))
+        d = {"A": depths["B"], "B": depths["A"]} if depths and (clip.get("obs") or {}).get("flipped") else depths
+        games[-1]["rallies"].append(build_rally(clip, snap, e["winner"], teams, p, conf, d))
     if not games[-1]["rallies"] and len(games) > 1:
         games.pop()
-    match = {k: setup[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey") if k in setup}
+    match = {k: setup[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey", "switchEnds") if k in setup}
     match["format"] = fmt
     match["video"] = setup.get("video")
     match["status"] = "processed"
@@ -494,8 +602,7 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
     return match, summary
 
 
-def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[dict, dict]:
-    p = p or InferParams()
+def _infer_plain(clips: list[dict], setup: dict, p: InferParams) -> tuple[dict, dict, list[dict]]:
     teams = setup["teams"]
     if any("rightLook" in (c.get("obs") or {}) for c in clips):
         # Which "look" is which player is unknown: try all four pairings and keep the one the rules like best.
@@ -509,8 +616,50 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
         apply_mapping(clips, teams, best[1])
         match, summary = build_match(clips, setup, best[2], p)
         summary["looks"] = best[1]
-        return match, summary
-    return build_match(clips, setup, decode(clips, setup, p), p)
+        return match, summary, best[2]
+    actions = decode(clips, setup, p)
+    match, summary = build_match(clips, setup, actions, p)
+    return match, summary, actions
+
+
+def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[dict, dict]:
+    p = p or InferParams()
+    rule = switch_rule(setup)
+    times = setup.get("endSwitchTimes")
+    if not (rule or times) or not any(c.get("obs") for c in clips):
+        return _infer_plain(clips, setup, p)[:2]
+    # Teams change ends during the video. 1) Find where, from the serving team, server side and score calls alone
+    # (appearance labels mix all four players up until the ends are known). 2) Relabel those clips so "A" is always
+    # the same team, redo the appearance labels, and score as usual. 3) If the final scores move a switch, repeat.
+    from .identity import label_looks
+    orig = [_strip_looks(c.get("obs")) for c in clips]
+    has_looks = any((o or {}).get("look") for o in orig)
+    fixed = {k: v for k, v in setup.items() if k not in ("switchEnds", "endSwitchTimes")}
+    if times:
+        flips = forced_flips(clips, times)
+    else:
+        bare = [{**c, "obs": o} for c, o in zip(clips, orig)]
+        flips = action_flips(clips, setup, decode(bare, setup, p), rule)
+    for _ in range(3):
+        for c, o, f in zip(clips, orig, flips):
+            c["obs"] = swap_obs(o) if f else (dict(o) if o else o)
+        if has_looks:
+            label_looks(clips)
+        match, summary, actions = _infer_plain(clips, fixed, p)
+        if times:
+            break
+        again = action_flips(clips, setup, actions, rule)
+        if again == flips:
+            break
+        flips = again
+    match["switchEnds"] = setup.get("switchEnds")
+    real = [i for i, a in enumerate(actions) if a["kind"] != "junk"]
+    # the first rally at the new ends, for each change (times match the rallies' tStart in the match file)
+    match["endSwitches"] = [round(clips[i]["tStart"], 2) for j, i in enumerate(real) if flips[i] != (flips[real[j - 1]] if j else 0)]
+    if times:
+        match["endSwitchesFrom"] = "review"
+    summary["endSwitches"] = len(match["endSwitches"])
+    return match, summary
 
 
 def params_dict(p: InferParams) -> dict:

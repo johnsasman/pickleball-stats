@@ -8,6 +8,9 @@ For each match set up in the web app (App/setups.json) whose video is in Inbox/ 
   3. find the players in the video around each pop
   4. work out the score, rally winners and shots
   5. write Data/matches/<id>.json, Data/video/<id>.mp4 and Data/logs/<id>.txt, then move the video to Processed/
+
+It also re-scores matches where the review page marked where the teams changed ends (a "rescore" request in
+App/corrections/<id>.json). That reuses Data/logs/<id>.debug.json, so it needs no video and takes seconds.
 """
 from __future__ import annotations
 
@@ -236,6 +239,74 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
     return match
 
 
+def find_rescores(root: str) -> list[tuple[str, dict]]:
+    """Matches whose review asked for a re-score with the teams' end changes at given times."""
+    cdir = os.path.join(root, "App", "corrections")
+    out = []
+    for f in sorted(os.listdir(cdir)) if os.path.isdir(cdir) else []:
+        if f.endswith(".json"):
+            corr = read_json(os.path.join(cdir, f), None)
+            rq = (corr or {}).get("rescore") if isinstance(corr, dict) else None
+            if rq and rq.get("requested") and isinstance(rq.get("endSwitches"), list):
+                out.append((f[:-5], corr))
+    return out
+
+
+def rescore(root: str, mid: str, corr: dict, args) -> dict:
+    """Score a processed match again from its saved readings, with the end changes the review marked."""
+    from .identity import label_looks
+    from .infer import _strip_looks, swap_obs
+    debug = read_json(os.path.join(root, "Data", "logs", f"{mid}.debug.json"), None)
+    old = read_json(os.path.join(root, "Data", "matches", f"{mid}.json"), None)
+    if not debug or not old:
+        raise RuntimeError("its saved readings (Data/logs/<id>.debug.json) or match file are missing; process the video again instead")
+    setup = next((s for s in read_json(os.path.join(root, "App", "setups.json"), []) if s.get("id") == mid), None)
+    if setup is None:  # fall back to what the match file says
+        g0 = (old.get("games") or [{}])[0].get("start") or {}
+        setup = {k: old[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey", "format") if k in old}
+        setup["firstGameStart"] = {"servingTeam": g0["servingTeam"], "right": g0["right"]} if "score" not in g0 else None
+        if "score" in g0:
+            setup.update(midGame=True, midGameStart={"servingTeam": g0["servingTeam"], "server": g0.get("server")})
+    times = [float(t) for t in corr["rescore"]["endSwitches"]]
+    setup = {k: v for k, v in setup.items() if k not in ("switchEnds", "endSwitchTimes")}
+    if times:
+        setup["endSwitchTimes"] = times
+    clips = debug["clips"]
+    for c in clips:  # the saved readings may already be relabelled for end changes: start again from the raw ones
+        o = c.get("obs")
+        if o:
+            c["obs"] = _strip_looks(swap_obs(o) if o.get("flipped") else o)
+            c["obs"].pop("flipped", None)
+    if any((c.get("obs") or {}).get("look") for c in clips):
+        label_looks(clips)
+    ip = InferParams()
+    from .learn import apply_settings
+    apply_settings(getattr(args, "model", None), PopParams(), ip)
+    match, summary = infer_match(clips, setup, ip)
+    match["switchEnds"] = old.get("switchEnds")
+    match["endSwitches"] = match.get("endSwitches") or []
+    match["endSwitchesFrom"] = "review"
+    match["video"] = old.get("video")
+    for k in ("learn",):
+        if k in corr:
+            match[k] = corr[k]
+    match["processing"] = {**(old.get("processing") or {}), "rescored": {
+        "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "endSwitches": times,
+        "summary": {k: v for k, v in summary.items() if k != "ignored"}}}
+    key_msg = check_answer_key(match)
+    if key_msg:
+        match["processing"]["answerKeyCheck"] = key_msg
+    if args.dry_run:
+        return match
+    write_json(os.path.join(root, "Data", "matches", f"{mid}.json"), match)
+    # Earlier review fixes were made on the old scoring: keep them, but out of the way.
+    old_dir = os.path.join(root, "App", "corrections-old")
+    os.makedirs(old_dir, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    shutil.move(os.path.join(root, "App", "corrections", f"{mid}.json"), os.path.join(old_dir, f"{mid}.{stamp}.json"))
+    return match
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default="/content/drive/MyDrive/Pickleball")
@@ -243,6 +314,7 @@ def main(argv=None):
     ap.add_argument("--limit", type=int, default=0, help="process at most this many matches")
     ap.add_argument("--no-vision", action="store_true", help="audio only (much less accurate; for testing)")
     ap.add_argument("--no-speech", action="store_true", help="don't listen for spoken score calls")
+    ap.add_argument("--no-rescore", action="store_true", help="skip re-scoring matches marked in review")
     ap.add_argument("--no-learn", action="store_true", help="ignore what was learned from review corrections")
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
@@ -264,12 +336,20 @@ def main(argv=None):
         except Exception as e:  # learning must never stop processing
             log(f"Skipped learning from corrections: {type(e).__name__}: {e}")
             args.model = None
+    failed = 0
+    for mid, corr in ([] if getattr(args, "no_rescore", False) else find_rescores(args.root)):
+        try:
+            m = rescore(args.root, mid, corr, args)
+            log(f"Re-scored match {mid} with the teams changing ends at {len(m.get('endSwitches') or [])} point(s); "
+                f"{sum(len(g['rallies']) for g in m['games'])} rallies in {len(m['games'])} game(s). Earlier review fixes moved to App/corrections-old.")
+        except Exception as e:
+            failed += 1
+            log(f"Match {mid} re-score FAILED: {type(e).__name__}: {e}")
     if not pairs:
-        log("Nothing to process.")
-        return 0
+        log("Nothing to process." if not failed else "Nothing new to process.")
+        return 1 if failed else 0
     if args.limit:
         pairs = pairs[: args.limit]
-    failed = 0
     for setup, video in pairs:
         try:
             process(setup, video, args.root, args)
