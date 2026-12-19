@@ -890,13 +890,17 @@ function vRecognizer() {
   const rec = new SpeechRec();
   rec.lang = 'en-US'; rec.interimResults = true; rec.maxAlternatives = 1; rec.continuous = false;
   rec.onstart = () => { V.state = 'listening'; vStatus('listening'); };
-  rec.onaudiostart = () => vStatus('mic on');
+  rec.onaudiostart = () => {
+    vStatus('mic on');
+    clearTimeout(V.hint);
+    V.hint = setTimeout(() => { if (V.state === 'listening' && !V.heard) { const i = vInput(); if (i) i.placeholder = 'Not hearing you? Tap here and use the keyboard\'s mic instead'; } }, 5000);
+  };
   rec.onspeechstart = () => vStatus('hearing you');
   rec.onresult = (e) => {
     let txt = '';
     for (const r of e.results) txt += r[0].transcript;
     V.heard = txt; const i = vInput(); if (i) i.value = txt;
-    clearTimeout(V.quiet);
+    clearTimeout(V.quiet); clearTimeout(V.hint);
     if (e.results[e.results.length - 1].isFinal) vFinish(true);
     else V.quiet = setTimeout(() => vFinish(true), 1500);
   };
@@ -910,11 +914,34 @@ function vRecognizer() {
   V.rec = rec;
   return rec;
 }
+// iPhone: a loaded video holds the phone's audio for playback, and Safari's speech recognition then hears silence
+// ("mic on" but nothing heard). So while listening: ask for a play-and-record audio session where Safari supports it,
+// and unload the video (remembering where it was), then put it back when listening ends.
+function vReleaseAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* older Safari */ }
+  V.videos = [];
+  for (const v of document.querySelectorAll('video')) {
+    try { v.pause(); } catch { /* ignore */ }
+    if (!touchScreen() || !v.getAttribute('src')) continue;
+    V.videos.push({ v, src: v.getAttribute('src'), t: v.currentTime || 0 });
+    v.removeAttribute('src'); try { v.load(); } catch { /* ignore */ }
+  }
+}
+function vRestoreAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch { /* ignore */ }
+  for (const { v, src, t } of V.videos ?? []) {
+    if (v.getAttribute('src')) continue;
+    v.setAttribute('src', src);
+    if (t) v.addEventListener('loadedmetadata', () => { v.currentTime = t; }, { once: true });
+  }
+  V.videos = [];
+}
 function vFinish(search) {
   if (V.state === 'idle' || V.state === 'stopping') return;
   V.state = 'stopping'; V.stopAt = Date.now();
-  clearTimeout(V.quiet); clearTimeout(V.total);
+  clearTimeout(V.quiet); clearTimeout(V.total); clearTimeout(V.hint);
   try { V.rec?.stop(); } catch { /* not running */ }
+  vRestoreAudio();
   vMic()?.classList.remove('on');
   const i = vInput();
   const text = V.heard.trim();
@@ -937,6 +964,7 @@ function voiceSearch(btn) {
     V.rec = null; V.state = 'idle';
   }
   V.page = form.dataset.qform; V.heard = ''; V.log = [];
+  vReleaseAudio();
   const i = vInput(); V.before = i.value; i.value = ''; i.placeholder = 'Listening… say what you want to see';
   vMic()?.classList.add('on');
   V.state = 'starting'; vStatus('starting');
@@ -1723,8 +1751,8 @@ function route() {
   const wasPlaying = oldVid && !oldVid.paused;
   view.innerHTML = (DB.error ? `<div class="band wrap"><div class="flagbar errbar">${esc(DB.error)} <button class="hbtn" id="dismissErr">Dismiss</button></div></div>` : '') + html;
   const newVid = document.querySelector('video#vid');
-  const base = (v) => v.getAttribute('src').split('#')[0];
-  const at = (v) => v.dataset.at ?? (v.getAttribute('src').split('#t=')[1] || '');
+  const base = (v) => (v.getAttribute('src') ?? '').split('#')[0];
+  const at = (v) => v.dataset.at ?? ((v.getAttribute('src') ?? '').split('#t=')[1] || '');
   if (oldVid && newVid && base(oldVid) === base(newVid)) {
     const t = at(newVid);
     const moved = t !== at(oldVid);
