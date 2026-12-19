@@ -22,7 +22,7 @@ KP_MIN = 0.3  # keypoint confidence below this is treated as missing
 @dataclass
 class VisionParams:
     model: str = "yolo11m-pose.pt"
-    imgsz: int = 1280            # large input size so the far-side players are not too small
+    imgsz: int = 1920            # full 1080p width: from a fence behind the baseline the far players are ~100 px tall
     det_conf: float = 0.25
     before_sec: float = 0.15     # frames used to measure the swing: pop-0.15 s and pop+0.08 s
     after_sec: float = 0.08
@@ -30,6 +30,7 @@ class VisionParams:
     min_height_frac: float = 0.04  # ignore people shorter than this fraction of the frame height
     activity_fps: float = 4.0      # frames per second sampled for the rally-activity timeline
     activity_imgsz: int = 960
+    court_samples: int = 15        # frames whose median makes the empty-court picture for snapping the corners
 
 
 # ---------- geometry (pure functions) ----------
@@ -208,10 +209,78 @@ def split_teams(people: list[dict], near_team: str = "A") -> dict:
     return out
 
 
+def split_teams_court(people: list[dict], near_team: str = "A") -> dict:
+    """Court slots from where people stand on the mapped court (people carry 'court' from court.place).
+
+    Only people on our court count (neighbouring courts and spectators drop out), and a team with one player
+    out of the picture still gets its other player. With two players on a team, left/right comes from who is
+    left of whom; with one, from which half of the court they stand in.
+    """
+    from .court import NET_Y, WIDTH, on_court
+    far = "B" if near_team == "A" else "A"
+    teams = {near_team: [], far: []}
+    for p in people:
+        pos = p.get("court")
+        if pos and on_court(pos):
+            teams[near_team if pos["y"] < NET_Y else far].append(p)
+    out = {}
+    for team, ps in teams.items():
+        # more than two: keep the two nearest the middle of the court, by size as a tie-break
+        ps = sorted(ps, key=lambda q: (abs(q["court"]["x"] - WIDTH / 2) > WIDTH / 2 + 1, -q["height"]))[:2]
+        if len(ps) == 2:
+            a, b = ps
+            ra = a["court"]["x"] > b["court"]["x"]  # a is further toward the near-right sideline
+            right_a = ra if team == near_team else not ra  # the far team faces the camera
+            out[f"{team}:{'right' if right_a else 'left'}"] = a
+            out[f"{team}:{'left' if right_a else 'right'}"] = b
+        elif len(ps) == 1:
+            a = ps[0]
+            ra = a["court"]["x"] > WIDTH / 2
+            out[f"{team}:{'right' if (ra if team == near_team else not ra) else 'left'}"] = a
+    return out
+
+
+def serving_team_from_court(slots: dict, near_team: str = "A") -> tuple[str | None, float]:
+    """At the serve the serving pair both stand back; the receiving pair has one player up at the kitchen.
+
+    Uses feet on the court, so it works with a near player out of the picture (they're behind the baseline,
+    which is where the cut-off happens).
+    """
+    from .court import LENGTH
+    far = "B" if near_team == "A" else "A"
+    gaps = {}
+    for team in (near_team, far):
+        ps = [slots.get(f"{team}:right"), slots.get(f"{team}:left")]
+        known = [p for p in ps if p is not None]
+        depth = lambda p: p["court"]["y"] if team == near_team else LENGTH - p["court"]["y"]  # feet in front of own baseline
+        if len(known) == 2 and not any(p["court"]["cut"] for p in known):
+            gaps[team] = abs(depth(known[0]) - depth(known[1]))
+        elif team == near_team and len(known) >= 1:
+            up = [p for p in known if not p["court"]["cut"]]
+            if up:  # the missing or cut-off partner is behind the baseline
+                gaps[team] = max(depth(p) for p in up)
+    if len(gaps) == 2:
+        a, b = gaps[near_team], gaps[far]
+        receiving = near_team if a > b else far
+        conf = float(np.clip(0.5 + abs(a - b) / 15.0, 0.5, 0.95))
+    elif len(gaps) == 1:
+        (team, g), = gaps.items()
+        if g >= 8:
+            receiving, conf = team, 0.7
+        elif g <= 4:
+            receiving, conf = (far if team == near_team else near_team), 0.65
+        else:
+            return None, 0.0
+    else:
+        return None, 0.0
+    return (far if receiving == near_team else near_team), round(conf, 2)
+
+
 # ---------- video + model ----------
 
 class VideoAnalyzer:
-    def __init__(self, video_path: str, shirts: dict | None = None, teams: dict | None = None, params: VisionParams | None = None, model=None):
+    def __init__(self, video_path: str, shirts: dict | None = None, teams: dict | None = None, params: VisionParams | None = None, model=None,
+                 court: dict | None = None, activity_path: str | None = None):
         import cv2  # imported here so the pure helpers work without OpenCV
         self.cv2 = cv2
         self.p = params or VisionParams()
@@ -225,6 +294,44 @@ class VideoAnalyzer:
             model = YOLO(self.p.model)
         self.model = model
         self._cache: dict[float, dict] = {}
+        self.activity_path = activity_path or video_path
+        self.court, self.H, self.court_report = court, None, None
+        if court:
+            self._init_court()
+
+    def _init_court(self):
+        """Court map from the setup's tapped corners, snapped onto the painted lines of the empty court."""
+        from .court import corners_px, homography, refine
+        cv2 = self.cv2
+        w = int(self.cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        h = int(self.cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        n = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
+        c = corners_px(self.court, w, h)
+        if not c:
+            return
+        report = {"tapped": {k: [round(v[0], 1), round(v[1], 1)] for k, v in c.items()}}
+        try:
+            dur = n / fps if n else 0
+            frames = [self.frame_at(dur * (i + 0.5) / self.p.court_samples) for i in range(self.p.court_samples)] if dur else []
+            frames = [f for f in frames if f is not None]
+            if len(frames) >= 5:
+                bg = np.median(np.stack(frames), axis=0).astype(np.uint8)
+                c, rep = refine(bg, c)
+                report.update(rep)
+        except Exception as e:  # snapping is a refinement: the taps alone still work
+            report["refineError"] = f"{e.__class__.__name__}: {e}"
+        self.court_report = report
+        # Corners that don't sit on painted lines (a different court, a moved phone, corners reused from another
+        # match) would pick the wrong people: better to fall back to picking by size.
+        if report.get("linesFound") is not None and (len(report.get("moved") or {}) < 4 or report.get("innerLines", 0) < 0.75):
+            report["rejected"] = "the corners don't line up with the court lines in this video"
+            return
+        if "linesFound" not in report and (self.court or {}).get("from") == "previous":
+            report["rejected"] = "corners reused from another match could not be checked against this video"
+            return
+        report["used"] = {k: [round(v[0], 1), round(v[1], 1)] for k, v in c.items()}
+        self.H = homography(c)
 
     def frame_at(self, t: float):
         self.cap.set(self.cv2.CAP_PROP_POS_MSEC, max(0.0, t) * 1000.0)
@@ -248,12 +355,16 @@ class VideoAnalyzer:
             kp = np.concatenate([xy, c[:, None]], axis=1)
             torso, legs = torso_lab(rgb, kp), legs_lab(rgb, kp)
             look = None if torso is None or legs is None else [round(float(v), 1) for v in (*torso, *legs)]
-            out.append({"box": b.tolist(), "kp": kp, "height": h, "foot": foot_point(kp, b), "lab": torso, "look": look})
+            person = {"box": b.tolist(), "kp": kp, "height": h, "foot": foot_point(kp, b), "lab": torso, "look": look}
+            if self.H is not None:
+                from .court import place
+                person["court"] = place(self.H, b, H)
+            out.append(person)
         return out
 
     def activity(self, progress=None) -> list[list[float]]:
         """[[t, ready players]] sampled through the whole video, for telling rallies from the time between them."""
-        cap = self.cv2.VideoCapture(self.video_path)
+        cap = self.cv2.VideoCapture(self.activity_path)
         fps = cap.get(self.cv2.CAP_PROP_FPS) or 30.0
         n = int(cap.get(self.cv2.CAP_PROP_FRAME_COUNT) or 0)
         step = max(1, round(fps / self.p.activity_fps))
@@ -280,7 +391,8 @@ class VideoAnalyzer:
         key = round(t, 2)
         if key not in self._cache:
             frame = self.frame_at(t)
-            self._cache[key] = {} if frame is None else split_teams(self.people(frame))
+            split = split_teams_court if self.H is not None else split_teams
+            self._cache[key] = {} if frame is None else split(self.people(frame))
             if frame is not None:
                 self._h = frame.shape[0]
             if len(self._cache) > 64:
@@ -298,13 +410,17 @@ class VideoAnalyzer:
                 wings[slot] = wing_of(s1[slot]["kp"], w) or wing_of(s0[slot]["kp"], w)
         looks = {slot: p["look"] for slot, p in (s1 or s0).items() if p.get("look")}
         h = getattr(self, "_h", None) or 1
-        feet = {slot: round(p["foot"][1] / h, 4) for slot, p in (s1 or s0).items()}  # how far down the picture each player stands
-        return {"t": t, "speeds": speeds, "wings": wings, "seen": len(s1 or s0), "looks": looks, "feet": feet}
+        # how far down the picture each player stands (not for a player cut off at the bottom: their feet aren't seen)
+        feet = {slot: round(p["foot"][1] / h, 4) for slot, p in (s1 or s0).items() if not (p.get("court") or {}).get("cut")}
+        out = {"t": t, "speeds": speeds, "wings": wings, "seen": len(s1 or s0), "looks": looks, "feet": feet}
+        if self.H is not None:
+            out["court"] = {slot: [p["court"]["x"], p["court"]["y"]] + (["cut"] if p["court"]["cut"] else []) for slot, p in (s1 or s0).items()}
+        return out
 
     def analyze_rally(self, rally: dict) -> dict:
         pops = rally["pops"]
         before = self.slots_at(pops[0]["t"] - self.p.serve_look_sec)
-        team, tconf = serving_team_from_slots(before)
+        team, tconf = serving_team_from_court(before) if self.H is not None else serving_team_from_slots(before)
         shots = [self.analyze_pop(p["t"]) for p in pops]
         server_side = None
         if team:

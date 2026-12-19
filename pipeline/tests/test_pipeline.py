@@ -88,6 +88,30 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(court_side("B", 800, 400), "left")
         self.assertIsNone(court_side("A", 800, None))
 
+    def test_players_by_court_position(self):
+        from pipeline.vision import serving_team_from_court, split_teams_court
+        P = lambda x, y, cut=False, h=200: {"court": {"x": x, "y": y, "cut": cut}, "height": h}
+        # near team: one up at the kitchen, one cut off at the bottom (receiving); far team both back (serving);
+        # a spectator beside the court and a player on the next court drop out
+        people = [P(5, 14), P(15, -1, cut=True), P(14, 43, h=90), P(6, 44, h=90), P(-9, 10), P(40, 30)]
+        slots = split_teams_court(people)
+        self.assertEqual({k: (v["court"]["x"], v["court"]["y"]) for k, v in slots.items()},
+                         {"A:left": (5, 14), "A:right": (15, -1), "B:left": (14, 43), "B:right": (6, 44)})
+        self.assertEqual(serving_team_from_court(slots)[0], "B")
+        # far team receiving (one up), near team serving with both players cut off
+        slots = split_teams_court([P(4, 30, h=120), P(15, 43, h=90), P(5, -1, cut=True), P(14, -1, cut=True)])
+        self.assertEqual(serving_team_from_court(slots)[0], "A")
+        self.assertEqual(split_teams_court([P(14, 43)]).keys(), {"B:left"})  # far team faces the camera
+
+    def test_court_map(self):
+        from pipeline.court import corners_px, homography, to_court
+        c = corners_px({"corners": [[0.1, 0.9], [0.9, 0.9], [0.6, 0.3], [0.4, 0.3]]}, 1000, 1000)
+        H = homography(c)
+        for k, (x, y) in {"NL": (0, 0), "FR": (20, 44)}.items():
+            cx, cy = to_court(H, *c[k])
+            self.assertAlmostEqual(cx, x, places=3)
+            self.assertAlmostEqual(cy, y, places=3)
+
     def test_serving_team_from_depth(self):
         P = lambda y, h=100: {"foot": (0, y), "height": h}
         # Near team A: both deep (y ~ 950). Far team B: one back (300), one at the kitchen (420).
@@ -514,6 +538,25 @@ class RunTests(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(root, "Processed", "IMG_0001.MOV")))
             self.assertFalse(os.path.exists(video))
             self.assertEqual(run.find_work(root)[0], [])  # second run: nothing to do
+            # "Process again" from the app: the setup comes back with a newer reprocess time; the video is in Processed/
+            with open(os.path.join(root, "App", "setups.json")) as f:
+                setups = json.load(f)
+            setups[0]["reprocess"] = "2999-01-01T00:00:00+00:00"
+            with open(os.path.join(root, "App", "setups.json"), "w") as f:
+                json.dump(setups, f)
+            os.makedirs(os.path.join(root, "App", "corrections"), exist_ok=True)
+            with open(os.path.join(root, "App", "corrections", "M0042.json"), "w") as f:
+                json.dump(out, f)
+            pairs, notes = run.find_work(root)
+            self.assertEqual([(s["id"], os.path.basename(os.path.dirname(v))) for s, v in pairs], [("M0042", "Processed")])
+            run.process(pairs[0][0], pairs[0][1], root, args, analyzer_factory=FakeAnalyzer)
+            self.assertFalse(os.path.exists(os.path.join(root, "App", "corrections", "M0042.json")))
+            self.assertEqual(len(os.listdir(os.path.join(root, "App", "corrections-old"))), 1)
+            self.assertTrue(os.path.exists(os.path.join(root, "Processed", "IMG_0001.MOV")))
+            setups[0]["reprocess"] = "2000-01-01T00:00:00+00:00"  # older than the result: done
+            with open(os.path.join(root, "App", "setups.json"), "w") as f:
+                json.dump(setups, f)
+            self.assertEqual(run.find_work(root)[0], [])
 
 
 if __name__ == "__main__":

@@ -592,6 +592,8 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
     if not games[-1]["rallies"] and len(games) > 1:
         games.pop()
     match = {k: setup[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey", "switchEnds") if k in setup}
+    # what the setup said, so "Process again" in the app can rebuild it
+    match["setup"] = {k: setup[k] for k in ("firstGameStart", "midGame", "midGameStart", "court") if k in setup}
     match["format"] = fmt
     match["video"] = setup.get("video")
     match["status"] = "processed"

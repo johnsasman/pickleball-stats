@@ -79,7 +79,13 @@ def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
     inbox = os.path.join(root, "Inbox")
     vids = sorted(f for f in os.listdir(inbox) if f.lower().endswith(VIDEO_EXT)) if os.path.isdir(inbox) else []
     gone = set(read_json(os.path.join(root, "App", "deleted.json"), []))
-    todo = [s for s in setups if s.get("id") not in done and s.get("id") not in gone]
+    def processed_at(mid):
+        return (read_json(os.path.join(matches_dir, f"{mid}.json"), {}) or {}).get("processing", {}).get("at", "")
+    # "Process again" in the app saves the setup with reprocess = when it was asked; redo it if that's newer than the result
+    again = {s["id"] for s in setups if s.get("id") in done and s.get("reprocess") and str(s["reprocess"]) > processed_at(s["id"])}
+    todo = [s for s in setups if (s.get("id") not in done or s.get("id") in again) and s.get("id") not in gone]
+    processed = os.path.join(root, "Processed")
+    pvids = sorted(f for f in os.listdir(processed) if f.lower().endswith(VIDEO_EXT)) if os.path.isdir(processed) else []
     pairs, used = [], set()
     # Match names loosely: Drive and phones can change case or add " (1)" to a name.
     norm = lambda n: os.path.splitext(n)[0].lower().replace(" (1)", "").strip()
@@ -89,6 +95,13 @@ def find_work(root: str) -> tuple[list[tuple[dict, str]], list[str]]:
         if hit:
             pairs.append((s, os.path.join(inbox, hit)))
             used.add(hit)
+        elif s["id"] in again:  # its video was moved to Processed/ the first time
+            ph = next((v for v in pvids if name and (v == name or norm(v) == norm(name))), None)
+            if ph:
+                pairs.append((s, os.path.join(processed, ph)))
+            else:
+                notes.append(f"Match {s['id']} was asked to be processed again, but its video {name!r} is in neither Inbox/ nor Processed/.")
+    todo = [s for s in todo if s["id"] not in again or any(p[0] is s for p in pairs)]
     left_s = [s for s in todo if s not in [p[0] for p in pairs]]
     left_v = [v for v in vids if v not in used]
     if len(left_s) == 1 and len(left_v) == 1:
@@ -169,8 +182,31 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         timeline, dropped = [], []
         if not args.no_vision:
             from .vision import VideoAnalyzer
-            make = analyzer_factory or (lambda: VideoAnalyzer(proxy))
+            # Players are read from the full-resolution original (from a fence behind one baseline the far players
+            # are ~100 px tall at 1080p and get missed at 720p). Local disk seeks much faster than the Drive mount.
+            vis_src = video
+            try:
+                if shutil.disk_usage(work).free > os.path.getsize(video) * 1.5 + 5e9:
+                    log("Copying the original video to the notebook's own disk for the player tracking...", logf)
+                    vis_src = os.path.join(work, "original" + os.path.splitext(video)[1])
+                    shutil.copyfile(video, vis_src)
+            except OSError:
+                vis_src = video
+            court = setup.get("court")
+            make = analyzer_factory or (lambda: VideoAnalyzer(vis_src, court=court, activity_path=proxy))
             va = make()
+            if analyzer_factory is None and vis_src != proxy and va.frame_at(1.0) is None:  # OpenCV can't decode this original
+                log("  could not read frames from the original video; using the 720p copy for the players instead", logf)
+                va = VideoAnalyzer(proxy, court=court, activity_path=proxy)
+            if getattr(va, "court_report", None) and va.court_report.get("rejected"):
+                log(f"Court corners NOT used: {va.court_report['rejected']}. Picking players by size instead (less reliable); "
+                    "tap fresh corners with Process again on the match page.", logf)
+            elif getattr(va, "court_report", None):
+                rep = va.court_report
+                log(f"Court map from the setup's corners: lines snapped {len(rep.get('linesFound', []))}/4"
+                    + (f", corners moved {rep['moved']} px" if rep.get("moved") else "") + (f" ({rep['refineError']})" if rep.get("refineError") else ""), logf)
+            elif not court:
+                log("No court corners in the setup: picking players by size (less reliable). Tap the corners on the setup screen next time.", logf)
             # Rally boundaries: sounds alone run rallies together (bounces, other courts), so also watch whether the
             # players are in ready stance through the whole video.
             if hasattr(va, "activity"):
@@ -195,7 +231,10 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             try:
                 words = transcribe(wav)
             except Exception as e:  # speech is a bonus: never fail a match over it
-                log(f"  speech recognition unavailable ({e.__class__.__name__}); carrying on without score calls", logf)
+                import traceback
+                tb = traceback.extract_tb(e.__traceback__)[-3:]
+                where = "; ".join(f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in tb)
+                log(f"  speech recognition unavailable ({e.__class__.__name__}: {e} at {where}); carrying on without score calls", logf)
             if words:
                 ptw = int((setup.get("format") or {}).get("pointsToWin", 11))
                 n_calls = calls_for_clips(words, clips, points_to_win=ptw)
@@ -223,13 +262,20 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             f"{summary['missedRallies']} rallies the audio missed; {summary['flagged']} flagged for review.", logf)
         if key_msg:
             log(key_msg, logf)
-        debug = {"pops": pops, "candidates": cands, "words": words, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"]}
+        debug = {"pops": pops, "candidates": cands, "words": words, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"],
+                 "court": getattr(locals().get("va"), "court_report", None)}
         if args.dry_run:
             log("Dry run: nothing written to Drive except this log.", logf)
             logf.close()
             return match
         write_json(os.path.join(root, "Data", "logs", f"{mid}.debug.json"), debug)
         shutil.copyfile(proxy, os.path.join(root, "Data", "video", f"{mid}.mp4"))
+        corr = os.path.join(root, "App", "corrections", f"{mid}.json")
+        if setup.get("reprocess") and os.path.exists(corr):  # review fixes were for the old rallies: keep them aside
+            old_dir = os.path.join(root, "App", "corrections-old")
+            os.makedirs(old_dir, exist_ok=True)
+            shutil.move(corr, os.path.join(old_dir, f"{mid}.{dt.datetime.now().strftime('%Y%m%d-%H%M%S')}.json"))
+            log("Processed again: your earlier review fixes for this match were moved to App/corrections-old.", logf)
         write_json(os.path.join(root, "Data", "matches", f"{mid}.json"), match)
         dest = os.path.join(root, "Processed", os.path.basename(video))
         if not os.path.exists(dest):

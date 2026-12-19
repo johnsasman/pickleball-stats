@@ -473,7 +473,7 @@ function matchView(id) {
   };
 
   return `<div class="band board"><div class="wrap">
-    <div class="rep-bar">${reportControls(m, rm, g)}</div>
+    <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''}</div>
     <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
       <div class="team">${m.teams.A.map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, 'A')}${win === 'A' ? '<br><span class="res">Won</span>' : ''}</div>
@@ -573,7 +573,7 @@ function matchesView() {
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
       ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
-    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>', `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
+    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), (m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>') + (m.reprocess ? '<br><span class="dim">processing again</span>' : ''), m.reprocess ? `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> <button class="mini" data-cancelre="${esc(m.id)}">Cancel</button>` : `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
     ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
@@ -1484,23 +1484,132 @@ function setupFromPending(m) {
     firstServer: m.midGame ? (st?.server || '') : (st ? st.right[st.servingTeam] : ''), receiverRight: m.midGame ? (st?.receiverRight || '') : (st ? st.right[recv] : ''),
     midGame: !!m.midGame, mgCall: m.midGameStart?.call || '', pointsToWin: m.format?.pointsToWin ?? 11, gamesToWin: m.format?.gamesToWin ?? 2,
     switchEnds: rule, answer: (m.answerKey?.scores || []).map((x) => x.join('-')).join(', '), notes: m.answerKey?.notes || '',
+    reprocess: !!m.reprocess,
+    corners: (m.court?.corners || []).map((c) => [...c]), cornersFrom: m.court?.from === 'previous' ? (m.court.fromLabel || 'an earlier match') : null,
   });
   for (const k of Object.keys(S.shirts)) if (S.shirts[k] == null) delete S.shirts[k];
+  return S;
+}
+// "Process again": a setup rebuilt from a processed match (same id), so the notebook runs its video again.
+function setupFromMatch(m) {
+  const su = m.setup || {};
+  const g0 = m.games?.[0]?.start || {};
+  const mid = su.midGame ?? ('score' in g0);
+  const fg = su.firstGameStart || (!mid && g0.servingTeam ? { servingTeam: g0.servingTeam, right: g0.right } : null);
+  const mg = su.midGameStart || (mid ? { servingTeam: g0.servingTeam, server: g0.server, receiverRight: g0.right?.[other(g0.servingTeam)], call: null } : null);
+  const S = setupFromPending({ ...m, midGame: mid, firstGameStart: fg, midGameStart: mg, court: su.court || null, video: m.video ? { fileName: m.video.fileName, size: m.video.size ?? null, durationSec: m.video.durationSec ?? null } : null });
+  S.reprocess = true;
+  if (!S.courtId && m.venue?.court) S.courtId = DB.courts.find((c) => normName(c.name) === normName(m.venue.court))?.id || '';
   return S;
 }
 function blankSetup() {
   return {
     video: null, date: '', startTime: '', courtId: '', newCourt: blankCourtForm(), temperatureF: '',
     slots: { A: ['', ''], B: ['', ''] }, shirts: {}, firstServer: '', receiverRight: '',
+    corners: [], cornersFrom: null, frame: null, frameMsg: '', frameAt: 20,
     pointsToWin: 11, gamesToWin: 2, answer: '', notes: '', adding: null, newP: { firstName: '', lastName: '', nicknames: '', hand: 'right' }, dupes: [], errors: [], saved: null,
   };
+}
+// ---------- court corners ----------
+// Four taps on a frame of the video map the court (near-left, near-right, far-right, far-left from the phone's
+// view). The notebook snaps them onto the painted lines and uses the map to pick out the players on this court
+// (and later the ball). Corners are fractions of the picture, so they work at any resolution.
+const CORNER_NAMES = ['near-left', 'near-right', 'far-right', 'far-left'];
+function lastCorners(S) {
+  const c = DB.courts.find((x) => x.id === S.courtId);
+  return c?.camera?.corners ? c : null;
+}
+function reuseCorners(S) {
+  const c = lastCorners(S);
+  if (!c) return;
+  S.corners = c.camera.corners.map((p) => [...p]);
+  S.cornersFrom = `your ${c.camera.date ? fmtDate({ date: c.camera.date }) : 'last'} match at this court`;
+}
+function frameSource(S) {
+  if (S._file) return URL.createObjectURL(S._file);
+  if (S._driveId && navigator.serviceWorker?.controller) return `drive-video/${S._driveId}`;
+  return null;
+}
+async function loadFrame(S, next) {
+  const src = frameSource(S);
+  if (!src) { S.frameMsg = S._driveId ? 'Connect Google Drive and reload to see a frame of this video, or pick the file from your phone.' : ''; return; }
+  if (next) S.frameAt += 47;
+  S.frameMsg = 'Loading a frame of the video...';
+  try {
+    S.frame = await grabFrame(src, S.frameAt);
+    S.frameMsg = '';
+  } catch (e) {
+    S.frame = null;
+    S.frameMsg = 'This browser could not show a frame of this video (iPhone videos often only play on the iPhone or a Mac). Pick it on your phone instead, or skip this.';
+  } finally {
+    if (src.startsWith('blob:')) URL.revokeObjectURL(src);
+  }
+  if (ui.setup === S && location.hash.startsWith('#admin-match')) route();
+}
+function grabFrame(src, at) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    const done = (f) => { clearTimeout(timer); v.removeAttribute('src'); v.load(); f(); };
+    const timer = setTimeout(() => done(() => reject(new Error('timeout'))), 20000);
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.onerror = () => done(() => reject(new Error('video error')));
+    v.onloadedmetadata = () => {
+      const d = v.duration || 0;
+      v.currentTime = d && isFinite(d) ? Math.min(at % Math.max(1, d - 1), d - 0.5) : at;
+    };
+    v.onseeked = () => {
+      try {
+        const w = Math.min(1280, v.videoWidth); const h = Math.round((v.videoHeight * w) / v.videoWidth);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        cv.getContext('2d').drawImage(v, 0, 0, w, h);
+        const url = cv.toDataURL('image/jpeg', 0.85);
+        done(() => resolve({ url, w, h, t: v.currentTime }));
+      } catch (e) { done(() => reject(e)); }
+    };
+    v.src = src;
+  });
+}
+function cornersSection(S) {
+  const pts = S.corners;
+  const next = pts.length < 4 ? CORNER_NAMES[pts.length] : null;
+  const dots = pts.map(([u, v], i) => `<span class="cc-dot" style="left:${u * 100}%;top:${v * 100}%"><i>${i + 1}</i></span>`).join('');
+  const poly = pts.length > 1 ? `<svg class="cc-lines" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${[...pts, ...(pts.length === 4 ? [pts[0]] : [])].map(([u, v]) => `${u * 100},${v * 100}`).join(' ')}" vector-effect="non-scaling-stroke"/></svg>` : '';
+  return `<section><h2>Court corners</h2>
+    <p class="lead">Tap the four outside corners of your court on this frame, in order: near-left, near-right, far-right, far-left. "Near" is the baseline closest to the phone. Hold and slide your finger to fine-tune, and the magnifier shows the exact spot.</p>
+    ${S.frame ? `<div class="cc" data-cc style="aspect-ratio:${S.frame.w}/${S.frame.h}"><img src="${S.frame.url}" alt="A frame of the video" draggable="false">${poly}${dots}<div class="cc-loupe" hidden></div></div>
+      <p class="cc-bar">${next ? `Next: <b>${next}</b> corner.` : '<b>All four corners set.</b> Drag a dot to move it.'}
+        <button class="mini" data-su="cc-undo"${pts.length ? '' : ' disabled'}>Undo</button> <button class="mini" data-su="cc-clear"${pts.length ? '' : ' disabled'}>Start over</button>
+        <button class="mini" data-su="cc-frame">Show another moment</button>${lastCorners(S) && !S.cornersFrom ? ' <button class="mini" data-su="cc-last">Use last time\'s corners</button>' : ''}</p>`
+      : `<p class="dim">${esc(S.frameMsg || (S.video ? 'No frame to show for this video yet.' : 'Pick the video above to see a frame here.'))}</p>${pts.length === 4 ? '<p><b>Corners set.</b> <button class="mini" data-su="cc-clear">Clear them</button></p>' : ''}`}
+    ${S.cornersFrom && pts.length === 4 ? `<p class="flag">These corners come from ${esc(S.cornersFrom)}. Keep them only if the yellow outline sits on this court's outside lines in the frame above (a different court or a moved phone needs fresh taps: Start over). The processing corrects only a few pixels, and ignores corners that don't land on lines.</p>` : ''}
+    <p class="dim">Optional, but it lets the processing pick out the players on your court and ignore everyone else, and ball tracking will need it.</p>
+  </section>`;
+}
+// Dragging on the frame: a magnifier follows the finger, the corner is placed (or moved) on release.
+let ccDrag = null;
+function ccPoint(ev, box) {
+  const r = box.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)), r];
+}
+function ccLoupe(box, u, v, r) {
+  const L = box.querySelector('.cc-loupe');
+  const S = ui.setup;
+  if (!L || !S?.frame) return;
+  const Z = 3; const size = 120;
+  L.hidden = false;
+  L.style.backgroundImage = `url(${S.frame.url})`;
+  L.style.backgroundSize = `${r.width * Z}px ${r.height * Z}px`;
+  L.style.backgroundPosition = `${size / 2 - u * r.width * Z}px ${size / 2 - v * r.height * Z}px`;
+  const x = u * r.width; const y = v * r.height;
+  L.style.left = `${Math.min(r.width - size, Math.max(0, x - size / 2))}px`;
+  L.style.top = `${y - size - 34 >= 0 ? y - size - 34 : y + 34}px`;
 }
 function setupView() {
   const S = (ui.setup ??= blankSetup());
   if (S.saved) {
     return `<div class="band board"><div class="wrap"><h1>${S.editId ? 'Changes saved' : 'Match saved'}</h1></div></div><div class="band"><div class="wrap form">
       <p><b>${esc(S.saved.id)}</b> is waiting for its video to be processed. It shows at the top of the match list until then.</p>
-      <p>Next, share the video to the <b>Pickleball/Inbox</b> folder with the Google Drive app${S.saved.video ? ` (the file is ${esc(S.saved.video.fileName)})` : ''}. Then run the Colab notebook, and this match fills in.</p>
+      ${S.saved.reprocess ? '<p>Run the Colab notebook. It takes the video from Pickleball/Processed (or the Inbox, if you put it back there) and replaces this match\'s results.</p>' : `<p>Next, share the video to the <b>Pickleball/Inbox</b> folder with the Google Drive app${S.saved.video ? ` (the file is ${esc(S.saved.video.fileName)})` : ''}. Then run the Colab notebook, and this match fills in.</p>`}
       <p><button class="jump" data-su="copy">Copy the setup file</button> <span id="copyNote" class="dim"></span></p>
       <p><button class="primary" data-su="another">Set up another match</button> <a class="jump" href="#matches">Go to matches</a></p></div></div>`;
   }
@@ -1518,14 +1627,15 @@ function setupView() {
   const recv = serverTeam ? S.slots[other(serverTeam)] : [];
   const courts = [...DB.courts].sort((a, b) => a.name.localeCompare(b.name));
   const shirtClash = (() => { const c = chosen.map((p) => S.shirts[p]).filter(Boolean); return c.length !== new Set(c).size; })();
-  return `<div class="band board"><div class="wrap"><h1>${S.editId ? `Edit match ${esc(S.editId)}` : 'Add a match'}</h1><p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
+  return `<div class="band board"><div class="wrap"><h1>${S.reprocess ? `Process match ${esc(S.editId)} again` : S.editId ? `Edit match ${esc(S.editId)}` : 'Add a match'}</h1>${S.reprocess ? '<p class="meta" style="margin-top:8px">Check the details, add the court corners if they are missing, and save. The next notebook run processes the video again from Processed/. The current results stay until then; your review fixes for this match are set aside, because the rallies will change.</p>' : ''}<p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
   <div class="band"><div class="wrap">${adminTabs('admin-match')}<div class="form">
     <section><h2>Video</h2>
       <label class="file">Pick the video from your phone<input type="file" accept="video/*" data-s="video"></label>
-      <p class="dim">Picking it here only reads its name, date and length. Nothing uploads. Upload it afterwards with the Google Drive app, into Pickleball/Inbox.</p>
+      <p class="dim">${S.reprocess ? 'The video is already in your Drive. Pick it from your phone here only to see a frame for the court corners. Nothing uploads.' : 'Picking it here only reads its name, date and length. Nothing uploads. Upload it afterwards with the Google Drive app, into Pickleball/Inbox.'}</p>
       ${inboxChoices(S).length ? `<label class="wide">Or choose a video already in your Drive Inbox<select data-s="inboxVideo"><option value="">Choose</option>${inboxChoices(S).map((v) => `<option value="${esc(v.name)}"${S.video?.fileName === v.name ? ' selected' : ''}>${esc(v.name)}${v.size ? ` · ${(v.size / 1e9).toFixed(2)} GB` : ''}${v.durationSec ? ` · ${mt(v.durationSec)}` : ''}</option>`).join('')}</select></label>` : ''}
       ${S.video ? `<p>${esc(S.video.fileName)} · ${(S.video.size / 1e9).toFixed(2)} GB${S.video.durationSec ? ` · ${mt(S.video.durationSec)} long` : ''}. The date and time below were filled in from the file. Check them.</p>` : '<p class="dim">Optional now. The date and time fill in from the file.</p>'}${S.editId ? ' <span class="dim">Picking a file on this screen fills the date and time only if they are blank.</span>' : ''}
     </section>
+    ${cornersSection(S)}
     <section><h2>When and where</h2><div class="row">
       <label>Date<input type="date" data-s="date" value="${esc(S.date)}"></label>
       <label>Start time<input type="time" data-s="startTime" value="${esc(S.startTime)}"></label>
@@ -1592,6 +1702,8 @@ function setupInput(t) {
   if (k === 'inboxVideo') {
     const v = (DB.inbox || []).find((x) => x.name === t.value);
     S.video = v ? { fileName: v.name, size: v.size, durationSec: v.durationSec } : null;
+    S._file = null; S._driveId = v?.id || null; S.frame = null; S.frameMsg = '';
+    if (v) loadFrame(S);
     return true;
   }
   if (k === 'video') {
@@ -1599,6 +1711,8 @@ function setupInput(t) {
     if (!f) return false;
     const d = new Date(f.lastModified);
     S.video = { fileName: f.name, size: f.size, lastModified: f.lastModified, durationSec: null };
+    S._file = f; S._driveId = null; S.frame = null; S.frameMsg = '';
+    loadFrame(S);
     if (!S.date) S.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     if (!S.startTime) S.startTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const v = document.createElement('video');
@@ -1667,9 +1781,15 @@ function saveSetup() {
     midGameStart: S.midGame ? { servingTeam, server: S.firstServer, receiverRight: S.receiverRight, call: (S.mgCall || '').replace(/\s/g, '') || null } : null,
     firstGameStart: !S.midGame && servingTeam && S.receiverRight ? { servingTeam, right: { [servingTeam]: S.firstServer, [other(servingTeam)]: S.receiverRight } } : null,
     video: S.video ? { fileName: S.video.fileName, size: S.video.size, durationSec: S.video.durationSec } : null,
+    court: S.corners.length === 4 ? { corners: S.corners.map(([u, v]) => [Math.round(u * 1e4) / 1e4, Math.round(v * 1e4) / 1e4]), order: 'NL,NR,FR,FL', from: S.cornersFrom ? 'previous' : 'tap', ...(S.cornersFrom ? { fromLabel: S.cornersFrom } : {}) } : null,
+    ...(S.reprocess ? { reprocess: new Date().toISOString().replace(/\.\d+Z$/, '+00:00') } : {}),
     answerKey: S.answer ? { scores: S.answer.split(',').map((x) => x.trim().split('-').map(Number)), notes: S.notes } : (S.notes ? { scores: null, notes: S.notes } : null),
     games: [],
   };
+  if (m.court && !S.cornersFrom) { // remember the corners for the next match at this court (same fence spot)
+    court.camera = { corners: m.court.corners, date: m.date, matchId: m.id };
+    persist(DB.backend.saveCourts(DB.courts));
+  }
   const at = DB.pending.findIndex((p) => p.id === m.id);
   if (at >= 0) DB.pending[at] = m; else DB.pending.unshift(m);
   persist(DB.backend.savePending(DB.pending));
@@ -1683,6 +1803,10 @@ function setupClick(b) {
   else if (a === 'force') addPlayer(true);
   else if (a === 'use') usePlayer(b.dataset.v);
   else if (a === 'cancelp') { S.adding = null; S.dupes = []; }
+  else if (a === 'cc-undo') { S.corners.pop(); S.cornersFrom = null; }
+  else if (a === 'cc-clear') { S.corners = []; S.cornersFrom = null; }
+  else if (a === 'cc-frame') { loadFrame(S, true); }
+  else if (a === 'cc-last') { S.corners = []; reuseCorners(S); }
   else if (a === 'another') ui.setup = blankSetup();
   else if (a === 'copy') {
     navigator.clipboard.writeText(JSON.stringify(S.saved, null, 2))
@@ -1898,6 +2022,20 @@ view.addEventListener('click', (ev) => {
   if (ev.target.dataset.qclose) { ui.search = null; ui.clip = null; route(); return; }
   const ovb = ev.target.closest('[data-ov]');
   if (ovb) { ovAct(ovb); return; }
+  const rpb = ev.target.closest('[data-reprocess]');
+  if (rpb) {
+    const pm = DB.pending.find((p) => p.id === rpb.dataset.reprocess);
+    const m = DB.matches.find((x) => x.id === rpb.dataset.reprocess);
+    if (pm || m) { ui.setup = pm ? setupFromPending(pm) : setupFromMatch(m); location.hash = 'admin-match'; window.scrollTo(0, 0); }
+    return;
+  }
+  const cr = ev.target.closest('[data-cancelre]');
+  if (cr) { // only drops the request: the processed match stays
+    DB.pending = DB.pending.filter((p) => p.id !== cr.dataset.cancelre);
+    persist(DB.backend.savePending(DB.pending));
+    route();
+    return;
+  }
   const es = ev.target.closest('[data-editsetup]');
   if (es) {
     const pm = DB.pending.find((p) => p.id === es.dataset.editsetup);
@@ -2104,6 +2242,40 @@ const ptrEnd = (ev) => {
   }
 };
 view.addEventListener('pointerup', ptrEnd); view.addEventListener('pointercancel', ptrEnd);
+view.addEventListener('pointerdown', (ev) => {
+  const box = ev.target.closest?.('[data-cc]');
+  const S = ui.setup;
+  if (!box || !S) return;
+  ev.preventDefault();
+  const [u, v, r] = ccPoint(ev, box);
+  // near an existing dot (within ~24 px): move it; otherwise this is the next corner
+  let idx = S.corners.findIndex(([a, b]) => Math.hypot((a - u) * r.width, (b - v) * r.height) < 24);
+  if (idx < 0 && S.corners.length >= 4) return;
+  if (idx < 0) idx = S.corners.length;
+  ccDrag = { id: ev.pointerId, idx, box };
+  box.setPointerCapture?.(ev.pointerId);
+  ccLoupe(box, u, v, r);
+});
+view.addEventListener('pointermove', (ev) => {
+  if (!ccDrag || ev.pointerId !== ccDrag.id) return;
+  const [u, v, r] = ccPoint(ev, ccDrag.box);
+  ccLoupe(ccDrag.box, u, v, r);
+  const dot = ccDrag.box.querySelectorAll('.cc-dot')[ccDrag.idx];
+  if (dot) { dot.style.left = `${u * 100}%`; dot.style.top = `${v * 100}%`; }
+});
+const ccEnd = (ev) => {
+  if (!ccDrag || ev.pointerId !== ccDrag.id) return;
+  const S = ui.setup;
+  const { idx, box } = ccDrag;
+  ccDrag = null;
+  if (ev.type === 'pointerup' && S) {
+    const [u, v] = ccPoint(ev, box);
+    S.corners[idx] = [u, v];
+    S.cornersFrom = null;
+  }
+  route();
+};
+view.addEventListener('pointerup', ccEnd); view.addEventListener('pointercancel', ccEnd);
 function syncZoomButtons() {
   for (const bt of document.querySelectorAll('[data-vc^="zoom:"]')) {
     const on = Math.round(ui.zoom.z * 10) === Number(bt.dataset.vc.slice(5)) * 10;

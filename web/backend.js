@@ -189,8 +189,9 @@ export function driveBackend() {
         matches.push(corr[`${m.id}.json`] ? await readJson(corr[`${m.id}.json`]) : m);
       }));
       const done = new Set(matches.map((m) => m.id));
-      const inbox = inboxV.map((v) => ({ name: v.name, size: Number(v.size) || null, durationSec: v.videoMediaMetadata?.durationMillis ? Math.round(v.videoMediaMetadata.durationMillis / 1000) : null }));
-      return { owner: config.ownerId ?? null, sample: false, inbox, players, matches, pending: pending.filter((p) => !done.has(p.id) && !gone.has(p.id)), courts, deleted, model };
+      const doneAt = Object.fromEntries(matches.map((m) => [m.id, m.processing?.at || '']));
+      const inbox = inboxV.map((v) => ({ id: v.id, name: v.name, size: Number(v.size) || null, durationSec: v.videoMediaMetadata?.durationMillis ? Math.round(v.videoMediaMetadata.durationMillis / 1000) : null }));
+      return { owner: config.ownerId ?? null, sample: false, inbox, players, matches, pending: pending.filter((p) => (!done.has(p.id) || (p.reprocess && p.reprocess > (doneAt[p.id] || ''))) && !gone.has(p.id)), courts, deleted, model };
     },
     async savePlayers(players) { files['players.json'] = await writeJson(F.app, 'players.json', players, files['players.json']); },
     async savePending(pending) { files['setups.json'] = await writeJson(F.app, 'setups.json', pending, files['setups.json']); },

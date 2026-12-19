@@ -133,6 +133,20 @@ ends?" section saves `rescore: {endSwitches: [times]}` in the correction file. T
 match from `Data/logs/<id>.debug.json` (no video, seconds) and moves the old correction file to `App/corrections-old/`.
 Automatic detection from the players' looks is planned with ball tracking.
 
+Court map. The setup screen shows a frame of the picked video and takes four taps on the court's outside corners
+(near-left, near-right, far-right, far-left from the phone; saved as `court.corners`, fractions of the picture). The
+corners are also saved on the court (`courts.json` `camera`) and reused for the next match there. `pipeline/court.py`
+snaps them onto the painted lines of the empty court (median of 15 frames) and maps picture pixels to court feet.
+Vision reads players from the full-resolution original (copied to the notebook's disk) at `imgsz` 1920, keeps only
+people standing on this court (`split_teams_court`), allows a near player cut off at the bottom of the picture, and
+finds the serving team from feet on the court (`serving_team_from_court`). Without corners it falls back to the four
+biggest people. Each shot's `obs.shots[k].court` holds the slots' court positions (feet).
+
+Process again. The match page's "Process again" button rebuilds the setup from the match file (`match.setup` keeps
+the first-game start and court), opens it for edits (for example to add corners), and saves it to `setups.json` with
+`reprocess` = when it was asked. The notebook redoes a match whose `reprocess` is newer than its `processing.at`,
+taking the video from Inbox/ or Processed/, and moves that match's review corrections to `App/corrections-old/`.
+
 ## Search
 
 The search box on the match and player pages turns plain English ("my backhand winners in game 2", "times they hit it into the net") into a filter and lists the matching plays with video. `engine/query.js` holds it all: `FIELDS` is the catalog of searchable shot fields (words, how to read the value, how trustworthy it is right now), `parseQuery` turns text into a filter, `runQuery` returns the plays. To make a new field searchable, add a `FIELDS` entry. An AI translator could later replace `parseQuery` by producing the same filter shape.

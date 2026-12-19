@@ -52,6 +52,27 @@ def parse_call(text: str, points_to_win: int = 21) -> list[int] | None:
     return best
 
 
+REPOS = {"tiny.en": "Systran/faster-whisper-tiny.en", "base.en": "Systran/faster-whisper-base.en",
+         "small.en": "Systran/faster-whisper-small.en", "medium.en": "Systran/faster-whisper-medium.en"}
+
+
+def model_path(model_name: str) -> str:
+    """Download the model files ourselves and hand faster-whisper a folder.
+
+    faster-whisper's own downloader passes a custom progress bar to huggingface_hub, and some hub versions
+    reject it (the first real Colab run died with a TypeError there). Plain snapshot_download avoids that.
+    Falls back to the name, so faster-whisper can still try its own way.
+    """
+    repo = REPOS.get(model_name, model_name if "/" in model_name else None)
+    if repo is None:
+        return model_name
+    try:
+        from huggingface_hub import snapshot_download
+        return snapshot_download(repo, allow_patterns=["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"])
+    except Exception:
+        return model_name
+
+
 def transcribe(wav_path: str, model_name: str = "small.en", device: str | None = None) -> list[dict]:
     """Every spoken word with its time: [{"t", "end", "word", "p"}]. Empty if speech recognition is unavailable."""
     try:
@@ -64,7 +85,7 @@ def transcribe(wav_path: str, model_name: str = "small.en", device: str | None =
             device = "cuda" if torch.cuda.is_available() else "cpu"
         except ImportError:
             device = "cpu"
-    model = WhisperModel(model_name, device=device, compute_type="float16" if device == "cuda" else "int8")
+    model = WhisperModel(model_path(model_name), device=device, compute_type="float16" if device == "cuda" else "int8")
     segs, _ = model.transcribe(wav_path, language="en", word_timestamps=True, vad_filter=True,
                                initial_prompt="Pickleball. Score calls before each serve, like four two one, zero zero two, ten eight one.")
     words = []
