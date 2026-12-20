@@ -86,7 +86,15 @@ def transcribe(wav_path: str, model_name: str = "small.en", device: str | None =
         except ImportError:
             device = "cpu"
     model = WhisperModel(model_path(model_name), device=device, compute_type="float16" if device == "cuda" else "int8")
-    segs, _ = model.transcribe(wav_path, language="en", word_timestamps=True, vad_filter=True,
+    # Hand Whisper the samples, not the file: its own decoder (PyAV) broke on Colab's newer PyAV ("metadata_errors").
+    from scipy.signal import resample_poly
+    from .audio import load_wav
+    x, sr = load_wav(wav_path)
+    if sr != 16000:
+        from math import gcd
+        g = gcd(sr, 16000)
+        x = resample_poly(x, 16000 // g, sr // g).astype("float32")
+    segs, _ = model.transcribe(x, language="en", word_timestamps=True, vad_filter=True,
                                initial_prompt="Pickleball. Score calls before each serve, like four two one, zero zero two, ten eight one.")
     words = []
     for s in segs:

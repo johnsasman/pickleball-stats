@@ -70,3 +70,27 @@ def detect_pops(x: np.ndarray, sr: int, p: PopParams | None = None) -> list[dict
 
 def params_dict(p: PopParams) -> dict:
     return asdict(p)
+
+
+def loudness_split(pops: list[dict], min_gap_db: float = 10.0, min_share: float = 0.05) -> float | None:
+    """The loudness that separates paddle hits from ball bounces in this video, or None if there's no clear split.
+
+    Paddle contacts are much louder than bounces on the court (on John's first real video: hits around -29 dB,
+    bounces around -47 dB, almost nothing in between), so the loudness of all the sounds falls into two groups.
+    The best two-group split (Otsu) is the cut-off. It adapts to each video's recording level. Returns None when
+    the two groups are less than min_gap_db apart or one of them is tiny (then every sound is kept, as before).
+    """
+    v = np.array([p["db"] for p in pops], dtype=float)
+    if len(v) < 40:
+        return None
+    best = None
+    for t in np.arange(v.min() + 0.5, v.max() - 0.5, 0.5):
+        a, b = v[v < t], v[v >= t]
+        if len(a) < min_share * len(v) or len(b) < min_share * len(v):
+            continue
+        score = len(a) * len(b) * (b.mean() - a.mean()) ** 2
+        if best is None or score > best[0]:
+            best = (score, float(t), a.mean(), b.mean())
+    if best is None or best[3] - best[2] < min_gap_db:
+        return None
+    return round(best[1], 1)

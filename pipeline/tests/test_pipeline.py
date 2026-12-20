@@ -53,6 +53,14 @@ class AudioTests(unittest.TestCase):
         for a, b in zip(got, times):
             self.assertAlmostEqual(a, b, delta=0.02)
 
+    def test_loudness_split_keeps_hits_drops_bounces(self):
+        from pipeline.audio import loudness_split
+        rng = np.random.default_rng(3)
+        pops = [{"db": float(x)} for x in rng.normal(-47, 4, 500)] + [{"db": float(x)} for x in rng.normal(-29, 4, 180)]
+        t = loudness_split(pops)
+        self.assertTrue(-42 <= t <= -34, t)
+        self.assertIsNone(loudness_split([{"db": float(x)} for x in rng.normal(-40, 4, 300)]))
+
     def test_ignores_low_rumble(self):
         sr = 22050
         t = np.arange(sr * 3) / sr

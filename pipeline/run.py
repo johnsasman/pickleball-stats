@@ -176,6 +176,12 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         # Keep quieter candidate sounds too (in the debug file) so later corrections can show where the cut-off belongs.
         cands = detect_pops(x, sr, PopParams(**{**pp.__dict__, "rise_db": pp.rise_db - 6}))
         pops = [p for p in cands if p["rise"] >= pp.rise_db]
+        from .audio import loudness_split
+        split = loudness_split(pops)
+        if split is not None:  # bounces on the court are much quieter than paddle hits: keep the hits
+            n0 = len(pops)
+            pops = [p for p in pops if p["db"] >= split]
+            log(f"Telling paddle hits from bounces by loudness: kept {len(pops)} of {n0} sounds louder than {split} dB", logf)
         if not pops:
             logf.close()
             raise RuntimeError("No paddle sounds found. Check that the video has sound; nothing was written and the video stays in the Inbox.")
