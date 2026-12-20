@@ -135,3 +135,46 @@ def segment_with_activity(pops: list[dict], timeline: list, p: ActivityParams | 
     kept = [thin(g) for g in kept]
     mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
     return [mk(g) for g in kept if len(g) >= rp.min_pops], [mk(g) for g in dropped]
+
+
+@dataclass
+class RhythmParams:
+    """Rally boundaries from the rhythm of the paddle hits alone. Used when the loudness split has already removed the
+    bounces, so the remaining sounds are (nearly) all paddle hits. Tuned on IMG_4789 (Dec 2026, John's serve/point-over
+    marks): 16 of 19 points clean vs 9 for segment_with_activity. Parameters were read off the same 19 points, so this
+    is not yet an honest held-out score."""
+    max_gap_sec: float = 2.0       # within a rally, consecutive hits were at most ~1.7 s apart
+    serve_gap_lo: float = 1.1      # serve -> return took 1.2-1.6 s on every marked point (deep ball plus a bounce)
+    serve_gap_hi: float = 1.65
+    min_shot_gap: float = 0.45     # closer sounds are one shot (keep the louder)
+
+
+def segment_by_rhythm(pops: list[dict], p: RhythmParams | None = None, rp: RallyParams | None = None):
+    """Return (clips, dropped). Groups hits separated by gaps <= max_gap_sec; inside a group the serve is the first hit
+    followed by the next one serve_gap_lo..serve_gap_hi s later, so paddle taps and balls hit back before the serve
+    are left out. Groups with no such pair are set aside as noise (this also drops one-sound serve faults: flagged
+    for review by their absence, a known limit)."""
+    p, rp = p or RhythmParams(), rp or RallyParams()
+    ps = []
+    for q in sorted(pops, key=lambda q: q["t"]):
+        if ps and q["t"] - ps[-1]["t"] < p.min_shot_gap:
+            if q.get("db", 0) > ps[-1].get("db", 0):
+                ps[-1] = q
+        else:
+            ps.append(q)
+    if not ps:
+        return [], []
+    groups = [[ps[0]]]
+    for a, b in zip(ps, ps[1:]):
+        (groups.append([b]) if b["t"] - a["t"] > p.max_gap_sec else groups[-1].append(b))
+    kept, dropped = [], []
+    for g in groups:
+        st = next((i for i in range(len(g) - 1) if p.serve_gap_lo <= g[i + 1]["t"] - g[i]["t"] <= p.serve_gap_hi), None)
+        if st is None:
+            dropped.append(g)
+            continue
+        if st:
+            dropped.append(g[:st])
+        kept.append(g[st:])
+    mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
+    return [mk(g) for g in kept], [mk(g) for g in dropped]

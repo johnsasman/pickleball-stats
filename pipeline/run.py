@@ -27,7 +27,7 @@ import time
 from . import __version__
 from .audio import PopParams, detect_pops, extract_audio, load_wav, params_dict as audio_params
 from .infer import InferParams, infer_match, params_dict as infer_params
-from .rallies import ActivityParams, RallyParams, segment, segment_with_activity
+from .rallies import ActivityParams, RallyParams, segment, segment_by_rhythm, segment_with_activity
 
 VIDEO_EXT = (".mov", ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".hevc")
 
@@ -218,7 +218,13 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             if hasattr(va, "activity"):
                 log("Watching the players through the whole video to find where rallies start and end...", logf)
                 timeline = va.activity(progress=lambda f: log(f"  {round(100 * f)}% watched", logf))
-            clips, dropped = segment_with_activity(pops, timeline, ActivityParams(), rp)
+            if split is not None:  # only paddle hits left: their rhythm finds serves and rally ends better than stance
+                clips, dropped = segment_by_rhythm(pops, rp=rp)
+                log("Rally boundaries from the rhythm of the paddle hits (serve, then the return 1.1-1.65 s later)", logf)
+            else:
+                clips, dropped = segment_with_activity(pops, timeline, ActivityParams(), rp)
+        elif split is not None:
+            clips, dropped = segment_by_rhythm(pops, rp=rp)
         else:
             clips = segment(pops, rp)
         log(f"Found {len(pops)} paddle pops; {len(clips)} rally clips" + (f", {len(dropped)} noise clips set aside." if dropped else "."), logf)

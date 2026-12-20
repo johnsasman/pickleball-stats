@@ -53,6 +53,15 @@ class AudioTests(unittest.TestCase):
         for a, b in zip(got, times):
             self.assertAlmostEqual(a, b, delta=0.02)
 
+    def test_rhythm_segmentation_skips_pre_serve_taps(self):
+        from pipeline.rallies import segment_by_rhythm
+        P = lambda *ts: [{"t": t, "db": -28.0} for t in ts]
+        # taps 1 s apart before the serve at 10, a rally, quiet, a ball hit back at 30, next serve at 40
+        pops = P(8.0, 9.0, 10.0, 11.4, 12.8, 14.0, 15.3, 30.0, 40.0, 41.3, 42.9)
+        clips, dropped = segment_by_rhythm(pops)
+        self.assertEqual([(c["pops"][0]["t"], c["pops"][-1]["t"]) for c in clips], [(10.0, 15.3), (40.0, 42.9)])
+        self.assertEqual(sorted(len(d["pops"]) for d in dropped), [1, 2])
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)
