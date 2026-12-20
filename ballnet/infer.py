@@ -48,7 +48,7 @@ def run(video, t0, t1, weights, out, thr=0.3, y0=180, topk=4, batch=None):
             pk, vals = pk[order].cpu().numpy(), vals[order].cpu().numpy()
             res.append({'t': stimes[i], 'c': [[float(p[1]), float(p[0] + y0), 6, round(float(v), 3)] for p, v in zip(pk, vals)]})
         stacks.clear(); stimes.clear()
-        if len(res) % 1000 < batch:
+        if out and len(res) % 1000 < batch:
             print(len(res), 'frames', round(time.time() - T), 's', flush=True)
 
     while True:
@@ -65,9 +65,11 @@ def run(video, t0, t1, weights, out, thr=0.3, y0=180, topk=4, batch=None):
         if len(stacks) == batch:
             flush()
     flush()
-    with (gzip.open(out, 'wt') if out.endswith('.gz') else open(out, 'w')) as fo:
-        json.dump(res, fo)
-    print('done', len(res), 'frames in', round(time.time() - T), 's')
+    if out:
+        with (gzip.open(out, 'wt') if out.endswith('.gz') else open(out, 'w')) as fo:
+            json.dump(res, fo)
+        print('done', len(res), 'frames in', round(time.time() - T), 's')
+    return res
 
 
 if __name__ == '__main__':

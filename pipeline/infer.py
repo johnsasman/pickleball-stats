@@ -38,6 +38,12 @@ class InferParams:
     speedup_speed_ratio: float = 1.8  # a swing this much faster than the rally's dinks is a speed-up
     flag_below: float = 0.70          # flag a rally when the hitters or shot count are less sure than this
     flag_ending_below: float = 0.85   # or when the rally's winner is less sure than this
+    # Where the last shot ended (ball net after the last hit; obs["landing"][team that hit last]). Chance that the last
+    # hitter's team won: 'in' = it bounced in their opponents' court, 'out' = outside it, 'none' = no bounce seen
+    # (usually the net). Set from IMG_4789 (Dec 2026, 19 points; tuned on the same video).
+    q_land_in: float = 0.85
+    q_land_out: float = 0.15
+    q_land_none: float = 0.30
 
 
 def _log(x):
@@ -72,6 +78,19 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
             q = min(max((obs.get("lookConf") or {}).get(team, p.q_right), 0.5), 0.95)
             lr += _log(q / 0.5) if pid == snap["right"][team] else _log((1 - q) / 0.5)
     return lr
+
+
+def landing_lp(obs: dict | None, snap: dict, n_pops: int, winner: str, p: InferParams) -> float:
+    """Log-probability of the rally's winner given where the last shot ended (0.5 each way without a reading)."""
+    land = (obs or {}).get("landing")
+    if not land or winner not in ("servers", "receivers") or n_pops < 1:
+        return _log(0.5)
+    last_team = snap["servingTeam"] if n_pops % 2 else snap["receivingTeam"]
+    q = {"in": p.q_land_in, "out": p.q_land_out, "none": p.q_land_none}.get((land.get(last_team) or {}).get("result"))
+    if q is None:
+        return _log(0.5)
+    last_won = (winner == "servers") == (last_team == snap["servingTeam"])
+    return _log(q if last_won else 1 - q)
 
 
 def _starts(teams):
@@ -130,7 +149,7 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
@@ -276,7 +295,7 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
                     ns = apply(st, w, teams, ptw, wb)
                     nd = d + ((ns.score,) if ns.over else ())
                     ns_key = (nd, ns)
-                    push(ns_key, lp + real_prior + prior + e + _log(0.5), key, {"kind": "real", "winner": w, **extra})
+                    push(ns_key, lp + real_prior + prior + e + landing_lp(o, snap, len(clip.get("pops") or []), w, p), key, {"kind": "real", "winner": w, **extra})
         if len(new) > p.beam:
             new = dict(sorted(new.items(), key=lambda kv: -kv[1][0])[: p.beam])
         history.append(new)
@@ -506,6 +525,8 @@ def _margins(seq, teams, fmt, p: InferParams, has_key: bool, depth: int = 3) -> 
     """
     ptw, wb = fmt["pointsToWin"], fmt["winBy"]
     em = [emission(e["obs"], snapshot(e["state"], teams), teams, p) for e in seq]
+    npop = [len((e.get("clip") or {}).get("pops") or []) for e in seq]
+    lw = [landing_lp(e["obs"], snapshot(e["state"], teams), npop[i], e["winner"], p) for i, e in enumerate(seq)]
     out = [6.0] * len(seq)
 
     def found(j, end, sc):  # a detour over rallies j..end-1 that scores sc relative to the chosen path
@@ -517,7 +538,7 @@ def _margins(seq, teams, fmt, p: InferParams, has_key: bool, depth: int = 3) -> 
             out[j] = 0.0  # always ask: a do-over is a guess from the next serve
             continue
         flip = "receivers" if e["winner"] == "servers" else "servers"
-        frontier = [(apply(e["state"], flip, teams, ptw, wb), 0.0)]
+        frontier = [(apply(e["state"], flip, teams, ptw, wb), landing_lp(e["obs"], snapshot(e["state"], teams), npop[j], flip, p) - lw[j])]
         for k in range(1, depth + 1):
             i = j + k
             nxt = []
@@ -533,9 +554,10 @@ def _margins(seq, teams, fmt, p: InferParams, has_key: bool, depth: int = 3) -> 
                     continue
                 if st.over:
                     continue
-                gain = emission(seq[i]["obs"], snapshot(st, teams), teams, p) - em[i]
+                snap_i = snapshot(st, teams)
+                gain = emission(seq[i]["obs"], snap_i, teams, p) - em[i]
                 for w in ("servers", "receivers"):
-                    nxt.append((apply(st, w, teams, ptw, wb), sc + gain))
+                    nxt.append((apply(st, w, teams, ptw, wb), sc + gain + landing_lp(seq[i]["obs"], snap_i, npop[i], w, p) - lw[i]))
             frontier = nxt
             if not frontier:
                 break

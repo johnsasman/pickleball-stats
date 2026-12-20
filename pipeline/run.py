@@ -154,6 +154,51 @@ def check_answer_key(match: dict) -> str | None:
         f"Processed {', '.join(f'{a}-{b}' for a, b in got)}; answer key {', '.join(f'{a}-{b}' for a, b in key)}."
 
 
+def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
+    """Where each rally's last shot ended, from the trained ball detector (Pickleball/BallTracking/ballnet.pt) run on
+    the 2.5 s after the last paddle hit. Saved per team as obs["landing"]["A"|"B"] = what it means if that team hit
+    last; the decoder weighs it when choosing who won the rally. Skipped (rallies decided as before) when there is no
+    model, no court map, or the video isn't 1080p (the detector was trained on 1080p)."""
+    weights = os.path.join(root, "BallTracking", "ballnet.pt")
+    H = getattr(va, "H", None)
+    rejected = (getattr(va, "court_report", None) or {}).get("rejected")
+    if not os.path.exists(weights) or H is None or rejected:
+        log("Ball landing check skipped (" + ("no ball model at BallTracking/ballnet.pt" if not os.path.exists(weights) else "no court map")
+            + "): rally winners come from the serves and sounds only.", logf)
+        return
+    import cv2
+    cap = cv2.VideoCapture(video)
+    w = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
+    cap.release()
+    if not 1800 <= w <= 2000:
+        log(f"Ball landing check skipped: the ball detector was trained on 1080p video and this one is {int(w)} px wide.", logf)
+        return
+    from ballnet.infer import run as ball_run
+    from ballnet.landing import landing
+    from .court import to_court
+    log(f"Looking for where the last shot of each rally landed (ball detector, {len(clips)} rallies)...", logf)
+    counts = {}
+    for i, c in enumerate(clips):
+        if not c.get("pops"):
+            continue
+        t = c["pops"][-1]["t"] - 0.06  # paddle sounds lag the contact
+        try:
+            frames = ball_run(video, t + 0.05, t + 2.6, weights, None)
+        except Exception as e:  # never fail a match over the extra check
+            log(f"  ball detector failed ({type(e).__name__}: {e}); carrying on without it", logf)
+            return
+        res = {}
+        for team, near in (("A", True), ("B", False)):  # team A is on the camera side (swapped later if ends change)
+            r, at = landing(frames, t, near, lambda x, y: to_court(H, x, y))
+            res[team] = {"result": r, **({"at": at} if at else {})}
+        c["obs"] = {**(c.get("obs") or {}), "landing": res}
+        key = "/".join(sorted({v["result"] for v in res.values()}))
+        counts[key] = counts.get(key, 0) + 1
+        if (i + 1) % 10 == 0 or i + 1 == len(clips):
+            log(f"  last shots checked: {i + 1}/{len(clips)}", logf)
+    log(f"  landings found (if near hit last / if far hit last): {counts}", logf)
+
+
 def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> dict:
     mid = setup["id"]
     for d in ("Data/matches", "Data/video", "Data/logs", "Processed"):
@@ -236,6 +281,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                 c["obs"] = va.analyze_rally(c)
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
+            find_landings(clips, va, vis_src, root, logf)
         words = []
         if not getattr(args, "no_speech", False):
             from .speech import calls_for_clips, transcribe

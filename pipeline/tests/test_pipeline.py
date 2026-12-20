@@ -53,6 +53,19 @@ class AudioTests(unittest.TestCase):
         for a, b in zip(got, times):
             self.assertAlmostEqual(a, b, delta=0.02)
 
+    def test_landing_evidence_favours_the_right_winner(self):
+        import math
+        from pipeline.infer import InferParams, landing_lp, swap_obs
+        p = InferParams()
+        snap = {"servingTeam": "A", "receivingTeam": "B"}
+        obs = {"landing": {"A": {"result": "in"}, "B": {"result": "none"}}}
+        # 3 sounds: the serving team (A) hit last and it landed in, so the servers most likely won
+        self.assertGreater(landing_lp(obs, snap, 3, "servers", p), landing_lp(obs, snap, 3, "receivers", p))
+        # 2 sounds: B hit last and nothing was seen landing (likely the net), so the servers most likely won again
+        self.assertGreater(landing_lp(obs, snap, 2, "servers", p), landing_lp(obs, snap, 2, "receivers", p))
+        self.assertAlmostEqual(landing_lp({}, snap, 3, "servers", p), math.log(0.5))
+        self.assertEqual(swap_obs(obs)["landing"]["B"]["result"], "in")  # ends changed: the camera side is now B
+
     def test_rhythm_segmentation_skips_pre_serve_taps(self):
         from pipeline.rallies import segment_by_rhythm
         P = lambda *ts: [{"t": t, "db": -28.0} for t in ts]
