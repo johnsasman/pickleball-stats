@@ -1499,6 +1499,8 @@ function setupFromMatch(m) {
   const mg = su.midGameStart || (mid ? { servingTeam: g0.servingTeam, server: g0.server, receiverRight: g0.right?.[other(g0.servingTeam)], call: null } : null);
   const S = setupFromPending({ ...m, midGame: mid, firstGameStart: fg, midGameStart: mg, court: su.court || null, video: m.video ? { fileName: m.video.fileName, size: m.video.size ?? null, durationSec: m.video.durationSec ?? null } : null });
   S.reprocess = true;
+  S._src = DB.backend?.videoSrc?.(m) || null; // the 720p playback copy in Drive: plays in any browser
+  if (S._src) setTimeout(() => loadFrame(S), 0);
   if (!S.courtId && m.venue?.court) S.courtId = DB.courts.find((c) => normName(c.name) === normName(m.venue.court))?.id || '';
   return S;
 }
@@ -1526,13 +1528,14 @@ function reuseCorners(S) {
   S.cornersFrom = `your ${c.camera.date ? fmtDate({ date: c.camera.date }) : 'last'} match at this court`;
 }
 function frameSource(S) {
+  if (S._src && !S._file) return S._src;
   if (S._file) return URL.createObjectURL(S._file);
   if (S._driveId && navigator.serviceWorker?.controller) return `drive-video/${S._driveId}`;
   return null;
 }
 async function loadFrame(S, next) {
   const src = frameSource(S);
-  if (!src) { S.frameMsg = S._driveId ? 'Connect Google Drive and reload to see a frame of this video, or pick the file from your phone.' : ''; return; }
+  if (!src) { S.frameMsg = S._driveId || S.reprocess ? 'Connect Google Drive and reload to see a frame of this video, or pick the file from your phone.' : ''; return; }
   if (next) S.frameAt += 47;
   S.frameMsg = 'Loading a frame of the video...';
   try {
@@ -1629,12 +1632,12 @@ function setupView() {
   const shirtClash = (() => { const c = chosen.map((p) => S.shirts[p]).filter(Boolean); return c.length !== new Set(c).size; })();
   return `<div class="band board"><div class="wrap"><h1>${S.reprocess ? `Process match ${esc(S.editId)} again` : S.editId ? `Edit match ${esc(S.editId)}` : 'Add a match'}</h1>${S.reprocess ? '<p class="meta" style="margin-top:8px">Check the details, add the court corners if they are missing, and save. The next notebook run processes the video again from Processed/. The current results stay until then; your review fixes for this match are set aside, because the rallies will change.</p>' : ''}<p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
   <div class="band"><div class="wrap">${adminTabs('admin-match')}<div class="form">
-    <section><h2>Video</h2>
+    ${S.reprocess ? `<section><h2>Video</h2><p>${S.video?.fileName ? esc(S.video.fileName) : 'This match\'s video'} is already in your Drive. The frame for the court corners below comes from the copy there, so there's nothing to pick here.</p></section>` : `<section><h2>Video</h2>
       <label class="file">Pick the video from your phone<input type="file" accept="video/*" data-s="video"></label>
-      <p class="dim">${S.reprocess ? 'The video is already in your Drive. Pick it from your phone here only to see a frame for the court corners. Nothing uploads.' : 'Picking it here only reads its name, date and length. Nothing uploads. Upload it afterwards with the Google Drive app, into Pickleball/Inbox.'}</p>
+      <p class="dim">${S.reprocess ? 'The video is already in your Drive, and the frame for the court corners below comes from the copy there. You don\'t need to pick anything here.' : 'Picking it here only reads its name, date and length. Nothing uploads. Upload it afterwards with the Google Drive app, into Pickleball/Inbox.'}</p>
       ${inboxChoices(S).length ? `<label class="wide">Or choose a video already in your Drive Inbox<select data-s="inboxVideo"><option value="">Choose</option>${inboxChoices(S).map((v) => `<option value="${esc(v.name)}"${S.video?.fileName === v.name ? ' selected' : ''}>${esc(v.name)}${v.size ? ` · ${(v.size / 1e9).toFixed(2)} GB` : ''}${v.durationSec ? ` · ${mt(v.durationSec)}` : ''}</option>`).join('')}</select></label>` : ''}
       ${S.video ? `<p>${esc(S.video.fileName)} · ${(S.video.size / 1e9).toFixed(2)} GB${S.video.durationSec ? ` · ${mt(S.video.durationSec)} long` : ''}. The date and time below were filled in from the file. Check them.</p>` : '<p class="dim">Optional now. The date and time fill in from the file.</p>'}${S.editId ? ' <span class="dim">Picking a file on this screen fills the date and time only if they are blank.</span>' : ''}
-    </section>
+    </section>`}
     ${cornersSection(S)}
     <section><h2>When and where</h2><div class="row">
       <label>Date<input type="date" data-s="date" value="${esc(S.date)}"></label>
