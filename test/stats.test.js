@@ -152,3 +152,21 @@ test('rates carry n and a low-sample flag', () => {
   const r = players.b1.rates.pointWinRateOnServe;
   assert.deepEqual(r, { num: 1, n: 2, value: 0.5, lowSample: true });
 });
+
+test('a forced miss counts as the hitter\'s winner with no error for the player who touched it', () => {
+  const m = {
+    id: 'FORCED', teams: { A: ['a1', 'a2'], B: ['b1', 'b2'] }, format: { pointsToWin: 11, winBy: 2 },
+    games: [{ start: { servingTeam: 'A', right: { A: 'a1', B: 'b1' } }, rallies: [
+      // a1 serves, b1 returns, a2 drives hard; b2 gets a paddle on it but it goes out (kept aside in ending.touch).
+      { shots: [S('a1'), S('b1'), S('a2', { type: 'drive' })], lastGoodShot: 3,
+        ending: { type: 'winner', player: 'a2', forced: true, touch: S('b2'), touchMiss: 'long' } },
+    ] }],
+  };
+  const rm = replayMatch(m);
+  assert.deepEqual(validateMatch(rm).filter((i) => i.severity === 'error'), []);
+  assert.deepEqual(rm.games[0].finalScore, { A: 1, B: 0 });
+  const { players: p } = computeStats([rm]);
+  assert.equal(p.a2.endings.winners, 1);
+  assert.equal(p.a2.endings.lsWinners, 1);
+  assert.equal(p.b2.endings.errors ?? 0, 0);
+});

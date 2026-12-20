@@ -6,7 +6,8 @@ export const otherTeam = (t) => (t === 'A' ? 'B' : 'A');
 
 // How a rally ended. Exactly one per rally, credited to exactly one player.
 export const ENDING_TYPES = [
-  'winner',               // credited to the hitter of the last good shot (winning team)
+  'winner',               // credited to the hitter of the last good shot (winning team). forced:true = the opponent got a
+                          // paddle on it but missed (John: a great shot, no error charged); the touch sits in ending.touch, not in shots
   'error',                // a missed shot, credited to the player who missed (losing team). No forced/unforced split.
   'serve_fault',          // credited to the server; last good shot is 0
   'kitchen_violation',    // credited to the violator (losing team)
@@ -30,7 +31,8 @@ export function normalizeEnding(rally) {
   const e = rally?.ending;
   if (e && LEGACY_ENDING[e.type]) e.type = LEGACY_ENDING[e.type];
   if (e && e.setupError && e.type !== 'winner') delete e.setupError; // set-up errors only go with a winner
-  if (e && e.bodyBagHit && !(e.type === 'winner' && e.bodyBag)) delete e.bodyBagHit; // who was hit only goes with a body bag
+  if (e && e.bodyBagHit && !(e.type === 'winner' && e.bodyBag)) delete e.bodyBagHit;
+  if (e && e.forced && e.type !== 'winner') { delete e.forced; delete e.touch; delete e.touchMiss; } // forced only goes with a winner // who was hit only goes with a body bag
   return rally;
 }
 

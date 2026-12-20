@@ -1256,6 +1256,7 @@ function reviewView() {
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>
           ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${teamOf(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
+        ${(e.type === 'error' && x.lastGoodShot >= 1 && shots.length === x.lastGoodShot + 1 && shots[x.lastGoodShot - 1]?.hitter) || e.forced ? `<h3>Forced</h3><div class="chips">${chip('data-act="forced"', e.forced ? `Forced: ${nm(e.touch?.hitter)} got a paddle on a great shot (a winner, no error)` : `Forced: ${nm(shots[x.lastGoodShot].hitter)} got a paddle on a great shot by ${nm(shots[x.lastGoodShot - 1].hitter)}, so count it as a winner, not an error`, !!e.forced)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
@@ -1357,6 +1358,19 @@ function reviewAct(btn) {
   else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
   else if (act === 'bodybag') { if (x.ending.bodyBag) { delete x.ending.bodyBag; delete x.ending.bodyBagHit; } else x.ending = { ...x.ending, bodyBag: true }; }
   else if (act === 'bbhit') { if (x.ending.bodyBagHit === v) delete x.ending.bodyBagHit; else x.ending = { ...x.ending, bodyBagHit: v }; }
+  else if (act === 'forced') {
+    // A forced miss: the opponent touched a great shot but missed. It counts as the hitter's winner and the touch is
+    // not a shot, so it's kept aside on the ending (ending.touch) and put back if the toggle is turned off.
+    const N = x.lastGoodShot;
+    if (x.ending.forced && x.ending.touch) {
+      const touch = x.ending.touch;
+      x.shots.splice(N, 0, touch);
+      x.ending = { type: 'error', player: touch.hitter, missLocation: x.ending.touchMiss ?? null };
+    } else if (x.shots[N] && N >= 1) {
+      const [touch] = x.shots.splice(N, 1);
+      x.ending = { type: 'winner', player: x.shots[N - 1].hitter, forced: true, touch, ...(x.ending.missLocation ? { touchMiss: x.ending.missLocation } : {}) };
+    }
+  }
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
   else if (act === 'ins') {
     const a = x.shots[i]; const b = x.shots[i + 1];
@@ -1372,6 +1386,7 @@ function reviewAct(btn) {
     x.lastGoodShot = Number(v);
     if (x.lastGoodShot === 0) x.ending = { type: 'serve_fault', player: d.server, missLocation: x.ending?.missLocation ?? null };
   } else if (act === 'etype') {
+    if (x.ending?.forced && x.ending.touch) x.shots.splice(x.lastGoodShot, 0, x.ending.touch); // undo a forced winner first
     const N = x.lastGoodShot;
     let player = x.ending?.player ?? null;
     if (v === 'replay') player = null;
