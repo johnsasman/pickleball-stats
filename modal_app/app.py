@@ -44,7 +44,7 @@ ROOT = "/tmp/Pickleball"
 STALE = 5 * 3600  # a "running" mark older than this is from a job that died
 # Modal guarantees only 1/8 of a CPU core unless asked (more only when spare). The pipeline decodes 1080p60 video and makes the 720p copy on
 # the CPU, so give the GPU jobs real cores and memory (Colab gives 2 cores + 12 GB with its T4).
-BIG = dict(cpu=8.0, memory=32768)
+BIG = dict(cpu=6.0, memory=16384)  # Dec 20 run of 2 matches: 4.9 cores on average, 8.3 GB peak
 
 
 def _work_waiting(root):
