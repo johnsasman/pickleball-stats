@@ -27,7 +27,7 @@ import time
 from . import __version__
 from .audio import PopParams, detect_pops, extract_audio, load_wav, params_dict as audio_params
 from .infer import InferParams, infer_match, params_dict as infer_params
-from .rallies import ActivityParams, RallyParams, segment, segment_by_rhythm, segment_with_activity
+from .rallies import ActivityParams, RallyParams, segment, segment_by_rhythm, segment_by_sight, segment_with_activity
 
 VIDEO_EXT = (".mov", ".mp4", ".m4v", ".webm", ".mkv", ".avi", ".hevc")
 
@@ -263,10 +263,24 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             if hasattr(va, "activity"):
                 log("Watching the players through the whole video to find where rallies start and end...", logf)
                 timeline = va.activity(progress=lambda f: log(f"  {round(100 * f)}% watched", logf))
-            if split is not None:  # only paddle hits left: their rhythm finds serves and rally ends better than stance
+            from .sight import annotate, ball_ready
+            weights, why = ball_ready(va, vis_src, root) if split is not None else (None, "")
+            if weights:  # sounds between points are as loud as hits: check each one with the ball detector and the players
+                log(f"Checking each of the {len(pops)} paddle sounds on video: does a ball cross the net, are the players in serve formation?", logf)
+                try:
+                    annotate(pops, va, vis_src, weights, log=lambda m: log(m, logf))
+                    clips, dropped = segment_by_sight(pops, rp=rp)
+                    log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
+                        f"{sum(bool(p.get('formation')) for p in pops)} came with players in serve formation", logf)
+                except Exception as e:  # never fail a match over it: fall back to the rhythm of the sounds
+                    log(f"  video check failed ({type(e).__name__}: {e}); using the rhythm of the sounds instead", logf)
+                    weights = None
+            if split is not None and not weights:  # only paddle hits left: their rhythm finds serves and rally ends better than stance
+                if why:
+                    log(f"Rally boundaries from sound only ({why}).", logf)
                 clips, dropped = segment_by_rhythm(pops, rp=rp)
                 log("Rally boundaries from the rhythm of the paddle hits (serve, then the return 1.1-1.65 s later)", logf)
-            else:
+            elif split is None:
                 clips, dropped = segment_with_activity(pops, timeline, ActivityParams(), rp)
         elif split is not None:
             clips, dropped = segment_by_rhythm(pops, rp=rp)

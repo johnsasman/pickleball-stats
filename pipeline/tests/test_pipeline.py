@@ -75,6 +75,20 @@ class AudioTests(unittest.TestCase):
         self.assertEqual([(c["pops"][0]["t"], c["pops"][-1]["t"]) for c in clips], [(10.0, 15.3), (40.0, 42.9)])
         self.assertEqual(sorted(len(d["pops"]) for d in dropped), [1, 2])
 
+    def test_sight_segmentation_uses_net_crossings_and_formation(self):
+        from pipeline.rallies import segment_by_sight
+        def P(t, cross=0, near=None, form=0, recv=None):
+            return {"t": t, "db": -28.0, "cross": cross, "fromNear": near, "formation": form, "receiving": recv}
+        pops = [P(3.0), P(4.0), P(5.5, form=1, recv="B"),            # ball bounced and collected between points
+                P(8.0, form=1, recv="B"),                            # serve from the near side: its ball not tracked
+                P(9.6, 1, False, 1, "B"),                            # return crosses from the far (receiving) half
+                P(11.0, 1, True), P(12.4, 1, False), P(13.6),        # rally; the last ball into the net
+                P(15.0), P(16.5),                                    # balls fed back after the point
+                P(25.0, 1, False, 1, "A"), P(26.5, 1, True), P(27.9)]  # next point served from the far side
+        clips, dropped = segment_by_sight(pops)
+        self.assertEqual([(c["pops"][0]["t"], c["pops"][-1]["t"]) for c in clips], [(8.0, 13.6), (25.0, 27.9)])
+        self.assertTrue(any(d["pops"][0]["t"] == 15.0 for d in dropped))
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)

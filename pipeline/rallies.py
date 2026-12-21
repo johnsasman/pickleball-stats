@@ -178,3 +178,80 @@ def segment_by_rhythm(pops: list[dict], p: RhythmParams | None = None, rp: Rally
         kept.append(g[st:])
     mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
     return [mk(g) for g in kept], [mk(g) for g in dropped]
+
+
+@dataclass
+class SightParams:
+    """Rally boundaries from paddle sounds plus what the camera sees at each sound (segment_by_sight).
+    Built Dec 21 2026 on two of John's games (IMG_4789: 19/19 serves found, 1 extra; IMG_4804: 16/21, 4 extra;
+    the rhythm rule had 16/19 and 8/21 with 20 extra). Both games were used to build it: not yet tested on a third."""
+    min_shot_gap: float = 0.45   # sounds closer than this are one hit (the louder one is kept)
+    quiet_sec: float = 4.0       # a serve has no ball crossing the net in the seconds before it
+    max_gap_sec: float = 2.0     # a rally ends at the first longer silence...
+    after_cross: int = 1         # ...and at most this many sounds after the last ball seen crossing the net
+    serve_lo: float = 1.1        # when the first crossing is the return, the serve is a formation sound this long before it
+    serve_hi: float = 2.1
+
+
+def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyParams | None = None):
+    """Return (clips, dropped). Each pop carries what vision saw right after it:
+      cross  - a ball-like track after the sound crosses the net (court y 22) by 4+ ft each side
+      fromNear - that track started on the near half (True), far half (False) or unknown (None)
+      formation - serve formation: 3+ players at or behind their baseline (or out of view), at most 1 forward
+      receiving - the team with a player forward ('A'/'B'), or None
+    A rally starts at a crossing sound in serve formation with no other crossing in the quiet_sec before it. If the
+    crossing ball came from the receiving team's half, that sound is the return: the serve is the loudest formation
+    sound serve_lo..serve_hi s earlier (the net often loses the serve's ball). Between points the ball is bounced,
+    collected and fed back; those sounds rarely send a ball across the net from a serve formation."""
+    p, rp = p or SightParams(), rp or RallyParams()
+    k = []
+    for q in sorted(pops, key=lambda q: q["t"]):
+        if k and q["t"] - k[-1]["t"] < p.min_shot_gap:
+            if q.get("db", 0) > k[-1].get("db", 0):
+                k[-1] = q
+        else:
+            k.append(q)
+    n = len(k)
+
+    def quiet(i):
+        return not any(k[j].get("cross") and 0 < k[i]["t"] - k[j]["t"] <= p.quiet_sec for j in range(max(0, i - 12), i))
+
+    starts = []
+    for i in range(n):
+        if not (k[i].get("cross") and k[i].get("formation") and quiet(i)):
+            continue
+        near = k[i].get("fromNear")
+        side = None if near is None else ("A" if near else "B")
+        if side is None or k[i].get("receiving") is None or side != k[i]["receiving"]:
+            starts.append(i)  # the ball came from the serving side: this sound is the serve
+            continue
+        c = [j for j in range(max(0, i - 6), i) if k[j].get("formation") and p.serve_lo <= k[i]["t"] - k[j]["t"] <= p.serve_hi and quiet(j)]
+        starts.append(max(c, key=lambda j: k[j].get("db", -99)) if c else i)
+    starts = sorted(set(starts))
+    clips, used = [], set()
+    for s in starts:
+        if clips and k[s]["t"] <= clips[-1][-1]["t"]:
+            continue
+        e, last_x = s, s
+        while e + 1 < n and k[e + 1]["t"] - k[e]["t"] <= p.max_gap_sec and (e + 1) not in starts:
+            e += 1
+            if k[e].get("cross"):
+                last_x = e
+        e = min(e, last_x + p.after_cross)
+        clips.append(k[s:e + 1])
+        used.update(range(s, e + 1))
+    dropped, cur = [], []
+    for i in range(n):
+        if i in used:
+            if cur:
+                dropped.append(cur)
+                cur = []
+            continue
+        if cur and k[i]["t"] - cur[-1]["t"] > p.max_gap_sec:
+            dropped.append(cur)
+            cur = []
+        cur.append(k[i])
+    if cur:
+        dropped.append(cur)
+    mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
+    return [mk(g) for g in clips], [mk(g) for g in dropped]
