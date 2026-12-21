@@ -147,6 +147,42 @@ the first-game start and court), opens it for edits (for example to add corners)
 `reprocess` = when it was asked. The notebook redoes a match whose `reprocess` is newer than its `processing.at`,
 taking the video from Inbox/ or Processed/, and moves that match's review corrections to `App/corrections-old/`.
 
+## Video processing on Modal (optional, runs by itself)
+
+The same pipeline as the Colab notebook, on Modal's paid GPUs instead of free Colab (code in `modal_app/`). Every 15
+minutes a small check looks at the Drive folder; when a match is set up with its video in the Inbox (or Process again
+or a review re-score is waiting) it starts a GPU job, which copies what it needs from Drive, runs `pipeline.run`,
+and saves the results back: match file, playback video, logs, and the original moved to `Processed/`. Each run also
+writes `Data/logs/modal-<time>.txt`. Nothing on Drive is deleted. The notebook keeps working; just don't run both on
+the same match at the same time.
+
+Cost: billed per second of processing (L4 GPU about $0.74 an hour; the Starter plan includes $30 a month). The 15-minute
+check is a few seconds of CPU.
+
+One-time setup:
+
+1. **Modal account.** Sign up at modal.com with GitHub. Settings > API Tokens > New Token gives a token id and secret.
+2. **GitHub secrets.** In this repo: Settings > Secrets and variables > Actions > New repository secret, twice:
+   `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`.
+3. **Let the job sign in to your Drive** (a saved Google sign-in, because Google doesn't let robot accounts save
+   files into a personal Drive):
+   - Google Cloud console > Google Auth Platform > Audience: **Publish app** (to "In production"). While the app is
+     in Testing, Google expires saved sign-ins after 7 days. It stays unverified, so sign-in shows "Google hasn't
+     verified this app": click Advanced > Go to ... (fine for your own use, up to 100 people).
+   - Clients > the Web client: add `https://developers.google.com/oauthplayground` under Authorized redirect URIs and
+     save. Copy the client ID and a client secret (Add secret if the old one isn't shown).
+   - Open https://developers.google.com/oauthplayground, gear icon (top right) > Use your own OAuth credentials, paste
+     the ID and secret. In Step 1 type `https://www.googleapis.com/auth/drive` in the box, Authorize APIs, sign in.
+     Step 2: Exchange authorization code for tokens, then copy the **Refresh token**.
+4. **Modal secret.** modal.com > Secrets > Create new secret > Custom, name `pickleball-google`, keys
+   `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`.
+5. **Deploy.** GitHub > Actions > Modal > Run workflow (what = deploy). After that it redeploys itself whenever the
+   pipeline changes. To process right away instead of waiting for the next check: Run workflow with what = process.
+
+The `lab` function runs a command on the GPU against the `pickleball-lab` volume (test videos and answer keys; it can
+copy files from Drive and writes results only under `Pickleball/Lab/`), so experiments don't need Colab: Run workflow with what = lab and a command. Tests: `python -m unittest
+modal_app.tests.test_drive_sync` (the Drive copy and save-back against a fake Drive).
+
 ## Search
 
 The search box on the match and player pages turns plain English ("my backhand winners in game 2", "times they hit it into the net") into a filter and lists the matching plays with video. `engine/query.js` holds it all: `FIELDS` is the catalog of searchable shot fields (words, how to read the value, how trustworthy it is right now), `parseQuery` turns text into a filter, `runQuery` returns the plays. To make a new field searchable, add a `FIELDS` entry. An AI translator could later replace `parseQuery` by producing the same filter shape.
