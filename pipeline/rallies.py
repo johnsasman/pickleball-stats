@@ -187,10 +187,15 @@ class SightParams:
     the rhythm rule had 16/19 and 8/21 with 20 extra). Both games were used to build it: not yet tested on a third."""
     min_shot_gap: float = 0.45   # sounds closer than this are one hit (the louder one is kept)
     quiet_sec: float = 4.0       # a serve has no ball crossing the net in the seconds before it
-    max_gap_sec: float = 2.0     # a rally ends at the first longer silence...
-    after_cross: int = 1         # ...and at most this many sounds after the last ball seen crossing the net
+    max_gap_sec: float = 2.6     # a rally ends at the first longer silence (2.6 not 2.0 since Dec 21: lobs)...
+    after_cross: int = 1         # ...and at most this many sounds after the last ball seen crossing the net, each from
+                                 # the other half than the sound before it (the reply). A sound from the same half as
+                                 # the last crossing ball is that team picking the ball up, not a shot.
     serve_lo: float = 1.1        # when the first crossing is the return, the serve is a formation sound this long before it
     serve_hi: float = 2.1
+    tap_sec: float = 0.8         # a near serve-side crossing sound whose ball shows up tap_lag+ s late, followed this soon
+    tap_lag: float = 0.4         # by one whose ball shows up at once: the first was a pre-serve tap, the second the serve.
+                                 # Near side only: the far ball is often first seen near the net, late, even on the serve.
 
 
 def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyParams | None = None):
@@ -207,7 +212,8 @@ def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyPa
     k = []
     for q in sorted(pops, key=lambda q: q["t"]):
         if k and q["t"] - k[-1]["t"] < p.min_shot_gap:
-            if q.get("db", 0) > k[-1].get("db", 0):
+            # keep the one that sent a ball over the net, else the louder
+            if (bool(q.get("cross")), q.get("db", 0)) > (bool(k[-1].get("cross")), k[-1].get("db", 0)):
                 k[-1] = q
         else:
             k.append(q)
@@ -223,7 +229,14 @@ def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyPa
         near = k[i].get("fromNear")
         side = None if near is None else ("A" if near else "B")
         if side is None or k[i].get("receiving") is None or side != k[i]["receiving"]:
-            starts.append(i)  # the ball came from the serving side: this sound is the serve
+            nx = k[i + 1] if i + 1 < n else None
+            lag, nlag = k[i].get("lag"), (nx or {}).get("lag")
+            if (near and nx and nx["t"] - k[i]["t"] <= p.tap_sec and nx.get("cross") and nx.get("formation")
+                    and nx.get("fromNear") == near and lag is not None and nlag is not None
+                    and lag >= p.tap_lag and nlag < p.tap_lag):
+                starts.append(i + 1)  # a near-side tap just before the serve: its window caught the serve's ball late
+            else:
+                starts.append(i)  # the ball came from the serving side: this sound is the serve
             continue
         c = [j for j in range(max(0, i - 6), i) if k[j].get("formation") and p.serve_lo <= k[i]["t"] - k[j]["t"] <= p.serve_hi and quiet(j)]
         starts.append(max(c, key=lambda j: k[j].get("db", -99)) if c else i)
@@ -237,7 +250,12 @@ def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyPa
             e += 1
             if k[e].get("cross"):
                 last_x = e
-        e = min(e, last_x + p.after_cross)
+        end = last_x
+        for j in range(last_x + 1, min(e, last_x + p.after_cross) + 1):
+            if k[j].get("fromNear") is not None and k[j].get("fromNear") == k[end].get("fromNear"):
+                break
+            end = j
+        e = end
         clips.append(k[s:e + 1])
         used.update(range(s, e + 1))
     dropped, cur = [], []

@@ -42,12 +42,14 @@ def windows(times: list[float], a: float = 0.05, b: float = 1.3, join: float = 0
 
 def crossing(frames: list[dict], t: float, H, a: float = 0.05, b: float = 1.3, times: list[float] | None = None) -> dict:
     """The best ball-like track starting after the sound: crosses the net by 4+ ft each side? started on which half?
+    lag = seconds from the sound to the track's first point (a near-side hit is seen at once; a later start means the
+    track probably belongs to a later sound).
     frames sorted by time; pass their times to avoid recomputing."""
     import bisect
     from ballnet.landing import ballistic_score, link
     times = times if times is not None else [f["t"] for f in frames]
     w = frames[bisect.bisect_left(times, t + a):bisect.bisect_right(times, t + b)]
-    best, key = {"cross": 0, "fromNear": None}, (0, 0, 0.0)
+    best, key = {"cross": 0, "fromNear": None, "lag": None}, (0, 0, 0.0)
     for T in link(w):
         tr = T["pts"]
         if len(tr) < 6:
@@ -57,7 +59,7 @@ def crossing(frames: list[dict], t: float, H, a: float = 0.05, b: float = 1.3, t
         cross = int(min(ys) < 18 and max(ys) > 26)
         k = (cross, int(ballistic_score(T) > 0.5), span)
         if k > key:
-            key, best = k, {"cross": cross, "fromNear": bool(ys[0] < LENGTH / 2)}
+            key, best = k, {"cross": cross, "fromNear": bool(ys[0] < LENGTH / 2), "lag": round(tr[0][0] - t, 3)}
     return best
 
 

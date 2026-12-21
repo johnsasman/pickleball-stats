@@ -88,6 +88,10 @@ class AudioTests(unittest.TestCase):
         clips, dropped = segment_by_sight(pops)
         self.assertEqual([(c["pops"][0]["t"], c["pops"][-1]["t"]) for c in clips], [(8.0, 13.6), (25.0, 27.9)])
         self.assertTrue(any(d["pops"][0]["t"] == 15.0 for d in dropped))
+        # after the last crossing (from the far half), a sound from the far half again is a pickup, not the reply
+        pops[7] = P(13.6, near=False)
+        clips, _ = segment_by_sight(pops)
+        self.assertEqual(clips[0]["pops"][-1]["t"], 12.4)
 
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
