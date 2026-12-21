@@ -160,7 +160,7 @@ def lab(command: str):
     r = subprocess.run(command, shell=True, capture_output=True, text=True, cwd="/root/app")
     lab_vol.commit()
     cache.commit()
-    return {"code": r.returncode, "out": r.stdout[-20000:], "err": r.stderr[-20000:]}
+    return {"code": r.returncode, "out": r.stdout[-400000:], "err": r.stderr[-20000:]}
 
 
 # Starting runs by hand: python -m modal_app.kick (calls the deployed app; `modal run` would start a second copy).
