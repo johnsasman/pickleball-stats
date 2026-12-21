@@ -13,6 +13,9 @@ on:
       command:
         description: "lab only: shell command to run on the GPU"
         default: ""
+      fetch:
+        description: "lab only: a folder in the pickleball-lab volume to attach to this run as a download"
+        default: ""
 concurrency: modal-${{ github.event.inputs.what || 'deploy' }}
 jobs:
   modal:
@@ -51,3 +54,14 @@ jobs:
             stop)    for c in $(modal container list --json | python -c "import json,sys; print(' '.join(c['Container ID'] for c in json.load(sys.stdin)))"); do modal container stop "$c"; done ;;
             *) echo "Unknown: $WHAT"; exit 1 ;;
           esac
+      - name: Fetch lab files
+        if: steps.ready.outputs.ok == 'yes' && github.event.inputs.fetch != ''
+        env:
+          FETCH: ${{ github.event.inputs.fetch }}
+        run: mkdir -p labout && modal volume get pickleball-lab "$FETCH" labout/
+      - uses: actions/upload-artifact@v4
+        if: steps.ready.outputs.ok == 'yes' && github.event.inputs.fetch != ''
+        with:
+          name: lab-files
+          path: labout/
+          retention-days: 3
