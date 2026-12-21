@@ -156,7 +156,7 @@ and saves the results back: match file, playback video, logs, and the original m
 writes `Data/logs/modal-<time>.txt`. Nothing on Drive is deleted. The notebook keeps working; just don't run both on
 the same match at the same time.
 
-Cost: billed per second of processing (L4 GPU about $0.74 an hour; the Starter plan includes $30 a month). The 15-minute
+Cost: billed per second of processing (an L4 GPU, about $0.74 an hour, or the next free type: A10G, T4 or L40S; the Starter plan includes $30 a month). The 15-minute
 check is a few seconds of CPU.
 
 One-time setup:

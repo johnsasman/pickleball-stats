@@ -17,7 +17,8 @@ import pathlib
 import modal
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-GPU = os.environ.get("PBS_GPU", "L4")
+# First GPU type with free capacity, in this order (on Dec 20 an L4 alone sat in Modal's queue for an hour).
+GPU = os.environ.get("PBS_GPU", "L4,A10G,T4,L40S").split(",")
 PY = "/usr/local/lib/python3.11/site-packages"
 
 image = (
