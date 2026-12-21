@@ -41,6 +41,9 @@ state = modal.Dict.from_name("pickleball-state", create_if_missing=True)    # "r
 google = modal.Secret.from_name("pickleball-google")
 ROOT = "/tmp/Pickleball"
 STALE = 5 * 3600  # a "running" mark older than this is from a job that died
+# Modal guarantees only 1/8 of a CPU core unless asked (more only when spare). The pipeline decodes 1080p60 video and makes the 720p copy on
+# the CPU, so give the GPU jobs real cores and memory (Colab gives 2 cores + 12 GB with its T4).
+BIG = dict(cpu=8.0, memory=32768)
 
 
 def _work_waiting(root):
@@ -55,7 +58,7 @@ def _busy():
     return t is not None and time.time() - t < STALE
 
 
-@app.function(gpu=GPU, timeout=4 * 3600, secrets=[google], volumes={"/cache": cache})
+@app.function(gpu=GPU, timeout=4 * 3600, secrets=[google], volumes={"/cache": cache}, **BIG)
 def process(extra_args: list[str] | None = None):
     import datetime
     import subprocess
@@ -102,7 +105,7 @@ def process(extra_args: list[str] | None = None):
         state.pop("running", None)
 
 
-@app.function(schedule=modal.Cron("*/15 * * * *"), secrets=[google], timeout=600)
+@app.function(schedule=modal.Cron("*/15 * * * *"), secrets=[google], timeout=600, cpu=1.0, memory=2048)
 def check():
     from modal_app.drive_sync import GoogleDrive, Mirror
     if _busy():
@@ -118,7 +121,7 @@ def check():
         print("Nothing waiting.")
 
 
-@app.function(gpu=GPU, timeout=4 * 3600, secrets=[google], volumes={"/lab": lab_vol, "/cache": cache})
+@app.function(gpu=GPU, timeout=4 * 3600, secrets=[google], volumes={"/lab": lab_vol, "/cache": cache}, **BIG)
 def lab(command: str):
     """Run a shell command with the repo at /root/app and test files at /lab (Claude's experiments).
     Copy files from Drive with python -m modal_app.drive_cli get/put (put only writes under Pickleball/Lab/)."""
