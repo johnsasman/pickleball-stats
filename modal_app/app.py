@@ -53,24 +53,44 @@ def _work_waiting(root):
     return pairs, find_rescores(root), notes
 
 
-def _busy():
+def _lock():
+    """The current claim on processing, {"t": time claimed, "id": who}, or None if free (or left by a dead job).
+    A claim is made when a job is queued, not when it starts: a job can wait a long time for a GPU, and the
+    15-minute check must not queue a second one meanwhile (on Dec 20 two ran at once and doubled files on Drive)."""
     import time
-    t = state.get("running")
-    return t is not None and time.time() - t < STALE
+    c = state.get("running")
+    if not isinstance(c, dict) or time.time() - c.get("t", 0) > STALE:
+        return None
+    return c
+
+
+def _claim():
+    """Claim processing for a new job; returns its id, or None if another job holds it."""
+    import time
+    import uuid
+    if _lock() is not None:
+        return None
+    token = uuid.uuid4().hex
+    state["running"] = {"t": time.time(), "id": token}
+    return token
 
 
 @app.function(gpu=GPU, timeout=4 * 3600, secrets=[google], volumes={"/cache": cache}, **BIG)
-def process(extra_args: list[str] | None = None, force: bool = False):
-    """force: a run started by hand ignores a "running" mark (e.g. one left by a stopped run)."""
+def process(token: str = "", extra_args: list[str] | None = None):
+    """token: the claim made when this job was queued (by check or by hand)."""
     import datetime
     import subprocess
     import sys
     import time
     from modal_app.drive_sync import GoogleDrive, Mirror
-    if _busy() and not force:
-        print("Another processing job is already running; this one stops.")
+    import uuid
+    held = _lock()
+    if held is None:
+        token = token or uuid.uuid4().hex
+    elif held.get("id") != token:
+        print("Another processing job holds the claim; this one stops.")
         return None
-    state["running"] = time.time()
+    state["running"] = {"t": time.time(), "id": token}  # restart the clock now that it's actually running
     lines = []
 
     def log(msg):
@@ -104,21 +124,24 @@ def process(extra_args: list[str] | None = None, force: bool = False):
             f.write("\n".join(lines) + "\n")
         return m.push()
     finally:
-        state.pop("running", None)
+        if (state.get("running") or {}).get("id") == token:
+            state.pop("running", None)
 
 
 @app.function(schedule=modal.Cron("*/15 * * * *"), secrets=[google], timeout=600, cpu=1.0, memory=2048)
 def check():
     from modal_app.drive_sync import GoogleDrive, Mirror
-    if _busy():
-        print("Processing job still running.")
+    if _lock() is not None:
+        print("A processing job is queued or running.")
         return
     m = Mirror(GoogleDrive(), ROOT, print)
     m.pull(skip=("BallTracking/", "Data/logs/"))
     pairs, rescores, _ = _work_waiting(ROOT)
     if pairs or rescores:
-        print(f"Work waiting ({len(pairs)} matches, {len(rescores)} re-scores): starting the GPU job")
-        process.spawn()
+        token = _claim()
+        if token:
+            print(f"Work waiting ({len(pairs)} matches, {len(rescores)} re-scores): starting the GPU job")
+            process.spawn(token)
     else:
         print("Nothing waiting.")
 
@@ -134,14 +157,4 @@ def lab(command: str):
     return {"code": r.returncode, "out": r.stdout[-20000:], "err": r.stderr[-20000:]}
 
 
-@app.local_entrypoint()
-def main(what: str = "process", command: str = ""):
-    """modal run modal_app/app.py                     process now (whatever is waiting on Drive)
-       modal run modal_app/app.py --what lab --command "python -m ballnet.infer ..."   """
-    if what == "lab":
-        r = lab.remote(command)
-        print(r["out"])
-        print(r["err"])
-        print("exit code", r["code"])
-    else:
-        print(process.remote(force=True))
+# Starting runs by hand: python -m modal_app.kick (calls the deployed app; `modal run` would start a second copy).

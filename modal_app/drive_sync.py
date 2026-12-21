@@ -51,6 +51,15 @@ class GoogleDrive:
             if not page:
                 return out
 
+    def find(self, folder_id, name):
+        """Id of a file with this name in the folder right now, or None."""
+        q = f"'{folder_id}' in parents and name = '{name.replace(chr(39), chr(92) + chr(39))}' and trashed = false"
+        got = self.s.files().list(q=q, fields="files(id)").execute().get("files", [])
+        return got[0]["id"] if got else None
+
+    def trash(self, file_id):
+        self.s.files().update(fileId=file_id, body={"trashed": True}).execute()
+
     def download(self, file_id, path):
         from googleapiclient.http import MediaIoBaseDownload
         with io.FileIO(path, "wb") as fh:
@@ -201,8 +210,15 @@ class Mirror:
                 self.d.update(self.remote[rel]["id"], self._path(rel))
                 n["updated"] += 1
             else:
-                self.d.upload(self._folder(rel_dir), name, self._path(rel))
-                n["uploaded"] += 1
+                folder = self._folder(rel_dir)
+                fid = self.d.find(folder, name)  # someone (another run) may have made it since we looked
+                if fid:
+                    self.d.update(fid, self._path(rel))
+                    self.remote[rel] = {"id": fid, "parent": folder}
+                    n["updated"] += 1
+                else:
+                    self.remote[rel] = {"id": self.d.upload(folder, name, self._path(rel)), "parent": folder}
+                    n["uploaded"] += 1
         for rel, (was, _) in self.before.items():
             if rel in now and self._changed(rel, was):
                 self.d.update(self.remote[rel]["id"], self._path(rel))

@@ -46,6 +46,9 @@ class FakeDrive:
     def children(self, fid):
         return [{"id": i, "name": v["name"], "mimeType": v["mime"]} for i, v in self.f.items() if v["parent"] == fid]
 
+    def find(self, folder, name):
+        return next((i for i, v in self.f.items() if v["parent"] == folder and v["name"] == name), None)
+
     def download(self, fid, path):
         self.calls.append(("download", self.path_of(fid)))
         with open(path, "wb") as fh:
@@ -136,6 +139,17 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(r["uploaded"], 2)
         self.assertEqual(r["moved"], 4)  # video to Processed, M0 match + playback to Deleted, correction to corrections-old
         self.assertFalse(any(c[0] == "upload" and c[1].endswith(".MOV") for c in self.d.calls))
+
+    def test_a_file_another_run_saved_meanwhile_is_updated_not_doubled(self):
+        m = Mirror(self.d, self.root, lambda s: None)
+        m.pull()
+        self.d.put("Data/matches/M2.json", b"{from the other run}")
+        with open(os.path.join(self.root, "Data/matches/M2.json"), "w") as f:
+            f.write("{m2}")
+        r = m.push()
+        self.assertEqual(len([1 for v in self.d.f.values() if v["name"] == "M2.json"]), 1)
+        self.assertEqual(self.d.files()["Data/matches/M2.json"][1], b"{m2}")
+        self.assertEqual((r["uploaded"], r["updated"]), (0, 1))
 
     def test_nothing_changed_means_nothing_sent(self):
         m = Mirror(self.d, self.root, lambda s: None)
