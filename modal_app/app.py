@@ -59,13 +59,14 @@ def _busy():
 
 
 @app.function(gpu=GPU, timeout=4 * 3600, secrets=[google], volumes={"/cache": cache}, **BIG)
-def process(extra_args: list[str] | None = None):
+def process(extra_args: list[str] | None = None, force: bool = False):
+    """force: a run started by hand ignores a "running" mark (e.g. one left by a stopped run)."""
     import datetime
     import subprocess
     import sys
     import time
     from modal_app.drive_sync import GoogleDrive, Mirror
-    if _busy():
+    if _busy() and not force:
         print("Another processing job is already running; this one stops.")
         return None
     state["running"] = time.time()
@@ -142,4 +143,4 @@ def main(what: str = "process", command: str = ""):
         print(r["err"])
         print("exit code", r["code"])
     else:
-        print(process.remote())
+        print(process.remote(force=True))
