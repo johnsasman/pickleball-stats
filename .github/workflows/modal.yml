@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "deploy, process (run whatever is waiting on Drive now) or lab (Claude's experiments)"
+        description: "deploy, process (run whatever is waiting on Drive now), status, stop, or lab (Claude's experiments)"
         default: deploy
       command:
         description: "lab only: shell command to run on the GPU"
@@ -46,5 +46,7 @@ jobs:
             deploy)  modal deploy modal_app/app.py ;;
             process) modal run modal_app/app.py ;;
             lab)     modal run modal_app/app.py --what lab --command "$COMMAND" ;;
+            status)  modal app list; modal container list; modal app logs "${COMMAND:-level5-pickleball}" --since 3h --tail 400 --timestamps --show-container-id || true ;;
+            stop)    for c in $(modal container list --json | python -c "import json,sys; print(' '.join(c['Container ID'] for c in json.load(sys.stdin)))"); do modal container stop "$c"; done ;;
             *) echo "Unknown: $WHAT"; exit 1 ;;
           esac
