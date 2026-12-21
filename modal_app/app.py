@@ -112,11 +112,17 @@ def process(token: str = "", extra_args: list[str] | None = None):
             # A separate process, so even a hard crash inside a library can't stop the results being saved.
             # Run from /cache/models so the player model downloads once and is reused.
             cmd = [sys.executable, "-m", "pipeline.run", "--root", ROOT] + (extra_args or [])
+            state_t0 = time.time()
             p = subprocess.Popen(cmd, cwd="/cache/models", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             for line in p.stdout:
                 print(line, end="", flush=True)
                 lines.append(line.rstrip("\n"))
-            log(f"Pipeline finished with exit code {p.wait()}.")
+            code = p.wait()
+            import resource
+            ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+            wall = time.time() - state_t0
+            log(f"Pipeline finished with exit code {code} in {wall / 60:.1f} min; CPU used {(ru.ru_utime + ru.ru_stime) / wall:.1f} "
+                f"cores on average, peak memory {ru.ru_maxrss / 1e6:.1f} GB (sizes the cpu/memory reservation).")
             cache.commit()
         os.makedirs(os.path.join(ROOT, "Data", "logs"), exist_ok=True)
         stamp = datetime.datetime.utcnow().strftime("%Y-%m-%d-%H%M")
