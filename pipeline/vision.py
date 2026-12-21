@@ -428,7 +428,23 @@ class VideoAnalyzer:
             if sp:
                 server_side = max(sp, key=sp.get).split(":")[1]
         look = {slot: p["look"] for slot, p in before.items() if p.get("look")}
-        return {"servingTeam": team, "servingTeamConf": tconf, "serverSide": server_side, "shots": shots, "seen": len(before), "look": look}
+        # From behind the near baseline one near player is often cut off at the bottom when the serve is set up, so a
+        # team's two looks are missing at serve time. Take them from the serve, return or third shot instead (both
+        # partners usually in view by then). Slightly less sure: a stacking team may have switched sides already.
+        look_from = {}
+        for tm in "AB":
+            if f"{tm}:right" in look and f"{tm}:left" in look:
+                continue
+            for k, sh in enumerate(shots[:3]):
+                ls = sh.get("looks") or {}
+                if f"{tm}:right" in ls and f"{tm}:left" in ls:
+                    look[f"{tm}:right"], look[f"{tm}:left"] = ls[f"{tm}:right"], ls[f"{tm}:left"]
+                    look_from[tm] = k + 1
+                    break
+        out = {"servingTeam": team, "servingTeamConf": tconf, "serverSide": server_side, "shots": shots, "seen": len(before), "look": look}
+        if look_from:
+            out["lookFrom"] = look_from  # team -> shot number the looks came from (absent = before the serve)
+        return out
 
 
 def params_dict(p: VisionParams) -> dict:

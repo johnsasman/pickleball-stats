@@ -48,7 +48,10 @@ def label_looks(clips: list[dict], iters: int = 6) -> dict:
             obs = clips[i]["obs"]
             obs.setdefault("rightLook", {})[team] = rl
             # how sure: a clear margin on this rally and partners that look different overall
-            obs.setdefault("lookConf", {})[team] = round(float(min(0.95, 0.5 + margin * 2) * min(1.0, sep / 20)), 2) if sep > 0 else 0.5
+            conf = float(min(0.95, 0.5 + margin * 2) * min(1.0, sep / 20)) if sep > 0 else 0.5
+            if (obs.get("lookFrom") or {}).get(team):
+                conf *= 0.85  # looks taken after the serve (see vision.analyze_rally)
+            obs.setdefault("lookConf", {})[team] = round(conf, 2)
         _lock_sides(clips, team, m0, m1)
         report[team] = {"sightings": len(pairs), "separation": round(sep, 1)}
     return report
