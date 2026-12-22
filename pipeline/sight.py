@@ -30,6 +30,17 @@ def ball_ready(va, video: str, root: str) -> tuple[str | None, str]:
     return weights, ""
 
 
+def top_cut(H, margin: float = 220.0) -> int:
+    """Rows above this are skipped by the ball detector. A fixed 180 px cut hid the far ball in flight when the far
+    baseline sits high in the picture (IMG_4804: 106 of John's 280 clicked balls were above row 180)."""
+    from .court import to_image
+    try:
+        top = min(to_image(H, 0.0, LENGTH)[1], to_image(H, 20.0, LENGTH)[1])
+    except Exception:
+        return 0
+    return int(max(0, min(180, top - margin)))
+
+
 def windows(times: list[float], a: float = 0.05, b: float = 1.3, join: float = 0.3) -> list[list[float]]:
     out = []
     for t in sorted(times):
@@ -80,7 +91,7 @@ def annotate(pops: list[dict], va, video: str, weights: str, log=print) -> None:
     frames = []
     ws = windows([p["t"] for p in pops])
     for i, (a, b) in enumerate(ws):
-        frames += ball_run(video, a, b, weights, None)
+        frames += ball_run(video, a, b, weights, None, y0=top_cut(va.H))
         if (i + 1) % 25 == 0 or i + 1 == len(ws):
             log(f"  ball detector: {i + 1}/{len(ws)} stretches")
     frames.sort(key=lambda f: f["t"])

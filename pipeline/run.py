@@ -175,6 +175,7 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
         return
     from ballnet.infer import run as ball_run
     from ballnet.landing import landing
+    from .sight import top_cut
     from .court import to_court
     log(f"Looking for where the last shot of each rally landed (ball detector, {len(clips)} rallies)...", logf)
     counts = {}
@@ -183,7 +184,7 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
             continue
         t = c["pops"][-1]["t"] - 0.06  # paddle sounds lag the contact
         try:
-            frames = ball_run(video, t + 0.05, t + 2.6, weights, None)
+            frames = ball_run(video, t + 0.05, t + 2.6, weights, None, y0=top_cut(va.H))
         except Exception as e:  # never fail a match over the extra check
             log(f"  ball detector failed ({type(e).__name__}: {e}); carrying on without it", logf)
             return
