@@ -40,7 +40,8 @@ export function normalizeEnding(rally) {
 export const SELF_INFLICTED = LOSING_ENDINGS;
 export const VIOLATIONS = new Set(['kitchen_violation', 'two_bounce_violation', 'other_violation']);
 
-// Miss locations, from the hitter's point of view. 'short' is valid for serves only.
+// Miss locations, from the hitter's point of view. 'short': a serve that landed short of the service box, or any
+// other shot that hit the ground before reaching the net (John, Dec 21 2026).
 export const MISS_LOCATIONS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
 
 // Typed shots in version 1.

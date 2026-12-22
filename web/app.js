@@ -613,7 +613,7 @@ const TIP = {
   'LSW': 'Last shot winners: rallies won with this player\'s shot as the last good one (W + Opp E)', 'BB': 'Body bags: winners that hit an opponent', 'BBA': 'Body bags against: times this player was hit by an opponent\'s winner (who was hit is tagged in review)', 'Erne': 'Ernes (tagged in review)', 'ATP': 'Around the post (tagged in review)',
   'LSW/G': 'Last shot winners per game', 'W/G': 'Winners per game', 'E/G': 'Errors per game', 'W/E': 'Winners per error', 'Viol': 'Violations: kitchen, two-bounce and other (also counted in E)',
   'SUE': 'Set-up errors: the shot just before an opponent\'s winner (tagged in review, not in E)', 'Rallies': 'Rallies with at least one of these shots by the player', '% of 3rd': 'Share of this player\'s 3rd shots of this type',
-  'Net': 'Errors into the net', 'Short': 'Serves that landed short of the service box', 'WL': 'Errors wide left', 'WR': 'Errors wide right', 'Long': 'Errors long',
+  'Net': 'Errors into the net', 'Short': 'Serves that landed short of the service box, or shots that hit the ground before reaching the net', 'WL': 'Errors wide left', 'WR': 'Errors wide right', 'Long': 'Errors long',
   'Shots': 'What happened on these shots', 'E Location': 'Where the errors went', 'Ends After': 'Every rally by its last good shot; W = won, L = lost',
   'Total Rallies': 'Every rally played', 'Serve Rallies': 'Rallies the player\'s team served', 'Return Rallies': 'Rallies the player\'s team returned', 'Type': 'Shot type', 'Player': '',
 };
@@ -678,7 +678,7 @@ function shotCols(get, locList, { aces = false, rallies = false } = {}) {
   ];
 }
 const ALL_LOCS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
-const RALLY_LOCS = ['net', 'wide_left', 'wide_right', 'long']; // "short" is for serves only
+const RALLY_LOCS = ALL_LOCS; // "short" on a rally shot = hit the ground before reaching the net
 function pageColumns(page) {
   const P = pctOf;
   const g = (x, v) => (x.games ? (v / x.games).toFixed(1) : '–');
@@ -818,7 +818,7 @@ function playerStatSections(pid, ms) {
     return `<button class="dn" data-pdrill="${esc(path)}" data-pflt="${esc(c.flt ?? '')}" data-sec="${id}" data-label="${esc(label)}">${v}</button>`;
   };
   const one = (page, base, id) => gtable(pageColumns(page).filter((c) => c.h !== 'G'), [{ label: '', x: pg, base }], { first: '', link: link(id) });
-  const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS], ['smash', 'Overhands', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['other', 'Untyped', RALLY_LOCS]].filter(([k]) => pg[k].count);
+  const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'short', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS], ['smash', 'Overhands', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['other', 'Untyped', RALLY_LOCS]].filter(([k]) => pg[k].count);
   // Forehand/backhand and left/right: the same engine with a filter per column group.
   const split = (a, b, la, lb, key) => {
     const A = playerPages(rms, { [key]: a })[pid]; const B = playerPages(rms, { [key]: b })[pid];
@@ -1257,7 +1257,7 @@ function reviewView() {
           ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${teamOf(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${(e.type === 'error' && x.lastGoodShot >= 1 && shots.length === x.lastGoodShot + 1 && shots[x.lastGoodShot - 1]?.hitter) || e.forced ? `<h3>Forced</h3><div class="chips">${chip('data-act="forced"', e.forced ? `Forced: ${nm(e.touch?.hitter)} got a paddle on a great shot (a winner, no error)` : `Forced: ${nm(shots[x.lastGoodShot].hitter)} got a paddle on a great shot by ${nm(shots[x.lastGoodShot - 1].hitter)}, so count it as a winner, not an error`, !!e.forced)}</div>` : ''}
-        ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.filter((l) => l !== 'short' || e.type === 'serve_fault').map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
+        ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
       </section>
@@ -1393,7 +1393,7 @@ function reviewAct(btn) {
     else if (v === 'winner') player = x.shots[N - 1]?.hitter ?? player;
     else if (v === 'serve_fault') { player = d.server; x.lastGoodShot = 0; }
     else if (x.shots[N]) player = x.shots[N].hitter;
-    x.ending = { type: v, player, missLocation: MISS_ENDINGS.has(v) ? (x.ending?.missLocation === 'short' && v !== 'serve_fault' ? null : x.ending?.missLocation ?? null) : null };
+    x.ending = { type: v, player, missLocation: MISS_ENDINGS.has(v) ? (x.ending?.missLocation ?? null) : null };
     if (!MISS_ENDINGS.has(v)) delete x.ending.missLocation;
   } else if (act === 'eplayer') x.ending = { ...x.ending, player: v };
   else if (act === 'loc') x.ending = { ...x.ending, missLocation: v };

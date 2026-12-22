@@ -56,7 +56,6 @@ export function validateRally(r, d, match) {
   if (MISS_ENDINGS.has(e.type)) {
     if (e.missLocation == null) add('Missed shot has no location', 'warning');
     else if (!MISS_LOCATIONS.includes(e.missLocation)) add(`Unknown miss location "${e.missLocation}"`);
-    else if (e.missLocation === 'short' && e.type !== 'serve_fault') add('"Short" is only valid for serves');
   } else if (e.missLocation != null) {
     add(`Ending "${e.type}" should not have a miss location`, 'warning');
   }
