@@ -53,8 +53,8 @@ def scan(video, labels, nets, dev, collect=False, seed=0):
         if len(buf) < 3:
             continue
         tm = buf[1][0]
-        j = bisect.bisect_left(lt, tm - 0.006)
-        if not (j < len(lt) and abs(lt[j] - tm) <= 0.006):
+        j = bisect.bisect_left(lt, tm - 0.0085)
+        if not (j < len(lt) and abs(lt[j] - tm) <= 0.0085):
             continue
         lab = labels[lt[j]]
         stack = np.concatenate([b[1] for b in buf], axis=2)
