@@ -282,6 +282,13 @@ body.bigvid{overflow:hidden}
 .vstage.zoomed{touch-action:none;cursor:grab}
 .vstage.zoomed video{cursor:grab}
 .vzl{position:absolute;right:8px;bottom:8px;background:rgba(20,11,29,.62);color:#fff;border-radius:6px;padding:2px 8px;font:600 12px Inter,system-ui,sans-serif;pointer-events:none}
+.vbtn[hidden]{display:none}
+/* Magnifying glass over the video */
+.vstage.mag{touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.vstage.mag video{cursor:crosshair}
+.vlens{position:absolute;z-index:3;box-sizing:content-box;margin:-3px;border:3px solid var(--gold);border-radius:50%;box-shadow:0 2px 10px rgba(0,0,0,.5);pointer-events:none}
+.vring{position:absolute;z-index:3;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid var(--gold);border-radius:50%;pointer-events:none}
+.vlens[hidden],.vring[hidden]{display:none}
 .vscrub{width:100%;margin:6px 0 0;accent-color:var(--purple)}
 .vwrap.big .vscrub{accent-color:var(--gold)}
 .vctl .vgl{font-style:normal;font-size:12px;color:var(--muted);align-self:center;margin-right:2px}
@@ -319,6 +326,10 @@ body.bigvid,html:has(body.bigvid){background:#000}
   .vwrap.big .vctl::-webkit-scrollbar{display:none}
   .vwrap.big .vbtn{min-height:32px;padding:3px 8px;font-size:12px;white-space:nowrap;background:rgba(42,28,58,.85)}
   .vwrap.big .vgl{display:none}
+  /* The row scrolls sideways rather than squashing its buttons; the most used come first and Exit big stays in view */
+  .vwrap.big .vctl>*{flex:none}
+  .vwrap.big .vctl>[data-vc=play]{order:-3}.vwrap.big .vctl>[data-playall]{order:-2}.vwrap.big .vctl>[data-vc=mag]{order:-1}
+  .vwrap.big .vctl>[data-vc=big]{position:sticky;right:0;background:#2a1c3a;box-shadow:-6px 0 8px rgba(0,0,0,.6)}
 }
 /* Continuous play: the clip that's playing */
 .dr.now{background:color-mix(in srgb,var(--gold) 22%,transparent);border-radius:6px}
