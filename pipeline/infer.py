@@ -147,8 +147,9 @@ def swap_obs(obs: dict | None) -> dict | None:
     if not obs:
         return obs
     o = dict(obs)
-    if o.get("servingTeam") in _SW:
-        o["servingTeam"] = _SW[o["servingTeam"]]
+    for k in ("servingTeam", "lastHit"):
+        if o.get(k) in _SW:
+            o[k] = _SW[o[k]]
     for k in ("look", "right", "rightLook", "lookConf", "landing"):
         if k in o:
             o[k] = _swd(o[k])
@@ -496,13 +497,19 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
             sh["type"] = t
     last_team = serving if n % 2 else receiving
     last = shots[-1]["hitter"]
+    lgs_cut = 0
+    seen = obs.get("lastHit")
+    if seen in (serving, receiving) and seen != last_team and n >= 2 and winner != "replay":
+        # The ball says the other team hit last: the sound count likely has one extra at the end (a bounce, a catch
+        # after the point). Keep every shot (the rally's end time stays), but judge the ending on the shot before.
+        last_team, last, lgs_cut = seen, shots[-2]["hitter"], 1
     if winner == "replay":
         lgs, ending = n, {"type": "replay", "player": None}
     elif last_team == W:
-        lgs, ending = n, {"type": "winner", "player": last, "missLocation": None}
+        lgs, ending = n - lgs_cut, {"type": "winner", "player": last, "missLocation": None}
     else:
-        lgs = n - 1
-        ending = {"type": "serve_fault" if n == 1 else "error", "player": last, "missLocation": None}
+        lgs = n - 1 - lgs_cut
+        ending = {"type": "serve_fault" if n - lgs_cut == 1 else "error", "player": last, "missLocation": None}
     conf = {
         "ending": round(next_check, 2),
         "hitters": round(hconf.get(n, 0.0) if n >= 3 else 0.95, 2),

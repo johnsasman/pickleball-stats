@@ -200,6 +200,19 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
     log(f"  landings found (if near hit last / if far hit last): {counts}", logf)
 
 
+def last_hitters(clips: list[dict]) -> int:
+    """Which team hit each rally's last ball, from the ball's direction after the clip's last sound that has a moving
+    ball (pops get hitNear from sight.crossing). Saved as obs["lastHit"] = "A" (near) | "B"; the rally's ending is then
+    a winner if that team won the point, else an error; the shots stay as heard."""
+    n = 0
+    for c in clips:
+        side = next((q["hitNear"] for q in reversed(c.get("pops") or []) if q.get("hitNear") is not None), None)
+        if side is not None:
+            c["obs"] = {**(c.get("obs") or {}), "lastHit": "A" if side else "B"}
+            n += 1
+    return n
+
+
 def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> dict:
     mid = setup["id"]
     for d in ("Data/matches", "Data/video", "Data/logs", "Processed"):
@@ -297,6 +310,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
             find_landings(clips, va, vis_src, root, logf)
+            log(f"  last hitter's side seen in {last_hitters(clips)} of {len(clips)} clips", logf)
         words = []
         if not getattr(args, "no_speech", False):
             from .speech import calls_for_clips, transcribe

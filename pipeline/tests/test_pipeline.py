@@ -539,6 +539,28 @@ def node_validate(match):
 
 
 @unittest.skipUnless(HAS_FFMPEG and HAS_NODE, "ffmpeg or node not installed")
+class LastHitTests(unittest.TestCase):
+    def test_last_hitter_from_ball_direction(self):
+        from pipeline.infer import build_rally, swap_obs
+        from pipeline.run import last_hitters
+        teams = {"A": ["P1", "P2"], "B": ["P3", "P4"]}
+        pops = [{"t": 1.0, "hitNear": True}, {"t": 2.2, "hitNear": False}, {"t": 3.4, "hitNear": True}, {"t": 4.0}]
+        clips = [{"tStart": 0.0, "tEnd": 5.0, "pops": pops}, {"tStart": 9.0, "tEnd": 12.0, "pops": [{"t": 10.0}]}]
+        self.assertEqual(last_hitters(clips), 1)
+        self.assertEqual(clips[0]["obs"]["lastHit"], "A")  # the last sound has no ball seen: the one before it counts
+        self.assertNotIn("obs", clips[1])
+        self.assertEqual(swap_obs(clips[0]["obs"])["lastHit"], "B")
+        snap = snapshot(start_state(teams, "A", {"A": "P1", "B": "P3"}), teams)
+        # 4 sounds: by count the receivers (B) hit last, but the ball says A did, and A won: a winner on shot 3,
+        # all 4 shots kept so the rally still ends at the last sound.
+        r = build_rally(clips[0], snap, "servers", teams, InferParams(), 0.9)
+        self.assertEqual((len(r["shots"]), r["ending"]["type"], r["lastGoodShot"], r["ending"]["player"]), (4, "winner", 3, r["shots"][2]["hitter"]))
+        # Without the ball reading the count decides: an error by B on shot 4.
+        clips[0]["obs"] = {}
+        r = build_rally(clips[0], snap, "servers", teams, InferParams(), 0.9)
+        self.assertEqual((len(r["shots"]), r["ending"]["type"]), (4, "error"))
+
+
 class RunTests(unittest.TestCase):
     def test_end_to_end_on_a_drive_folder(self):
         from pipeline import run
