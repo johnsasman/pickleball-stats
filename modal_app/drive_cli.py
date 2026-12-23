@@ -1,6 +1,8 @@
 """Tiny Drive helper for lab runs (paths are relative to the Pickleball folder):
   python -m modal_app.drive_cli get Processed/IMG_4789.MOV /lab/IMG_4789.MOV
   python -m modal_app.drive_cli put /lab/out.json results/out.json   -> Pickleball/Lab/results/out.json (only under Lab/)
+  python -m modal_app.drive_cli ballmodel /lab/new.pt ballnet-old-2026-12-22.pt
+        switch the production ball model: renames BallTracking/ballnet.pt to the backup name, uploads the new one
   python -m modal_app.drive_cli dupes [trash]   list files with the same name in the same folder (Data/, App/);
                                                  with "trash", move all but the newest copy to Drive's trash (30-day undo)
 """
@@ -52,6 +54,16 @@ def main(argv):
         os.makedirs(os.path.dirname(b) or ".", exist_ok=True)
         m.d.download(m.remote[a]["id"], b)
         print(f"Got Pickleball/{a} -> {b} ({os.path.getsize(b) / 1e6:.1f} MB)")
+    elif cmd == "ballmodel":
+        cur = "BallTracking/ballnet.pt"
+        if f"BallTracking/{b}" in m.remote:
+            sys.exit(f"Backup name already used: Pickleball/BallTracking/{b}")
+        folder = m._folder("BallTracking")
+        if cur in m.remote:
+            m.d.move(m.remote[cur]["id"], folder, folder, b)
+            print(f"Kept the old model as Pickleball/BallTracking/{b}")
+        m.d.upload(folder, "ballnet.pt", a)
+        print(f"New ball model -> Pickleball/{cur}")
     elif cmd == "put":
         rel = "Lab/" + b
         rel_dir, _, name = rel.rpartition("/")
