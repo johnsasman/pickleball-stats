@@ -41,6 +41,9 @@ def top_cut(H, margin: float = 220.0) -> int:
     return int(max(0, min(180, top - margin)))
 
 
+HIT_LAG = 0.3  # seconds; set on IMG_4789 + IMG_4804 (Dec 23 2026), last-hitter side right 31/40 with John's end marks
+
+
 def windows(times: list[float], a: float = 0.05, b: float = 1.3, join: float = 0.3) -> list[list[float]]:
     out = []
     for t in sorted(times):
@@ -60,7 +63,8 @@ def crossing(frames: list[dict], t: float, H, a: float = 0.05, b: float = 1.3, t
     from ballnet.landing import ballistic_score, link
     times = times if times is not None else [f["t"] for f in frames]
     w = frames[bisect.bisect_left(times, t + a):bisect.bisect_right(times, t + b)]
-    best, key = {"cross": 0, "fromNear": None, "lag": None}, (0, 0, 0.0)
+    best, key = {"cross": 0, "fromNear": None, "lag": None, "hitNear": None}, (0, 0, 0.0)
+    hkey = (0, 0.0)
     for T in link(w):
         tr = T["pts"]
         if len(tr) < 6:
@@ -68,9 +72,14 @@ def crossing(frames: list[dict], t: float, H, a: float = 0.05, b: float = 1.3, t
         ys = [to_court(H, p[1], p[2])[1] for p in tr]
         span = float(np.hypot(tr[-1][1] - tr[0][1], tr[-1][2] - tr[0][2]))
         cross = int(min(ys) < 18 and max(ys) > 26)
-        k = (cross, int(ballistic_score(T) > 0.5), span)
+        bal = int(ballistic_score(T) > 0.5)
+        k = (cross, bal, span)
         if k > key:
-            key, best = k, {"cross": cross, "fromNear": bool(ys[0] < LENGTH / 2), "lag": round(tr[0][0] - t, 3)}
+            key, best = k, {**best, "cross": cross, "fromNear": bool(ys[0] < LENGTH / 2), "lag": round(tr[0][0] - t, 3)}
+        # Which side hit it: a ball seen moving at once (within hit_lag s) and up the picture was hit by the near team.
+        # Read from the direction in the picture, not from court feet (a ball in the air maps far beyond where it is).
+        if tr[0][0] - t <= HIT_LAG and span >= 25 and (bal, span) > hkey:
+            hkey, best["hitNear"] = (bal, span), bool(tr[-1][2] < tr[0][2])
     return best
 
 

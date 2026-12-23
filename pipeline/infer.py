@@ -85,7 +85,9 @@ def landing_lp(obs: dict | None, snap: dict, n_pops: int, winner: str, p: InferP
     land = (obs or {}).get("landing")
     if not land or winner not in ("servers", "receivers") or n_pops < 1:
         return _log(0.5)
-    last_team = snap["servingTeam"] if n_pops % 2 else snap["receivingTeam"]
+    last_team = (obs or {}).get("lastHit")  # seen from the ball's direction; else from the count of sounds
+    if last_team not in ("A", "B"):
+        last_team = snap["servingTeam"] if n_pops % 2 else snap["receivingTeam"]
     q = {"in": p.q_land_in, "out": p.q_land_out, "none": p.q_land_none}.get((land.get(last_team) or {}).get("result"))
     if q is None:
         return _log(0.5)
@@ -147,8 +149,9 @@ def swap_obs(obs: dict | None) -> dict | None:
     if not obs:
         return obs
     o = dict(obs)
-    if o.get("servingTeam") in _SW:
-        o["servingTeam"] = _SW[o["servingTeam"]]
+    for k in ("servingTeam", "lastHit"):
+        if o.get(k) in _SW:
+            o[k] = _SW[o[k]]
     for k in ("look", "right", "rightLook", "lookConf", "landing"):
         if k in o:
             o[k] = _swd(o[k])
@@ -495,6 +498,13 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         for sh, t in zip(shots, kitchen_types(types, ups, hspeed, [q["t"] for q in pops], p)):
             sh["type"] = t
     last_team = serving if n % 2 else receiving
+    seen = obs.get("lastHit")
+    if seen in (serving, receiving) and seen != last_team and n >= 2 and winner != "replay":
+        # The ball says the other team hit last: the sound count has one extra (a bounce, a catch after the point).
+        # Drop the last sound so the shots and the ending agree.
+        shots.pop()
+        n -= 1
+        last_team = seen
     last = shots[-1]["hitter"]
     if winner == "replay":
         lgs, ending = n, {"type": "replay", "player": None}
