@@ -283,8 +283,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         try:
                             pose_at_sounds(vis_src, va, pops, log=lambda m: log(m, logf))
                             before = len(clips)
-                            clips = restructure(clips, pops, serve_probs(pops, smodel), rp)
+                            sp = serve_probs(pops, smodel)
+                            clips = restructure(clips, pops, sp, rp)
                             log(f"Pose serve check: {before} rallies became {len(clips)} (starts moved to the serve, merged points split)", logf)
+                            from .serve import in_point_probs, load_in_point_model, prune
+                            imodel = load_in_point_model()
+                            if imodel:
+                                clips, n_s, n_r = prune(clips, sp, in_point_probs(pops, imodel), rp)
+                                log(f"In-point check: dropped {n_s} sounds after points and {n_r} rallies that were only sounds between points", logf)
                         except Exception as e:  # keep the rallies found so far
                             log(f"  pose serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "

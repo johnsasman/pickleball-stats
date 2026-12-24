@@ -150,3 +150,42 @@ def restructure(clips: list[dict], pops: list[dict], prob: dict, rp=None) -> lis
             out.append(mk([q]))
     out.sort(key=lambda c: c["pops"][0]["t"])
     return out
+
+
+IN_POINT_MIN = 0.5     # trailing sounds less likely than this to be part of a point are dropped
+NOT_SERVE_MAX = 0.2    # a rally is dropped when its first sound looks this little like a serve...
+NOT_RALLY_MEAN = 0.3   # ...and its sounds on average look this little like a point (sounds between points)
+
+
+def load_in_point_model() -> dict | None:
+    import json
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "models", "in_point.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def in_point_probs(pops: list[dict], model: dict) -> dict:
+    """{sound time: chance it is part of a point}, same inputs as the serve check."""
+    return serve_probs(pops, model)
+
+
+def prune(clips: list[dict], serve_p: dict, point_p: dict, rp=None) -> tuple[list[dict], int, int]:
+    """Drop sounds after the point and rallies that are only sounds between points (learned in-point check, Dec 24).
+    Returns (clips, sounds dropped, rallies dropped)."""
+    from .rallies import RallyParams
+    rp = rp or RallyParams()
+    out, n_s, n_r = [], 0, 0
+    for c in clips:
+        g = list(c["pops"])
+        while len(g) > 1 and point_p.get(g[-1]["t"], 1.0) < IN_POINT_MIN:
+            g.pop()
+            n_s += 1
+        mean = sum(point_p.get(q["t"], 1.0) for q in g) / len(g)
+        if serve_p.get(g[0]["t"], 1.0) < NOT_SERVE_MAX and mean < NOT_RALLY_MEAN:
+            n_r += 1
+            continue
+        out.append({**c, "pops": g, "tEnd": round(g[-1]["t"] + rp.tail_sec, 2)})
+    return out, n_s, n_r

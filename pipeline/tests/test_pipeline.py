@@ -164,6 +164,18 @@ class AudioTests(unittest.TestCase):
         self.assertIsNotNone(model)
         self.assertEqual(len(serve_probs(pops, model)), len(pops))
 
+    def test_in_point_check_trims_ends_and_drops_between_point_sounds(self):
+        from pipeline.serve import prune, load_in_point_model
+        P = lambda t: {"t": t}
+        clips = [{"tStart": 8.5, "tEnd": 15.5, "pops": [P(10.0), P(11.2), P(12.4), P(14.0)]},
+                 {"tStart": 18.5, "tEnd": 21.0, "pops": [P(20.0), P(19.5 + 1.0)]}]
+        serve = {10.0: 0.9, 20.0: 0.1}
+        point = {10.0: 0.9, 11.2: 0.9, 12.4: 0.8, 14.0: 0.2, 20.0: 0.2, 20.5: 0.1}
+        out, n_s, n_r = prune(clips, serve, point)
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[10.0, 11.2, 12.4]])
+        self.assertEqual((n_s, n_r, out[0]["tEnd"]), (2, 1, 13.9))
+        self.assertIsNotNone(load_in_point_model())
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)
