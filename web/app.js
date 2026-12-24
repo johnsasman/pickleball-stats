@@ -133,17 +133,19 @@ async function saveOwner() {
 // ---------- video player: skip, speed, frame step, big mode, and an overlay that names (and edits) the shot playing ----------
 ui.rate = 1; ui.ovOn = true; ui.bigVid = false; ui.ovEdit = null; ui.zoom = { z: 1, tx: 0, ty: 0 };
 ui.mag = false; ui.magAt = null;   // magnifying glass: on/off, and the point it looks at (fractions of the video frame)
+ui.trace = (() => { try { return localStorage.getItem('pbs-trace') === '1'; } catch { return false; } })();  // ball tracer
 ui.skipDead = (() => { try { return localStorage.getItem('pbs-skipdead') === '1'; } catch { return false; } })();
 const PAD_BEFORE = 1.5; const PAD_AFTER = 2;   // breathing room kept around each rally when skipping dead time
 const RATES = [0.25, 0.5, 0.75, 1];
 function vplayer(m, videoHtml) {
   const b = (vc, label, title, on) => `<button class="vbtn${on ? ' on' : ''}" data-vc="${vc}" title="${title}"${on != null ? ` aria-pressed="${!!on}"` : ''}>${label}</button>`;
-  return `<div class="vwrap${ui.bigVid ? ' big' : ''}" data-mid="${esc(m.id)}"><div class="vstage${ui.mag ? ' mag' : ''}">${videoHtml}<div class="vov" id="vov"></div><div class="vzl" id="vzl" hidden></div><i class="vring" id="vring" hidden></i><canvas class="vlens" id="vlens" hidden></canvas></div>
+  return `<div class="vwrap${ui.bigVid ? ' big' : ''}" data-mid="${esc(m.id)}"><div class="vstage${ui.mag ? ' mag' : ''}">${videoHtml}<div class="vov" id="vov"></div><div class="vzl" id="vzl" hidden></div><canvas class="vtrace" id="vtrace" hidden></canvas><i class="vring" id="vring" hidden></i><canvas class="vlens" id="vlens" hidden></canvas></div>
     <div class="vscrubrow" id="vscrubrow"${ownControls() ? '' : ' hidden'}><input type="range" class="vscrub" id="vscrub" min="0" max="1000" value="0" aria-label="Video position"><span class="vtime num" id="vtime"></span></div>
     <div class="vctl">${b('play', '▶︎ / ❚❚', 'Play or pause (space; on a phone you can also tap the video)')}${ui.bigVid ? playAllBtn('vbtn') : ''}${b('back', '↺ 5s', 'Back 5 seconds (← key)')}${b('fwd', '5s ↻', 'Ahead 5 seconds (→ key)')}${b('fb', '◂ frame', 'Back one frame (, key)')}${b('ff', 'frame ▸', 'Ahead one frame (. key)')}
       <span class="vsp"><i class="vgl">Speed</i>${RATES.map((r) => b(`rate:${r}`, `${r}×`, `Play at ${r}× speed`, ui.rate === r)).join('')}</span>
       <span class="vsp"><i class="vgl">Zoom</i>${[1, 2, 3].map((z) => b(`zoom:${z}`, `${z}×`, z === 1 ? 'No zoom' : `Zoom ${z}× (drag to move; pinch or scroll wheel also zooms)`, Math.round(ui.zoom.z * 10) === z * 10)).join('')}</span>
       ${b('mag', 'Magnify', touchScreen() ? 'Magnifying glass: drag a finger over the video to move it' : 'Magnifying glass: follows your mouse over the video (M key)', ui.mag)}
+      ${b('trace', 'Tracer', 'Ball tracer: draws the ball\'s path after each hit, one colour per player (T key)', ui.trace)}
       ${ui.review ? '' : b('skip', 'Skip dead time', `Jump over the time between rallies, keeping ${PAD_BEFORE} s before each serve and ${PAD_AFTER} s after the last hit`, ui.skipDead)}
       ${b('info', 'Info', 'Show the shot details on the video; tap them to edit', ui.ovOn)}${b('big', ui.bigVid ? 'Exit big' : 'Big', ui.bigVid ? 'Back to the page (Esc)' : 'Fill the screen and keep the shot details')}</div></div>`;
 }
@@ -250,6 +252,7 @@ function vctl(btn) {
   if (c === 'info') { ui.ovOn = !ui.ovOn; if (!ui.ovOn) ui.ovEdit = null; route(); return; }
   if (c === 'big') { ui.bigVid = !ui.bigVid; route(); return; }
   if (c === 'mag') { toggleMag(); return; }
+  if (c === 'trace') { toggleTrace(); return; }
   if (c === 'skip') { ui.skipDead = !ui.skipDead; try { localStorage.setItem('pbs-skipdead', ui.skipDead ? '1' : '0'); } catch {} route(); return; }
   if (c.startsWith('zoom:')) { const z = Number(c.slice(5)); const st = btn.closest('.vwrap')?.querySelector('.vstage'); setZoom(z, st ? st.clientWidth / 2 : 0, st ? st.clientHeight / 2 : 0, true); route(); return; }
   if (c === 'play' && v?.tagName === 'VIDEO') { if (v.paused) v.play().catch(() => {}); else v.pause(); return; }
@@ -302,7 +305,7 @@ function applyZoom() {
   const row = document.getElementById('vscrubrow'); if (row) row.hidden = !ownControls();
   syncScrub(v);
   const zl = document.getElementById('vzl'); if (zl) { zl.hidden = z <= 1; zl.textContent = `${z.toFixed(1)}×`; }
-  if (ui.mag) { watchFrames(v); drawMag(); }
+  if (ui.mag || ui.trace) { watchFrames(v); drawFrame(); }
 }
 // Magnifying glass: a round lens beside the pointer showing the video under it, enlarged, while it plays or is paused.
 // With a mouse it follows the pointer. On a phone it stays where the finger left it, and a small ring marks the spot.
@@ -344,15 +347,89 @@ function drawMag() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = '#000'; g.fillRect(0, 0, D, D);
   g.drawImage(v, D / 2 - (x - px) * MAG, D / 2 - (y - py) * MAG, v.videoWidth * k * MAG, v.videoHeight * k * MAG);
+  const tr = document.getElementById('vtrace');
+  if (tr && !tr.hidden && tr.width) g.drawImage(tr, D / 2 - x * MAG, D / 2 - y * MAG, W * MAG, H * MAG);
 }
+// Ball tracer: the ball's path since the last hit (saved by processing in Data/tracks/<id>.json), drawn over the video as
+// a line with an arrowhead and a ring on the ball, one colour per player (the hitter). It starts again at each hit.
+const TRACE_COLORS = ['#FDB927', '#ff7a45', '#3fd0c9', '#c9a8ff'];  // near team (A) gold, orange; far team (B) teal, lilac
+const TRACE_TAIL = 0.25;  // seconds the last point stays after the path ends
+DB.tracks = new Map();    // match id -> { shots } | null (none saved) | 'loading'
+function toggleTrace() {
+  ui.trace = !ui.trace;
+  try { localStorage.setItem('pbs-trace', ui.trace ? '1' : '0'); } catch { /* storage unavailable */ }
+  route();
+}
+function tracksFor(mid) {
+  if (!DB.tracks.has(mid)) {
+    DB.tracks.set(mid, 'loading');
+    const m = DB.rm.get(mid)?.match;
+    Promise.resolve(m && DB.backend.tracks ? DB.backend.tracks(m) : null).catch(() => null)
+      .then((d) => { DB.tracks.set(mid, d?.shots?.length ? d : null); route(); });
+  }
+  const d = DB.tracks.get(mid);
+  return d === 'loading' ? undefined : d;
+}
+function traceColor(m, it) {
+  const pid = it?.s?.hitter;
+  const tm = pid ? teamOf(m, pid) : null;
+  if (!tm) return '#ffffff';
+  return TRACE_COLORS[(tm === 'B' ? 2 : 0) + Math.max(0, m.teams[tm].indexOf(pid))];
+}
+function drawTrace() {
+  const cv = document.getElementById('vtrace'); const v = document.querySelector('video#vid');
+  const w = cv?.closest('.vwrap'); const st = cv?.closest('.vstage');
+  if (!cv || !st) return;
+  const mid = w?.dataset.mid; const m = DB.rm.get(mid)?.match;
+  const d = ui.trace && m && v?.tagName === 'VIDEO' && v.videoWidth > 0 ? tracksFor(mid) : null;
+  const W = st.clientWidth; const H = st.clientHeight;
+  const dpr = window.devicePixelRatio || 1;
+  const now = v?.currentTime ?? 0;
+  // The shot playing: the last saved path that started before now and hasn't ended (plus a short tail).
+  let seg = null;
+  if (d) for (const sh of d.shots) { if (sh[0] > now) break; if (sh[1].length && now <= sh[0] + sh[1][sh[1].length - 1][0] / 1000 + TRACE_TAIL) seg = sh; }
+  cv.hidden = !d;
+  if (!d) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (!seg) return;
+  const sr = st.getBoundingClientRect(); const r = v.getBoundingClientRect();
+  const k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+  const pw = v.videoWidth * k; const ph = v.videoHeight * k;
+  const px = r.left - sr.left + (r.width - pw) / 2; const py = r.top - sr.top + (r.height - ph) / 2;
+  const ms = (now - seg[0]) * 1000;
+  const pts = seg[1].filter((p) => p[0] <= ms + 20).map((p) => [px + (p[1] / 10000) * pw, py + (p[2] / 10000) * ph]);
+  if (!pts.length) return;
+  const list = ovShots(mid); let it = null;
+  for (const x of list) { if (Math.abs(x.t - seg[0]) < 0.25) { it = x; break; } }
+  const col = traceColor(m, it);
+  const lw = Math.max(2, Math.min(5, pw / 300));
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = lw + 2.5; g.stroke();
+  g.strokeStyle = col; g.lineWidth = lw; g.stroke();
+  const [x1, y1] = pts[pts.length - 1];
+  const [x0, y0] = pts[Math.max(0, pts.length - 4)];
+  const a = Math.atan2(y1 - y0, x1 - x0); const L = lw * 4;
+  if (pts.length > 1 && Math.hypot(x1 - x0, y1 - y0) > 2) {
+    g.beginPath(); g.moveTo(x1, y1);
+    g.lineTo(x1 - L * Math.cos(a - 0.45), y1 - L * Math.sin(a - 0.45)); g.lineTo(x1 - L * Math.cos(a + 0.45), y1 - L * Math.sin(a + 0.45)); g.closePath();
+    g.fillStyle = col; g.fill();
+  }
+  g.beginPath(); g.arc(x1, y1, Math.max(8, pw / 90), 0, Math.PI * 2);
+  g.strokeStyle = col; g.lineWidth = Math.max(1.5, lw * 0.6); g.stroke();
+}
+function drawFrame() { drawTrace(); drawMag(); }
 // Redraw the lens for every new video frame (playing, seeking or stepping) while the magnifier is on.
 function watchFrames(v) {
   if (v.magWatch) return;
   v.magWatch = true;
   const next = (f) => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(f) : requestAnimationFrame(f));
   const tick = () => {
-    if (!ui.mag || !v.isConnected) { v.magWatch = false; return; }
-    drawMag(); next(tick);
+    if (!(ui.mag || ui.trace) || !v.isConnected) { v.magWatch = false; return; }
+    drawFrame(); next(tick);
   };
   next(tick);
 }
@@ -2383,6 +2460,7 @@ document.addEventListener('keydown', (ev) => {
     syncZoomButtons();
   }
   else if (ev.key === 'm' || ev.key === 'M') toggleMag();
+  else if (ev.key === 't' || ev.key === 'T') toggleTrace();
   else if (ev.key === ',') vstep(v, 'fb');
   else if (ev.key === '.') vstep(v, 'ff');
   else if (ev.key === ' ' && onPage) { ev.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }

@@ -41,6 +41,7 @@ export function sampleBackend() {
     async saveCorrection(m) { if (!local.set(`pbs-match-${m.id}`, m)) throw new Error('This browser would not save.'); },
     async dropCorrection(id) { local.del(`pbs-match-${id}`); return get(`data/${id}.json`); },
     async saveConfig() {},
+    async tracks(m) { const r = await fetch(`data/${m.id}.tracks.json`); return r.ok ? r.json() : null; },
     videoSrc() { return null; },
     videoLink() { return null; },
   };
@@ -207,6 +208,13 @@ export function driveBackend() {
       const k = `corrections/${id}.json`;
       if (files[k]) { await gfetch(`${API}/files/${files[k]}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); delete files[k]; }
       return readJson(originals[id]);
+    },
+    // The ball's path after each shot (Data/tracks/<id>.json, written by processing), for the player's tracer.
+    async tracks(m) {
+      if (F.tracks === undefined) F.tracks = await folder('tracks', F.data, false);
+      if (!F.tracks) return null;
+      const f = (await list(`name='${q(`${m.id}.json`)}' and '${F.tracks}' in parents and trashed=false`, 'files(id,name)'))[0];
+      return f ? readJson(f.id) : null;
     },
     // In-app playback goes through sw.js. Prefer the notebook's 720p MP4 copy: iPhone originals (HEVC .mov) don't play in every browser.
     videoSrc(m) {

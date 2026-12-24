@@ -106,6 +106,20 @@ class AudioTests(unittest.TestCase):
         clips, _ = segment_by_sight(pops)
         self.assertEqual([c["pops"][0]["t"] for c in clips], [20.5])
 
+    def test_shot_paths_follow_the_moving_ball_between_hits(self):
+        from pipeline.sight import shot_paths
+        frames = []
+        for i in range(120):  # 2 s at 60 fps: a ball moving up the picture, plus a still false detection
+            t = 10.0 + i / 60
+            frames.append({"t": t, "c": [[400 + 3 * i, 900 - 5 * i, 6, 0.9], [1500, 100, 6, 0.8]]})
+        clips = [{"pops": [{"t": 10.0}, {"t": 11.0}]}]
+        paths = shot_paths(frames, clips, 1920, 1080)
+        self.assertEqual([p[0] for p in paths], [10.0, 11.0])
+        ms, x, y = zip(*paths[0][1])
+        self.assertTrue(all(0 < m <= 1000 for m in ms) and 25 <= len(ms) <= 31, len(ms))
+        self.assertLess(y[-1], y[0])                    # moving up the picture, not the still point
+        self.assertAlmostEqual(x[0] / 10000 * 1920, 400 + 3 * 2, delta=4)
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)

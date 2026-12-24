@@ -85,8 +85,44 @@ def formation(slots: dict) -> dict:
     return {"formation": int(back >= 3 and sum(fwd.values()) <= 1), "receiving": recv[0] if len(recv) == 1 else None}
 
 
-def annotate(pops: list[dict], va, video: str, weights: str, log=print) -> None:
-    """Add cross/fromNear/formation/receiving to each pop (in place)."""
+def shot_paths(frames: list[dict], clips: list[dict], w: int, h: int, fps_out: float = 30.0) -> list:
+    """The ball's path after each shot, for the tracer in the app's video player: for every sound in every rally clip,
+    the longest ball-like track between it and the next sound (at most 2.5 s). Returns [[t, [[ms, x, y], ...]], ...]:
+    t = the sound's time, ms after it, x and y in 1/10000 of the frame's width and height (so any copy of the video
+    can draw it). Shots with no moving track seen are left out."""
+    import bisect
+    from ballnet.landing import ballistic_score, link
+    times = [f["t"] for f in frames]
+    out = []
+    for c in clips:
+        ts = [q["t"] for q in c["pops"]]
+        for i, t in enumerate(ts):
+            end = min(ts[i + 1] if i + 1 < len(ts) else t + 1.3, t + 2.5)
+            win = frames[bisect.bisect_left(times, t + 0.03):bisect.bisect_right(times, end)]
+            best, key = None, (0, 0.0)
+            for T in link(win):
+                P = T["pts"]
+                if len(P) < 6 or float(np.hypot(P[-1][1] - P[0][1], P[-1][2] - P[0][2])) < 40:
+                    continue
+                k = (len(P), ballistic_score(T))
+                if k > key:
+                    key, best = k, P
+            if best is None:
+                continue
+            xy = np.array([[p[1], p[2]] for p in best], float)
+            if len(xy) >= 3:  # light smoothing: the detector's peak wobbles by a pixel or two
+                xy[1:-1] = (xy[:-2] + 2 * xy[1:-1] + xy[2:]) / 4
+            pts, last = [], -1.0
+            for p, (x, y) in zip(best, xy):
+                if p[0] - last >= 1.0 / fps_out - 1e-3:
+                    pts.append([int(round((p[0] - t) * 1000)), int(round(x / w * 10000)), int(round(y / h * 10000))])
+                    last = p[0]
+            out.append([round(t, 3), pts])
+    return out
+
+
+def annotate(pops: list[dict], va, video: str, weights: str, log=print) -> list[dict]:
+    """Add cross/fromNear/formation/receiving to each pop (in place). Returns the ball detector's frames."""
     from ballnet.infer import run as ball_run
     frames = []
     ws = windows([p["t"] for p in pops])
@@ -99,3 +135,4 @@ def annotate(pops: list[dict], va, video: str, weights: str, log=print) -> None:
     for p in pops:
         p.update(crossing(frames, p["t"], va.H, times=times))
         p.update(formation(va.slots_at(p["t"] - 0.1)))
+    return frames

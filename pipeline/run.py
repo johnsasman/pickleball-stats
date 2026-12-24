@@ -206,6 +206,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         os.makedirs(os.path.join(root, d), exist_ok=True)
     logf = open(os.path.join(root, "Data", "logs", f"{mid}.txt"), "w", encoding="utf-8")
     t0 = time.time()
+    ball_frames = None  # the ball detector's frames, when it runs (for the tracer's paths)
     log(f"Match {mid}: {os.path.basename(video)}", logf)
     with tempfile.TemporaryDirectory() as work:
         proxy = os.path.join(work, f"{mid}.mp4")
@@ -269,7 +270,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             if weights:  # sounds between points are as loud as hits: check each one with the ball detector and the players
                 log(f"Checking each of the {len(pops)} paddle sounds on video: does a ball cross the net, are the players in serve formation?", logf)
                 try:
-                    annotate(pops, va, vis_src, weights, log=lambda m: log(m, logf))
+                    ball_frames = annotate(pops, va, vis_src, weights, log=lambda m: log(m, logf))
                     clips, dropped = segment_by_sight(pops, rp=rp)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
                         f"{sum(bool(p.get('formation')) for p in pops)} came with players in serve formation", logf)
@@ -342,6 +343,20 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             logf.close()
             return match
         write_json(os.path.join(root, "Data", "logs", f"{mid}.debug.json"), debug)
+        if ball_frames:  # the ball's path after each shot, for the tracer in the app's player
+            try:
+                from .sight import shot_paths
+                import cv2
+                cap = cv2.VideoCapture(vis_src)
+                fw, fh = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                cap.release()
+                paths = shot_paths(ball_frames, clips, fw, fh)
+                os.makedirs(os.path.join(root, "Data", "tracks"), exist_ok=True)
+                with open(os.path.join(root, "Data", "tracks", f"{mid}.json"), "w") as f:
+                    json.dump({"v": 1, "shots": paths}, f, separators=(",", ":"))
+                log(f"Saved the ball's path for {len(paths)} of {sum(len(c['pops']) for c in clips)} shots (the player's tracer).", logf)
+            except Exception as e:  # a bonus: never fail a match over it
+                log(f"  ball paths not saved ({type(e).__name__}: {e})", logf)
         shutil.copyfile(proxy, os.path.join(root, "Data", "video", f"{mid}.mp4"))
         corr = os.path.join(root, "App", "corrections", f"{mid}.json")
         if setup.get("reprocess") and os.path.exists(corr):  # review fixes were for the old rallies: keep them aside
