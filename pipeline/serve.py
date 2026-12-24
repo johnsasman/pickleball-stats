@@ -189,3 +189,29 @@ def prune(clips: list[dict], serve_p: dict, point_p: dict, rp=None) -> tuple[lis
             continue
         out.append({**c, "pops": g, "tEnd": round(g[-1]["t"] + rp.tail_sec, 2)})
     return out, n_s, n_r
+
+
+EXTEND_MIN = 0.7    # a sound after a rally's last one, this likely to be part of a point (and not a serve)...
+EXTEND_NOT_SERVE = 0.5
+EXTEND_GAP = 3.0    # ...and within this long of the rally's last sound joins the rally (quiet dinks the rules cut off)
+
+
+def extend(clips: list[dict], pops: list[dict], serve_p: dict, point_p: dict, rp=None) -> tuple[list[dict], int]:
+    """Give back to each rally the later sounds the rules left out but the in-point check says belong to the point
+    (up to the next rally's first sound). Returns (clips, sounds added)."""
+    from .rallies import RallyParams
+    rp = rp or RallyParams()
+    ps = sorted(pops, key=lambda q: q["t"])
+    out, n = [], 0
+    for k, c in enumerate(clips):
+        g = list(c["pops"])
+        nxt = clips[k + 1]["pops"][0]["t"] if k + 1 < len(clips) else float("inf")
+        for q in ps:
+            if not (g[-1]["t"] < q["t"] < nxt) or point_p.get(q["t"], 0.0) <= EXTEND_MIN or serve_p.get(q["t"], 1.0) >= EXTEND_NOT_SERVE:
+                continue
+            if q["t"] - g[-1]["t"] > EXTEND_GAP:
+                break
+            g.append(q)
+            n += 1
+        out.append({**c, "pops": g, "tEnd": round(g[-1]["t"] + rp.tail_sec, 2)})
+    return out, n

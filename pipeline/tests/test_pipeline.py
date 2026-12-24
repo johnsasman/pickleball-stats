@@ -176,6 +176,18 @@ class AudioTests(unittest.TestCase):
         self.assertEqual((n_s, n_r, out[0]["tEnd"]), (2, 1, 13.9))
         self.assertIsNotNone(load_in_point_model())
 
+    def test_in_point_check_gives_quiet_later_shots_back_to_the_rally(self):
+        from pipeline.serve import extend
+        P = lambda t: {"t": t}
+        pops = [P(t) for t in (10.0, 11.2, 13.0, 14.5, 15.0, 19.0, 30.0, 31.2)]
+        clips = [{"tStart": 8.5, "tEnd": 12.7, "pops": pops[:2]}, {"tStart": 28.5, "tEnd": 32.7, "pops": pops[6:]}]
+        point = {13.0: 0.9, 14.5: 0.2, 15.0: 0.9, 19.0: 0.9}
+        serve = {13.0: 0.1, 14.5: 0.1, 15.0: 0.1, 19.0: 0.1}
+        out, n = extend(clips, pops, serve, point)
+        # 13.0 and 15.0 join (14.5 is a sound between, skipped); 19.0 is too long after
+        self.assertEqual([q["t"] for q in out[0]["pops"]], [10.0, 11.2, 13.0, 15.0])
+        self.assertEqual((n, out[0]["tEnd"], len(out[1]["pops"])), (2, 16.5, 2))
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)

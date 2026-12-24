@@ -291,6 +291,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             if imodel:
                                 clips, n_s, n_r = prune(clips, sp, in_point_probs(pops, imodel), rp)
                                 log(f"In-point check: dropped {n_s} sounds after points and {n_r} rallies that were only sounds between points", logf)
+                                from .serve import extend
+                                clips, n_x = extend(clips, pops, sp, in_point_probs(pops, imodel), rp)
+                                log(f"In-point check: gave {n_x} later sounds back to their rallies", logf)
                         except Exception as e:  # keep the rallies found so far
                             log(f"  pose serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
