@@ -199,6 +199,11 @@ class SightParams:
     far_tap_lag: float = 0.3     # at once < serve_lag s. Far half (its ball is small and often found late anyway): late
     far_serve_lag: float = 0.1   # >= far_tap_lag, at once < far_serve_lag, so a far serve then its bounce isn't taken.
                                  # Widened Dec 23 2026 for IMG_4794 (10 of 12 serves started 0.4-1.6 s early on such sounds).
+    quick_tap_sec: float = 0.7   # two near-half crossing sounds this close: the first was a tap or feed, the second the
+                                 # serve (no real reply comes back from the same half this fast).
+    feed_sec: float = 1.8        # a crossing sound from the receiving half with no serve before it, followed this soon
+                                 # by a crossing sound from the serving half: the receivers fed the ball to the server,
+                                 # and the second sound is the serve. Both added Dec 23 2026 (IMG_4794 replay: +3 serves).
 
 
 def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyParams | None = None):
@@ -236,12 +241,19 @@ def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyPa
             lag, nlag = k[i].get("lag"), (nx or {}).get("lag")
             if (nx and nx["t"] - k[i]["t"] <= p.tap_sec and nx.get("cross") and nx.get("formation")
                     and nx.get("fromNear") == near and lag is not None and nlag is not None
-                    and (lag >= p.tap_lag and nlag < p.serve_lag if near else lag >= p.far_tap_lag and nlag < p.far_serve_lag)):
+                    and (lag >= p.tap_lag and nlag < p.serve_lag if near else lag >= p.far_tap_lag and nlag < p.far_serve_lag)
+                    or nx and near and nx["t"] - k[i]["t"] <= p.quick_tap_sec and nx.get("cross") and nx.get("formation")
+                    and nx.get("fromNear") is True):
                 starts.append(i + 1)  # a tap or bounce just before the serve: its window caught the serve's ball late
             else:
                 starts.append(i)  # the ball came from the serving side: this sound is the serve
             continue
         c = [j for j in range(max(0, i - 6), i) if k[j].get("formation") and p.serve_lo <= k[i]["t"] - k[j]["t"] <= p.serve_hi and quiet(j)]
+        nx = k[i + 1] if i + 1 < n else None
+        if (not c and nx and nx["t"] - k[i]["t"] <= p.feed_sec and nx.get("cross") and nx.get("formation")
+                and nx.get("fromNear") is not None and nx.get("fromNear") != near):
+            starts.append(i + 1)  # the receiving team fed the ball over to the server: the next sound is the serve
+            continue
         starts.append(max(c, key=lambda j: k[j].get("db", -99)) if c else i)
     starts = sorted(set(starts))
     clips, used = [], set()

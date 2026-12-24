@@ -93,6 +93,19 @@ class AudioTests(unittest.TestCase):
         clips, _ = segment_by_sight(pops)
         self.assertEqual(clips[0]["pops"][-1]["t"], 12.4)
 
+    def test_sight_segmentation_skips_feeds_and_quick_taps_before_the_serve(self):
+        from pipeline.rallies import segment_by_sight
+        def P(t, cross=0, near=None, form=0, recv=None, lag=0.1):
+            return {"t": t, "db": -28.0, "cross": cross, "fromNear": near, "formation": form, "receiving": recv, "lag": lag}
+        # the near (receiving) team hits the ball over to the far server, who serves 1.1 s later
+        pops = [P(10.0, 1, True, 1, "A"), P(11.1, 1, False, 1, "A"), P(12.5, 1, True), P(13.8, 1, False)]
+        clips, _ = segment_by_sight(pops)
+        self.assertEqual([c["pops"][0]["t"] for c in clips], [11.1])
+        # a near server's tap 0.5 s before the serve, both balls seen at once
+        pops = [P(20.0, 1, True, 1, "B"), P(20.5, 1, True, 1, "B"), P(21.8, 1, False), P(23.0, 1, True)]
+        clips, _ = segment_by_sight(pops)
+        self.assertEqual([c["pops"][0]["t"] for c in clips], [20.5])
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)
