@@ -300,3 +300,76 @@ def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyPa
         dropped.append(cur)
     mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
     return [mk(g) for g in clips], [mk(g) for g in dropped]
+
+
+# ---------- rally ends: a small learned check on the last sounds of each rally ----------
+# Sounds after a point (the ball fed back, picked up, bounced) often hang on the end of a rally. A boosted-tree model
+# trained on John's marked games (pipeline/models/end_trim.json, made by tools/train_end_trim.py) gives each sound the
+# chance that it is part of a point; trailing sounds below END_TRIM_MIN are dropped. Uses only what every sound already
+# carries (loudness, net crossing, side, formation, spacing), so it costs nothing to run. Dec 23 2026: trained on four
+# games (leave-one-game-out ends 62 -> 66 of 99), held-out IMG_4790 ends 12 -> 14 of 26.
+END_TRIM_MIN = 0.4
+
+
+def sound_features(pops: list[dict]) -> list[list[float]]:
+    """Per sound (pops sorted by time): the inputs of the end-trim model. Keep in step with tools/train_end_trim.py."""
+    import numpy as np
+    t = np.array([q["t"] for q in pops], float)
+    g = lambda j, k, d: (pops[j].get(k) if 0 <= j < len(pops) else d)
+    out = []
+    for i, q in enumerate(pops):
+        out.append([q.get("db", -60), q.get("rise", 0), q.get("cross") or 0, {True: 1, False: 0}.get(q.get("fromNear"), 0.5),
+                    q.get("lag") if q.get("lag") is not None else 2, q.get("formation") or 0,
+                    t[i] - t[i - 1] if i else 9, t[i + 1] - t[i] if i + 1 < len(t) else 9,
+                    t[i] - t[i - 2] if i > 1 else 9, t[i + 2] - t[i] if i + 2 < len(t) else 9,
+                    g(i - 1, "cross", 0) or 0, g(i + 1, "cross", 0) or 0, g(i - 1, "db", -60), g(i + 1, "db", -60),
+                    g(i - 1, "formation", 0) or 0, g(i + 1, "formation", 0) or 0,
+                    int(np.sum(np.abs(t - t[i]) < 2.5)),
+                    sum(bool(pops[j].get("cross")) for j in range(max(0, i - 4), i)),
+                    sum(bool(pops[j].get("cross")) for j in range(i + 1, min(len(pops), i + 5)))])
+    return out
+
+
+def tree_model_proba(model: dict, X) -> list[float]:
+    """Chance of class 1 from boosted trees saved as JSON ({base, trees: [[node, ...]]}; node = [feature, threshold,
+    left, right, value], feature -1 for a leaf). Plain numpy, so processing needs no scikit-learn."""
+    import math
+    out = []
+    for x in X:
+        raw = model["base"]
+        for tree in model["trees"]:
+            n = 0
+            while tree[n][0] >= 0:
+                f, thr, left, right, _ = tree[n]
+                n = left if x[f] <= thr else right
+            raw += tree[n][4]
+        out.append(1.0 / (1.0 + math.exp(-raw)))
+    return out
+
+
+def trim_ends(clips: list[dict], pops: list[dict], model: dict | None, rp: "RallyParams | None" = None, min_p: float = END_TRIM_MIN) -> int:
+    """Drop trailing sounds the model says came after the point (in place). Returns how many were dropped."""
+    if not model or not clips:
+        return 0
+    rp = rp or RallyParams()
+    ps = sorted(pops, key=lambda q: q["t"])
+    p = dict(zip([q["t"] for q in ps], tree_model_proba(model, sound_features(ps))))
+    n = 0
+    for c in clips:
+        g = c["pops"]
+        while len(g) > 1 and p.get(g[-1]["t"], 1.0) < min_p:
+            g.pop()
+            n += 1
+        c["tEnd"] = round(g[-1]["t"] + rp.tail_sec, 2)
+    return n
+
+
+def load_end_model() -> dict | None:
+    import json
+    import os
+    path = os.path.join(os.path.dirname(__file__), "models", "end_trim.json")
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None

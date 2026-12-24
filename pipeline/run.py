@@ -272,6 +272,10 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                 try:
                     ball_frames = annotate(pops, va, vis_src, weights, log=lambda m: log(m, logf))
                     clips, dropped = segment_by_sight(pops, rp=rp)
+                    from .rallies import load_end_model, trim_ends
+                    n_trim = trim_ends(clips, pops, load_end_model(), rp)
+                    if n_trim:
+                        log(f"Dropped {n_trim} sounds after the end of points (learned end check)", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
                         f"{sum(bool(p.get('formation')) for p in pops)} came with players in serve formation", logf)
                 except Exception as e:  # never fail a match over it: fall back to the rhythm of the sounds

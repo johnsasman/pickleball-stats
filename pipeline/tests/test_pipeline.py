@@ -131,6 +131,18 @@ class AudioTests(unittest.TestCase):
         self.assertLess(y[-1], y[0])                    # moving up the picture, not the still point
         self.assertAlmostEqual(x[0] / 10000 * 1920, 400 + 3 * 2, delta=4)
 
+    def test_end_trim_drops_trailing_sounds_the_model_rejects(self):
+        from pipeline.rallies import trim_ends, load_end_model, tree_model_proba
+        # one-tree model: sounds with no ball crossing (feature 2) get a low score
+        model = {"base": 0.0, "trees": [[[2, 0.5, 1, 2, 0.0], [-1, 0, 0, 0, -3.0], [-1, 0, 0, 0, 3.0]]]}
+        self.assertLess(tree_model_proba(model, [[0, 0, 0] + [0] * 16])[0], 0.1)
+        pops = [{"t": t, "db": -28.0, "cross": c} for t, c in [(1.0, 1), (2.2, 1), (3.4, 1), (4.6, 0), (5.9, 0)]]
+        clips = [{"tStart": 0.0, "tEnd": 7.4, "pops": list(pops)}]
+        self.assertEqual(trim_ends(clips, pops, model), 2)
+        self.assertEqual([q["t"] for q in clips[0]["pops"]], [1.0, 2.2, 3.4])
+        self.assertEqual(clips[0]["tEnd"], 4.9)
+        self.assertIsNotNone(load_end_model())  # the shipped model loads
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)
