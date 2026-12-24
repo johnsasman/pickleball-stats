@@ -204,6 +204,9 @@ class SightParams:
     feed_sec: float = 1.8        # a crossing sound from the receiving half with no serve before it, followed this soon
                                  # by a crossing sound from the serving half: the receivers fed the ball to the server,
                                  # and the second sound is the serve. Both added Dec 23 2026 (IMG_4794 replay: +3 serves).
+    fault_db: float = -30.0      # a serve into the net: a loud sound in serve formation with no ball over the net and
+    fault_alone: float = 4.0     # no other sound louder than fault_quiet_db within fault_alone s, outside any rally, is a
+    fault_quiet_db: float = -36.0  # one-shot rally (serve fault). Added Dec 23 2026 (IMG_4790: 2 of 4 missed serves).
 
 
 def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyParams | None = None):
@@ -273,6 +276,15 @@ def segment_by_sight(pops: list[dict], p: SightParams | None = None, rp: RallyPa
         e = end
         clips.append(k[s:e + 1])
         used.update(range(s, e + 1))
+    for i in range(n):  # serve faults into the net: no ball crosses, so nothing above starts a rally there
+        q = k[i]
+        if (i in used or q.get("cross") or not q.get("formation") or q.get("db", -99) < p.fault_db
+                or any(c[0]["t"] - 1 <= q["t"] <= c[-1]["t"] + 3 for c in clips)
+                or any(j != i and abs(k[j]["t"] - q["t"]) < p.fault_alone and k[j].get("db", -99) > p.fault_quiet_db for j in range(max(0, i - 15), min(n, i + 15)))):
+            continue
+        clips.append([q])
+        used.add(i)
+    clips.sort(key=lambda c: c[0]["t"])
     dropped, cur = [], []
     for i in range(n):
         if i in used:

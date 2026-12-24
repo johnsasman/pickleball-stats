@@ -106,6 +106,17 @@ class AudioTests(unittest.TestCase):
         clips, _ = segment_by_sight(pops)
         self.assertEqual([c["pops"][0]["t"] for c in clips], [20.5])
 
+    def test_sight_segmentation_finds_a_serve_into_the_net(self):
+        from pipeline.rallies import segment_by_sight
+        def P(t, cross=0, near=None, form=0, recv=None, db=-28.0):
+            return {"t": t, "db": db, "cross": cross, "fromNear": near, "formation": form, "receiving": recv, "lag": 0.1}
+        pops = [P(10.0, 1, True, 1, "B"), P(11.3, 1, False), P(12.6, 1, True),   # a rally
+                P(20.0, 0, None, 1, None), P(21.5, db=-45.0),                    # serve into the net, then quiet
+                P(30.0, 1, True, 1, "B"), P(31.3, 1, False)]                      # next point
+        clips, _ = segment_by_sight(pops)
+        self.assertEqual([c["pops"][0]["t"] for c in clips], [10.0, 20.0, 30.0])
+        self.assertEqual(len(clips[1]["pops"]), 1)
+
     def test_shot_paths_follow_the_moving_ball_between_hits(self):
         from pipeline.sight import shot_paths
         frames = []
