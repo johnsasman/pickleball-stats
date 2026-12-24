@@ -1,0 +1,152 @@
+"""Pose serve check: is this sound a serve? (Dec 24 2026)
+
+Sounds and ball crossings alone can't tell a serve from a ball hit over to the server before the point. The players
+can: at a serve they stand still, the hitter is behind the baseline, and the other team has one player back and one
+up. pose_at_sounds reads the players' poses just before and at each sound; a small boosted-trees model
+(models/serve_check.json, made by tools/train_serve_check.py from John's marked games) gives each sound a chance of
+being the serve, and restructure() moves rally starts and splits merged rallies with it.
+"""
+from __future__ import annotations
+
+import math
+
+OFFSETS = (-0.6, -0.4, -0.2, 0.0, 0.2)  # seconds around each sound where the players are read
+KP = (0, 5, 6, 7, 8, 9, 10, 11, 12)      # keypoints kept: nose, shoulders, elbows, wrists, hips
+SLOTS = ("A:left", "A:right", "B:left", "B:right")
+MISSING = -99.0                          # the model's value for "not seen"
+START_MIN = 0.5    # a sound in the first START_SEC of a rally this likely to be the serve becomes its start...
+START_SEC = 5.0
+START_MARGIN = 0.2  # ...when the rally's first sound is less likely by at least this much
+SPLIT_MIN = 0.9    # a sound this likely to be a serve starts a new rally (splits merged rallies, finds lone serves)
+
+
+def pose_at_sounds(video: str, va, pops: list[dict], log=print) -> int:
+    """Add 'pose' to each pop: for each offset, {slot: [court x, court y, height px, keypoint x, y, ...]}.
+    One pass through the video (seeking HEVC frame by frame is far slower). Returns frames read."""
+    import cv2
+    from .vision import split_teams_court
+    if getattr(va, "H", None) is None:
+        return 0
+    cap = cv2.VideoCapture(video)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 59.94
+    want = {}
+    for j, p in enumerate(pops):
+        for k, o in enumerate(OFFSETS):
+            if p["t"] + o > 0:
+                want.setdefault(int(round((p["t"] + o) * fps)), []).append((j, k))
+    for p in pops:
+        p["pose"] = [None] * len(OFFSETS)
+    last, i, n = max(want) if want else -1, 0, 0
+    while i <= last:
+        if not cap.grab():
+            break
+        if i in want:
+            ok, f = cap.retrieve()
+            if ok:
+                sl = split_teams_court(va.people(f))
+                fr = {s: [round(q["court"]["x"], 2), round(q["court"]["y"], 2), round(float(q["height"]), 1)] +
+                      [int(c) for j in KP for c in q["kp"][j][:2]] for s, q in sl.items() if q.get("court")}
+                for j, k in want[i]:
+                    pops[j]["pose"][k] = fr
+                n += 1
+                if n % 500 == 0:
+                    log(f"  players read at {n}/{len(want)} moments")
+        i += 1
+    cap.release()
+    return n
+
+
+def pose_features(frames: list) -> list[float]:
+    """The model's pose inputs for one sound, from its frames at OFFSETS (missing values = MISSING)."""
+    nan = float("nan")
+    F = list(frames or []) + [None] * (len(OFFSETS) - len(frames or []))
+    f0, fm = F[3], F[0]
+    if not f0:
+        return [MISSING] * 22
+    pos = {s: f0[s][:2] for s in SLOTS if s in f0}
+    nA = sum(1 for s in pos if s[0] == "A")
+    backA = sum(1 for s, p in pos.items() if s[0] == "A" and p[1] < 2)
+    backB = sum(1 for s, p in pos.items() if s[0] == "B" and p[1] > 42)
+    upA = sum(1 for s, p in pos.items() if s[0] == "A" and 10 < p[1] < 22)
+    upB = sum(1 for s, p in pos.items() if s[0] == "B" and 22 < p[1] < 34)
+    mv = [math.hypot(f0[s][0] - fm[s][0], f0[s][1] - fm[s][1]) for s in SLOTS if fm and s in f0 and s in fm]
+
+    def wrists(fr, s):
+        if not fr or s not in fr:
+            return None
+        k = fr[s][3:]
+        return [(k[10], k[11]), (k[12], k[13])]  # left, right wrist (5th and 6th kept keypoints)
+
+    best, bv = None, 0.0
+    for s in SLOTS:
+        a, b, c = wrists(F[2], s), wrists(F[3], s), wrists(F[4], s)
+        if a is None or b is None:
+            continue
+        h = f0[s][2] or 1
+        v = max(math.hypot(b[w][0] - a[w][0], b[w][1] - a[w][1]) for w in (0, 1))
+        if c is not None:
+            v = max(v, max(math.hypot(c[w][0] - b[w][0], c[w][1] - b[w][1]) for w in (0, 1)))
+        v /= h
+        if v > bv:
+            bv, best = v, s
+    hs = best[0] if best else None
+    hy = pos[best][1] if best else nan
+    hback = float(hy < 1) if hs == "A" else float(hy > 43) if hs == "B" else nan
+    if best:
+        k, h = f0[best][3:], f0[best][2] or 1
+        wy_min = min(k[11], k[13])
+        wy = (wy_min - (k[15] + k[17]) / 2) / h
+        wsh = (wy_min - (k[3] + k[5]) / 2) / h
+    else:
+        wy = wsh = nan
+    hteam_back = backA if hs == "A" else backB if hs == "B" else nan
+    oth_back = backB if hs == "A" else backA if hs == "B" else nan
+    oth_up = upB if hs == "A" else upA if hs == "B" else nan
+    out = [nA, len(pos) - nA, backA, backB, upA, upB, sum(mv) / len(mv) if mv else nan, max(mv) if mv else nan,
+           {"A": 0, "B": 1}.get(hs, nan), hy, hback, bv, wy, wsh, hteam_back, oth_back, oth_up,
+           len(pos), backA + backB, upA + upB, hy if hs == "A" else 44 - hy if hs == "B" else nan, 0]
+    return [MISSING if (v != v) else float(v) for v in out]
+
+
+def load_serve_model() -> dict | None:
+    import json
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "models", "serve_check.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def serve_probs(pops: list[dict], model: dict) -> dict:
+    """{sound time: chance it is the serve}, from the sound features plus the pose features."""
+    from .rallies import sound_features, tree_model_proba
+    ps = sorted(pops, key=lambda q: q["t"])
+    X = [a + pose_features(q.get("pose")) for a, q in zip(sound_features(ps), ps)]
+    return dict(zip([q["t"] for q in ps], tree_model_proba(model, X)))
+
+
+def restructure(clips: list[dict], pops: list[dict], prob: dict, rp=None) -> list[dict]:
+    """Rally starts and splits from the serve chances. Returns the new clip list (sorted)."""
+    from .rallies import RallyParams
+    rp = rp or RallyParams()
+    mk = lambda g: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
+    p = lambda q: prob.get(q["t"], 0.0)
+    used = {q["t"] for c in clips for q in c["pops"]}
+    out = []
+    for c in clips:
+        g = list(c["pops"])
+        if not g:
+            continue
+        cand = [i for i, q in enumerate(g) if q["t"] - g[0]["t"] <= START_SEC]
+        best = max(cand, key=lambda i: p(g[i]))
+        if p(g[best]) > START_MIN and p(g[0]) < p(g[best]) - START_MARGIN:
+            g = g[best:]
+        cuts = [0] + [i for i in range(1, len(g)) if p(g[i]) > SPLIT_MIN]
+        for a, b in zip(cuts, cuts[1:] + [len(g)]):
+            out.append(mk(g[a:b]))
+    for q in pops:  # a likely serve outside every rally: a serve fault or an ace the sounds missed
+        if q["t"] not in used and p(q) > SPLIT_MIN:
+            out.append(mk([q]))
+    out.sort(key=lambda c: c["pops"][0]["t"])
+    return out

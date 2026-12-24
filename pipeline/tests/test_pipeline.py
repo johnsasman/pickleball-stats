@@ -143,6 +143,27 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(clips[0]["tEnd"], 4.9)
         self.assertIsNotNone(load_end_model())  # the shipped model loads
 
+    def test_serve_check_moves_starts_and_splits_merged_points(self):
+        from pipeline.serve import restructure, pose_features, load_serve_model, serve_probs
+        P = lambda t: {"t": t, "db": -28.0, "cross": 1}
+        pops = [P(t) for t in (10.0, 12.6, 13.9, 15.2, 16.5, 30.0, 31.3, 40.0)]
+        clips = [{"tStart": 8.5, "tEnd": 18.0, "pops": pops[:5]}, {"tStart": 28.5, "tEnd": 32.8, "pops": pops[5:7]}]
+        prob = {10.0: 0.1, 12.6: 0.95, 13.9: 0.0, 15.2: 0.0, 16.5: 0.0, 30.0: 0.6, 31.3: 0.95, 40.0: 0.97}
+        out = restructure(clips, pops, prob)
+        # balls hit over to the server (10.0, 30.0) are dropped, 40.0 (in no rally) becomes a serve fault
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[12.6, 13.9, 15.2, 16.5], [31.3], [40.0]])
+        self.assertEqual(out[0]["tStart"], 11.1)
+        # a likely serve later in a rally splits it
+        out = restructure([{"tStart": 8.5, "tEnd": 18.0, "pops": pops[:5]}], pops[:5], {**prob, 10.0: 0.9, 12.6: 0.3, 15.2: 0.95})
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[10.0, 12.6, 13.9], [15.2, 16.5]])
+        self.assertEqual(len(pose_features(None)), 22)
+        frame = {"A:left": [5.0, -1.0, 300.0] + [100] * 18, "B:right": [15.0, 45.0, 120.0] + [50] * 18}
+        f = pose_features([frame] * 5)
+        self.assertEqual(f[2:4], [1.0, 1.0])  # one player back on each team
+        model = load_serve_model()
+        self.assertIsNotNone(model)
+        self.assertEqual(len(serve_probs(pops, model)), len(pops))
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)
