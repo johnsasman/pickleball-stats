@@ -215,3 +215,51 @@ def extend(clips: list[dict], pops: list[dict], serve_p: dict, point_p: dict, rp
             n += 1
         out.append({**c, "pops": g, "tEnd": round(g[-1]["t"] + rp.tail_sec, 2)})
     return out, n
+
+
+# Second look (Dec 24): each sound's serve and in-point chances are worked out again from its own readings plus its
+# neighbours' first-look chances (a serve is followed by sounds that are in the point; sounds between points come in
+# loose clusters). Models: models/serve_ctx.json and models/in_point_ctx.json, made by tools/train_second_look.py.
+CTX_NEIGHBOURS = (-3, -2, -1, 1, 2, 3)
+CTX_SEC = 4.0
+
+
+def context_features(pops: list[dict], serve_p: dict, point_p: dict) -> list[list[float]]:
+    """Per sound (in time order): for each neighbour -3..+3 its serve chance, in-point chance and distance in seconds
+    (-1, -1, 99 past either end), the highest serve chance in the CTX_SEC before and after, and its own two chances."""
+    ts = sorted(q["t"] for q in pops)
+    s = [serve_p[t] for t in ts]
+    i = [point_p[t] for t in ts]
+    n, out = len(ts), []
+    for j, t in enumerate(ts):
+        row = []
+        for d in CTX_NEIGHBOURS:
+            k = j + d
+            row += [s[k], i[k], abs(ts[k] - t)] if 0 <= k < n else [-1.0, -1.0, 99.0]
+        before = [s[k] for k in range(n) if t - CTX_SEC < ts[k] < t]
+        after = [s[k] for k in range(n) if t < ts[k] < t + CTX_SEC]
+        row += [max(before) if before else -1.0, max(after) if after else -1.0, s[j], i[j]]
+        out.append(row)
+    return out
+
+
+def _load(name: str) -> dict | None:
+    import json
+    import os
+    try:
+        with open(os.path.join(os.path.dirname(__file__), "models", name)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def second_look(pops: list[dict], serve_p: dict, point_p: dict) -> tuple[dict, dict, bool]:
+    """(serve chances, in-point chances, done) after the second look; the first-look chances when its models are missing."""
+    from .rallies import sound_features, tree_model_proba
+    ms, mi = _load("serve_ctx.json"), _load("in_point_ctx.json")
+    if not (ms and mi) or not pops:
+        return serve_p, point_p, False
+    ps = sorted(pops, key=lambda q: q["t"])
+    X = [a + pose_features(q.get("pose")) + c for a, q, c in zip(sound_features(ps), ps, context_features(ps, serve_p, point_p))]
+    ts = [q["t"] for q in ps]
+    return dict(zip(ts, tree_model_proba(ms, X))), dict(zip(ts, tree_model_proba(mi, X))), True

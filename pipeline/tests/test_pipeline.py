@@ -9,6 +9,7 @@ import random
 import shutil
 import subprocess
 import tempfile
+import math
 import unittest
 from types import SimpleNamespace
 
@@ -187,6 +188,28 @@ class AudioTests(unittest.TestCase):
         # 13.0 and 15.0 join (14.5 is a sound between, skipped); 19.0 is too long after
         self.assertEqual([q["t"] for q in out[0]["pops"]], [10.0, 11.2, 13.0, 15.0])
         self.assertEqual((n, out[0]["tEnd"], len(out[1]["pops"])), (2, 16.5, 2))
+
+    def test_second_look_reads_neighbours_and_falls_back_without_models(self):
+        import pipeline.serve as SV
+        pops = [{"t": t} for t in (10.0, 11.0, 16.0)]
+        s, i = {10.0: 0.9, 11.0: 0.1, 16.0: 0.2}, {10.0: 0.8, 11.0: 0.7, 16.0: 0.3}
+        rows = SV.context_features(pops, s, i)
+        self.assertEqual(rows[0][:9], [-1.0, -1.0, 99.0] * 3)  # nothing before the first sound
+        self.assertEqual(rows[0][9:12], [0.1, 0.7, 1.0])  # next sound: its chances and 1 s away
+        self.assertEqual(rows[1][-4:], [0.9, -1.0, 0.1, 0.7])  # best serve 4 s before / after, own chances
+        self.assertEqual(len(rows[2]), 22)
+        load = SV._load
+        try:
+            SV._load = lambda name: None
+            self.assertEqual(SV.second_look(pops, s, i), (s, i, False))
+            # one tree on feature 0 of the full input (a sound feature), to check the wiring end to end
+            SV._load = lambda name: {"base": 0.0, "trees": [[[0, 1e9, 1, 2, 0.0], [-1, 0, 0, 0, 2.0], [-1, 0, 0, 0, -2.0]]]}
+            s2, i2, ok = SV.second_look(pops, s, i)
+            self.assertTrue(ok)
+            self.assertEqual(sorted(s2), [10.0, 11.0, 16.0])
+            self.assertAlmostEqual(s2[10.0], 1 / (1 + math.exp(-2.0)))
+        finally:
+            SV._load = load
 
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
