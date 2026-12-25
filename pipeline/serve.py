@@ -263,3 +263,24 @@ def second_look(pops: list[dict], serve_p: dict, point_p: dict) -> tuple[dict, d
     X = [a + pose_features(q.get("pose")) + c for a, q, c in zip(sound_features(ps), ps, context_features(ps, serve_p, point_p))]
     ts = [q["t"] for q in ps]
     return dict(zip(ts, tree_model_proba(ms, X))), dict(zip(ts, tree_model_proba(mi, X))), True
+
+
+def swing_side(frames: list | None) -> str | None:
+    """Team ("A" near / "B" far, as the slots were read) of the player whose wrist moved most, for its height, from
+    the sound to 0.2 s after it: who swung. On John's 26 tagged hits (IMG_4804) it named the right side 23 times."""
+    if not frames or len(frames) < 5:
+        return None
+    a, b = OFFSETS.index(0.0), OFFSETS.index(0.2)
+    f0, f1 = frames[a], frames[b]
+    if not f0 or not f1:
+        return None
+    wi = [3 + 2 * KP.index(9), 3 + 2 * KP.index(10)]
+    best = None
+    for slot, s0 in f0.items():
+        s1 = f1.get(slot)
+        if not s1:
+            continue
+        d = max(math.dist(s0[i:i + 2], s1[i:i + 2]) for i in wi) / max(s0[2], 1.0)
+        if best is None or d > best[0]:
+            best = (d, slot)
+    return best[1].split(":")[0] if best else None

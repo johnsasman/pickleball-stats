@@ -44,6 +44,10 @@ class InferParams:
     q_land_in: float = 0.85
     q_land_out: float = 0.15
     q_land_none: float = 0.30
+    # Who hit each shot from each sound's ball direction plus back and forth (shot_teams; Dec 25).
+    use_hit_side: bool = True
+    q_hit_side: float = 0.80   # how often a sound's ball direction names the right side
+    p_side_slip: float = 0.20  # chance the next sound is from the same side (a stray or missed sound)
 
 
 def _log(x):
@@ -80,12 +84,44 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
     return lr
 
 
+def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str]:
+    """Which team hit each shot. The serve is the serving team's; after that shots go back and forth, but a stray
+    sound (a bounce, a paddle tap) or a missed one flips every later shot. Each sound's ball direction (obs["hitSide"],
+    the team on the side the ball left from, None when unseen) is right ~80% of the time on its own, so the most likely
+    sequence of both is taken (Viterbi). Plain back and forth when there are no readings."""
+    serving, receiving = snap["servingTeam"], snap["receivingTeam"]
+    seen = (obs or {}).get("hitSide") or []
+    if not p.use_hit_side or not any(seen[1:n]):
+        return [serving if k % 2 else receiving for k in range(1, n + 1)]
+    other = {serving: receiving, receiving: serving}
+    q, eps = p.q_hit_side, p.p_side_slip
+    V = {serving: 0.0, receiving: -1e9}
+    back = []
+    for k in range(1, n):
+        o = seen[k] if k < len(seen) else None
+        nv, b = {}, {}
+        for t in (serving, receiving):
+            cand = {u: V[u] + _log(eps if u == t else 1 - eps) for u in (serving, receiving)}
+            b[t] = max(cand, key=cand.get)
+            nv[t] = cand[b[t]] + (0.0 if o is None else _log(q if o == t else 1 - q))
+        V = nv
+        back.append(b)
+    t = max(V, key=V.get)
+    out = [t]
+    for b in reversed(back):
+        t = b[t]
+        out.append(t)
+    out.reverse()
+    out[0] = serving
+    return out
+
+
 def landing_lp(obs: dict | None, snap: dict, n_pops: int, winner: str, p: InferParams) -> float:
     """Log-probability of the rally's winner given where the last shot ended (0.5 each way without a reading)."""
     land = (obs or {}).get("landing")
     if not land or winner not in ("servers", "receivers") or n_pops < 1:
         return _log(0.5)
-    last_team = snap["servingTeam"] if n_pops % 2 else snap["receivingTeam"]
+    last_team = shot_teams(obs, snap, n_pops, p)[-1]
     q = {"in": p.q_land_in, "out": p.q_land_out, "none": p.q_land_none}.get((land.get(last_team) or {}).get("result"))
     if q is None:
         return _log(0.5)
@@ -154,6 +190,8 @@ def swap_obs(obs: dict | None) -> dict | None:
             o[k] = _swd(o[k])
     if o.get("shots"):
         o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped") if k in so}} for so in o["shots"]]
+    if o.get("hitSide"):
+        o["hitSide"] = [_SW.get(x, x) for x in o["hitSide"]]
     o["flipped"] = not o.get("flipped", False)
     return o
 
@@ -468,8 +506,9 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     types = shot_types([q["t"] for q in pops], p)
     shots, hconf, parity_bad = [], {}, 0
     ups, hspeed = [], []
+    steams = shot_teams(obs, snap, n, p)
     for k in range(1, n + 1):
-        team = serving if k % 2 else receiving
+        team = steams[k - 1]
         so = sobs[k - 1] if k - 1 < len(sobs) else None
         if so:
             sw = so.get("swapped")
@@ -477,7 +516,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
                   "sides": _to_players(so.get("sides"), snap, teams, sw) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams, sw).items()}}
         if k == 1:
             h, c = snap["server"], 0.95
-        elif k == 2:
+        elif k == 2 and team == receiving:
             h, c = snap["returner"], 0.95
         else:
             h, c = _hitter(teams[team], so)
@@ -486,7 +525,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
             if fastest not in teams[team] and so["speeds"][fastest] > 1.5 * max([so["speeds"].get(x, 0) for x in teams[team]] + [1e-6]):
                 parity_bad += 1
         hconf[k] = c
-        side = snap["serverSide"] if k <= 2 else ((so or {}).get("sides") or {}).get(h)
+        side = snap["serverSide"] if (k == 1 or (k == 2 and team == receiving)) else ((so or {}).get("sides") or {}).get(h)
         ups.append(all_up(sobs[k - 1] if k - 1 < len(sobs) else None, depths, p))
         hspeed.append(((so or {}).get("speeds") or {}).get(h))
         shots.append({"n": k, "t": pops[k - 1]["t"], "hitter": h, "type": types[k - 1],
@@ -494,7 +533,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     if depths and any(u is not None for u in ups):
         for sh, t in zip(shots, kitchen_types(types, ups, hspeed, [q["t"] for q in pops], p)):
             sh["type"] = t
-    last_team = serving if n % 2 else receiving
+    last_team = steams[-1]
     last = shots[-1]["hitter"]
     if winner == "replay":
         lgs, ending = n, {"type": "replay", "player": None}

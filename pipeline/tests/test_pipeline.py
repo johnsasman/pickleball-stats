@@ -211,6 +211,18 @@ class AudioTests(unittest.TestCase):
         finally:
             SV._load = load
 
+    def test_shot_teams_follow_who_swung_across_a_stray_sound(self):
+        from pipeline.infer import InferParams, shot_teams
+        snap = {"servingTeam": "A", "receivingTeam": "B"}
+        p = InferParams()
+        self.assertEqual(shot_teams(None, snap, 4, p), ["A", "B", "A", "B"])  # no readings: back and forth
+        # a stray sound after the return (both B), then play goes on: the swings say so
+        side = ["A", "B", "B", "A", "B", "A"]
+        self.assertEqual(shot_teams({"hitSide": side}, snap, 6, p), side)
+        self.assertEqual(shot_teams({"hitSide": side}, snap, 6, InferParams(use_hit_side=False)), ["A", "B", "A", "B", "A", "B"])
+        # one odd reading alone doesn't break the back and forth
+        self.assertEqual(shot_teams({"hitSide": ["A", "B", "B", "B", "A"]}, snap, 5, p), ["A", "B", "A", "B", "A"])
+
     def test_loudness_split_keeps_hits_drops_bounces(self):
         from pipeline.audio import loudness_split
         rng = np.random.default_rng(3)

@@ -321,8 +321,11 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             logf.close()
             raise RuntimeError("No rallies found in the sounds. Nothing was written and the video stays in the Inbox.")
         if not args.no_vision:
+            from .serve import swing_side
             for i, c in enumerate(clips):
                 c["obs"] = va.analyze_rally(c)
+                if any(q.get("pose") for q in c["pops"]):
+                    c["obs"]["hitSide"] = [swing_side(q.get("pose")) for q in c["pops"]]
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
             find_landings(clips, va, vis_src, root, logf)
