@@ -46,8 +46,9 @@ class InferParams:
     q_land_none: float = 0.30
     # Who hit each shot from each sound's ball direction plus back and forth (shot_teams; Dec 25).
     use_hit_side: bool = True
-    q_hit_side: float = 0.80   # how often a sound's ball direction names the right side
-    p_side_slip: float = 0.20  # chance the next sound is from the same side (a stray or missed sound)
+    q_hit_side: float = 0.70   # how often a sound's ball direction names the right side
+    p_side_slip: float = 0.10  # chance the next sound is from the same side (a stray or missed sound)
+    last_alternates: bool = False
 
 
 def _log(x):
@@ -86,8 +87,8 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
 
 def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str]:
     """Which team hit each shot. The serve is the serving team's; after that shots go back and forth, but a stray
-    sound (a bounce, a paddle tap) or a missed one flips every later shot. Each sound's ball direction (obs["hitSide"],
-    the team on the side the ball left from, None when unseen) is right ~80% of the time on its own, so the most likely
+    sound (a bounce, a paddle tap) or a missed one flips every later shot. Who swung at each sound (obs["hitSide"],
+    the team of the fastest wrist, from serve.swing_side; None when unseen) is right ~80% of the time on its own (weighted at 70% here: it kept the winner-vs-error count closest), so the most likely
     sequence of both is taken (Viterbi). Plain back and forth when there are no readings."""
     serving, receiving = snap["servingTeam"], snap["receivingTeam"]
     seen = (obs or {}).get("hitSide") or []
@@ -113,6 +114,8 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
         out.append(t)
     out.reverse()
     out[0] = serving
+    if p.last_alternates and n >= 2:
+        out[-1] = other[out[-2]]
     return out
 
 
