@@ -125,7 +125,7 @@ def annotate(pops: list[dict], va, video: str, weights: str, log=print) -> list[
     """Add cross/fromNear/formation/receiving to each pop (in place). Returns the ball detector's frames."""
     from ballnet.infer import run as ball_run
     frames = []
-    ws = windows([p["t"] for p in pops])
+    ws = windows([p["t"] for p in pops], a=-0.3)  # from 0.3 s before: the visual timeline reads the ball turning at each sound
     for i, (a, b) in enumerate(ws):
         frames += ball_run(video, a, b, weights, None, y0=top_cut(va.H))
         if (i + 1) % 25 == 0 or i + 1 == len(ws):

@@ -200,6 +200,38 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
     log(f"  landings found (if near hit last / if far hit last): {counts}", logf)
 
 
+def visual_timeline(pops: list[dict], va, video: str, weights: str, ball_frames: list[dict], logf) -> list[float] | None:
+    """Whole-video ball and player passes -> chance a point is on every 0.1 s; gives each sound its visual inputs
+    (pop["vis"]). None (and nothing added) when the model is missing or the passes fail."""
+    from .serve import load_serve_model
+    from .timeline import ball_scan, frame_features, load_timeline_model, pose_scan, series, sound_inputs, timeline_probs
+    from .sight import top_cut
+    model = load_timeline_model()
+    if not model or not load_serve_model(vis=True) or getattr(va, "H", None) is None:
+        return None
+    try:
+        import time
+        t0 = time.time()
+        log("Visual timeline: the ball on every 3rd frame of the whole video...", logf)
+        ball = ball_scan(video, weights, min(180, top_cut(va.H)), log=lambda m: log(m, logf))
+        t1 = time.time()
+        log(f"  ball read in {round(t1 - t0)} s; now the players 10 times a second...", logf)
+        pose = pose_scan(video, va, log=lambda m: log(m, logf))
+        t2 = time.time()
+        p = timeline_probs(model, frame_features(series(va.H, pose, ball), pops))
+        near = [[int(round(f["t"] * 1000))] + [[int(c[0]), int(c[1]), int(c[3] * 100)] for c in f["c"][:1]] for f in ball_frames]
+        sound_inputs(pops, p, near)  # the ball at each sound from the every-frame looks around the sounds
+        on = sum(x > 0.5 for x in p) / 10
+        log(f"  players read in {round(t2 - t1)} s; play looks on for {round(on / 60, 1)} of {round(len(p) / 600, 1)} min", logf)
+        return [round(x, 3) for x in p]
+    except Exception as e:  # keep going with the sound and pose checks alone
+        import traceback
+        log(f"  visual timeline failed ({type(e).__name__}: {e}); using the sound and pose checks alone\n{traceback.format_exc()}", logf)
+        for q in pops:
+            q.pop("vis", None)
+        return None
+
+
 def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> dict:
     mid = setup["id"]
     for d in ("Data/matches", "Data/video", "Data/logs", "Processed"):
@@ -207,6 +239,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
     logf = open(os.path.join(root, "Data", "logs", f"{mid}.txt"), "w", encoding="utf-8")
     t0 = time.time()
     ball_frames = None  # the ball detector's frames, when it runs (for the tracer's paths)
+    vis_probs = None  # the visual timeline: chance a point is on every 0.1 s, when it runs
     log(f"Match {mid}: {os.path.basename(video)}", logf)
     with tempfile.TemporaryDirectory() as work:
         proxy = os.path.join(work, f"{mid}.mp4")
@@ -282,10 +315,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Reading the players' poses around each of the {len(pops)} sounds (pose serve check)...", logf)
                         try:
                             pose_at_sounds(vis_src, va, pops, log=lambda m: log(m, logf))
+                            vis = visual_timeline(pops, va, vis_src, weights, ball_frames, logf)
+                            if vis is not None:
+                                vis_probs = vis
+                            vis = vis is not None
                             before = len(clips)
-                            from .serve import extend, in_point_probs, load_in_point_model, prune, second_look
-                            sp = serve_probs(pops, smodel)
-                            imodel = load_in_point_model()
+                            from .serve import extend, in_point_probs, load_in_point_model, prune, rejoin, second_look
+                            sp = serve_probs(pops, (vis and load_serve_model(vis=True)) or smodel)
+                            imodel = (vis and load_in_point_model(vis=True)) or load_in_point_model()
                             ip = in_point_probs(pops, imodel) if imodel else None
                             if ip is not None:
                                 sp, ip, looked = second_look(pops, sp, ip)
@@ -298,6 +335,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 log(f"In-point check: dropped {n_s} sounds after points and {n_r} rallies that were only sounds between points", logf)
                                 clips, n_x = extend(clips, pops, sp, ip, rp)
                                 log(f"In-point check: gave {n_x} later sounds back to their rallies", logf)
+                            clips, n_j = rejoin(clips, rp=rp)
+                            if n_j:
+                                log(f"Joined {n_j} lone serves to the rally right after them", logf)
                         except Exception as e:  # keep the rallies found so far
                             log(f"  pose serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
@@ -367,7 +407,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             f"{summary['missedRallies']} rallies the audio missed; {summary['flagged']} flagged for review.", logf)
         if key_msg:
             log(key_msg, logf)
-        debug = {"pops": pops, "candidates": cands, "words": words, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"],
+        debug = {"timeline": vis_probs, "pops": pops, "candidates": cands, "words": words, "activity": timeline, "droppedClips": dropped, "clips": [{k: v for k, v in c.items()} for c in clips], "ignored": summary["ignored"],
                  "court": getattr(locals().get("va"), "court_report", None)}
         if args.dry_run:
             log("Dry run: nothing written to Drive except this log.", logf)

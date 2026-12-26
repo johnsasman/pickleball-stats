@@ -165,6 +165,39 @@ class AudioTests(unittest.TestCase):
         self.assertIsNotNone(model)
         self.assertEqual(len(serve_probs(pops, model)), len(pops))
 
+    def test_lone_serve_rejoins_the_rally_right_after_it(self):
+        from pipeline.serve import rejoin
+        P = lambda t: {"t": t}
+        clips = [{"tStart": 8.5, "tEnd": 11.5, "pops": [P(10.0)]}, {"tStart": 9.0, "tEnd": 15.0, "pops": [P(10.5), P(11.7), P(13.0)]},
+                 {"tStart": 28.5, "tEnd": 31.5, "pops": [P(30.0)]}, {"tStart": 30.0, "tEnd": 35.0, "pops": [P(31.5), P(32.8)]}]
+        out, n = rejoin(clips)
+        self.assertEqual(n, 1)  # 30.0 -> 31.5 is 1.5 s: a serve fault, then the next serve
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[10.0, 10.5, 11.7, 13.0], [30.0], [31.5, 32.8]])
+        self.assertEqual(out[0]["tStart"], 8.5)
+
+    def test_visual_timeline_readings_and_sound_inputs(self):
+        from pipeline import timeline as TL
+        from pipeline.serve import serve_probs, _vis, VIS_LEN
+        H = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]  # court feet = pixels
+        player = [10.0, 5.0, 100, 50, 60, 40, 120, 0, 12, 20, 14, 22]
+        pose = [{"A:left": player} for _ in range(40)]
+        ball = [[int(i * 50), [10 + i * 20, 20, 80]] for i in range(60)]  # a fast ball every 0.05 s
+        F = TL.series(H, pose, ball)
+        self.assertEqual(F.shape, (40, 16))
+        self.assertIn(F[5, 0], (2, 3))  # two or three spots in each 0.1 s (bin edges)
+        self.assertAlmostEqual(F[5, 1], 400)  # 20 px in 0.05 s
+        pops = [{"t": 1.0, "db": -28.0, "pose": [None, None, None, {"A:left": [10, 5, 100] + [0] * 18}, {"A:left": [10, 5, 100] + [0] * 10 + [30, 0] + [0] * 6}]}]
+        X = TL.frame_features(F, pops)
+        self.assertEqual(X.shape, (40, 16 + 2 + 36))
+        self.assertEqual(X[10, 16], 1)  # the sound at 1.0 s
+        TL.sound_inputs(pops, [0.2] * 10 + [0.9] * 30, ball)
+        self.assertEqual(len(pops[0]["vis"]), VIS_LEN)
+        self.assertAlmostEqual(pops[0]["vis"][0], 0.3)  # the wrist moved 30 px for a 100 px player
+        self.assertAlmostEqual(pops[0]["vis"][5], 0.9)  # the timeline chance at the sound
+        self.assertEqual(_vis({"t": 1.0}, {"vis": True}), [-1.0] * VIS_LEN)
+        self.assertEqual(_vis(pops[0], {}), [])
+        self.assertEqual(len(serve_probs(pops, {"base": 0.0, "trees": []})), 1)
+
     def test_in_point_check_trims_ends_and_drops_between_point_sounds(self):
         from pipeline.serve import prune, load_in_point_model
         P = lambda t: {"t": t}

@@ -27,7 +27,7 @@ class InferParams:
     call_floor: float = 0.10      # chance a reading names a given wrong-but-nearby score
     q_server_id: float = 0.75     # how often the video names the right server, when it names one
     q_right: float = 0.80         # how often it gets who stands on the right
-    q_server_side: float = 0.85   # how often it gets which side the server stands on
+    q_server_side: float = 0.6   # how far to trust which side the server seems to stand on (0.85 until Dec 26: it made up unseen points; 0.6: winners 206 vs 204 offline)
     beam: int = 1500
     drop_min_gap: float = 1.25    # shot 3 to shot 4 longer than this: drop
     drive_max_gap: float = 0.90   # shorter than this: drive

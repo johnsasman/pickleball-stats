@@ -20,22 +20,23 @@ START_MARGIN = 0.2  # ...when the rally's first sound is less likely by at least
 SPLIT_MIN = 0.9    # a sound this likely to be a serve starts a new rally (splits merged rallies, finds lone serves)
 
 
-def pose_at_sounds(video: str, va, pops: list[dict], log=print) -> int:
+def pose_at_sounds(video: str, va, pops: list[dict], log=print, offsets=None) -> int:
     """Add 'pose' to each pop: for each offset, {slot: [court x, court y, height px, keypoint x, y, ...]}.
     One pass through the video (seeking HEVC frame by frame is far slower). Returns frames read."""
     import cv2
     from .vision import split_teams_court
+    offsets = OFFSETS if offsets is None else offsets
     if getattr(va, "H", None) is None:
         return 0
     cap = cv2.VideoCapture(video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 59.94
     want = {}
     for j, p in enumerate(pops):
-        for k, o in enumerate(OFFSETS):
+        for k, o in enumerate(offsets):
             if p["t"] + o > 0:
                 want.setdefault(int(round((p["t"] + o) * fps)), []).append((j, k))
     for p in pops:
-        p["pose"] = [None] * len(OFFSETS)
+        p["pose"] = [None] * len(offsets)
     last, i, n = max(want) if want else -1, 0, 0
     while i <= last:
         if not cap.grab():
@@ -108,22 +109,28 @@ def pose_features(frames: list) -> list[float]:
     return [MISSING if (v != v) else float(v) for v in out]
 
 
-def load_serve_model() -> dict | None:
-    import json
-    import os
-    try:
-        with open(os.path.join(os.path.dirname(__file__), "models", "serve_check.json")) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+def load_serve_model(vis: bool = False) -> dict | None:
+    """The serve check; vis=True: the one that also reads the visual timeline (models/serve_vis.json)."""
+    return _load("serve_vis.json" if vis else "serve_check.json")
 
 
 def serve_probs(pops: list[dict], model: dict) -> dict:
     """{sound time: chance it is the serve}, from the sound features plus the pose features."""
     from .rallies import sound_features, tree_model_proba
     ps = sorted(pops, key=lambda q: q["t"])
-    X = [a + pose_features(q.get("pose")) for a, q in zip(sound_features(ps), ps)]
+    X = [a + pose_features(q.get("pose")) + _vis(q, model) for a, q in zip(sound_features(ps), ps)]
     return dict(zip([q["t"] for q in ps], tree_model_proba(model, X)))
+
+
+VIS_LEN = 11  # timeline.sound_inputs: 5 ball-and-swing readings, 6 timeline chances
+
+
+def _vis(q: dict, model: dict) -> list[float]:
+    """The visual timeline inputs for models trained with them (model["vis"]); not seen = -1."""
+    if not model.get("vis"):
+        return []
+    v = q.get("vis")
+    return list(v) if v and len(v) == VIS_LEN else [-1.0] * VIS_LEN
 
 
 def restructure(clips: list[dict], pops: list[dict], prob: dict, rp=None) -> list[dict]:
@@ -157,14 +164,8 @@ NOT_SERVE_MAX = 0.2    # a rally is dropped when its first sound looks this litt
 NOT_RALLY_MEAN = 0.3   # ...and its sounds on average look this little like a point (sounds between points)
 
 
-def load_in_point_model() -> dict | None:
-    import json
-    import os
-    try:
-        with open(os.path.join(os.path.dirname(__file__), "models", "in_point.json")) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+def load_in_point_model(vis: bool = False) -> dict | None:
+    return _load("in_point_vis.json" if vis else "in_point.json")
 
 
 def in_point_probs(pops: list[dict], model: dict) -> dict:
@@ -217,6 +218,25 @@ def extend(clips: list[dict], pops: list[dict], serve_p: dict, point_p: dict, rp
     return out, n
 
 
+REJOIN_GAP = 0.8  # a one-sound rally followed this soon by the next rally's first sound is the same point
+
+
+def rejoin(clips: list[dict], gap: float = REJOIN_GAP, rp=None) -> tuple[list[dict], int]:
+    """Join a lone serve to the rally that starts right after it (Dec 26: a stray sound 0.2-0.7 s after a serve had
+    been starting a new rally, cutting the point off after one hit). Returns (clips, rallies joined)."""
+    from .rallies import RallyParams
+    rp = rp or RallyParams()
+    out, n = [], 0
+    for c in clips:
+        if out and len(out[-1]["pops"]) <= 1 and c["pops"] and c["pops"][0]["t"] - out[-1]["pops"][-1]["t"] < gap:
+            g = out[-1]["pops"] + list(c["pops"])
+            out[-1] = {**out[-1], "pops": g, "tEnd": round(g[-1]["t"] + rp.tail_sec, 2)}
+            n += 1
+        else:
+            out.append(c)
+    return out, n
+
+
 # Second look (Dec 24): each sound's serve and in-point chances are worked out again from its own readings plus its
 # neighbours' first-look chances (a serve is followed by sounds that are in the point; sounds between points come in
 # loose clusters). Models: models/serve_ctx.json and models/in_point_ctx.json, made by tools/train_second_look.py.
@@ -256,11 +276,12 @@ def _load(name: str) -> dict | None:
 def second_look(pops: list[dict], serve_p: dict, point_p: dict) -> tuple[dict, dict, bool]:
     """(serve chances, in-point chances, done) after the second look; the first-look chances when its models are missing."""
     from .rallies import sound_features, tree_model_proba
-    ms, mi = _load("serve_ctx.json"), _load("in_point_ctx.json")
+    vis = any(q.get("vis") for q in pops)
+    ms, mi = (_load("serve_ctx_vis.json"), _load("in_point_ctx_vis.json")) if vis else (_load("serve_ctx.json"), _load("in_point_ctx.json"))
     if not (ms and mi) or not pops:
         return serve_p, point_p, False
     ps = sorted(pops, key=lambda q: q["t"])
-    X = [a + pose_features(q.get("pose")) + c for a, q, c in zip(sound_features(ps), ps, context_features(ps, serve_p, point_p))]
+    X = [a + pose_features(q.get("pose")) + _vis(q, ms) + c for a, q, c in zip(sound_features(ps), ps, context_features(ps, serve_p, point_p))]
     ts = [q["t"] for q in ps]
     return dict(zip(ts, tree_model_proba(ms, X))), dict(zip(ts, tree_model_proba(mi, X))), True
 
