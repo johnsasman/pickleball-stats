@@ -355,5 +355,7 @@ body.bigvid table.stats td:first-child,body.bigvid table.stats th:first-child{po
 .cc-loupe::before { left: 59px; top: 30px; width: 2px; height: 60px; }
 .cc-loupe::after { top: 59px; left: 30px; height: 2px; width: 60px; }
 .cc-bar { margin-top: 8px; }
-/* Match list: long video file names wrap; ordinary ones stay on one line. */
-.fname{display:inline-block;max-width:16em;overflow-wrap:break-word}
+/* Match list: every match fits on two lines. Names never break mid-name; long court and video names are cut short (full name on hover). */
+.fname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:9.5em;overflow-wrap:break-word}
+@media(min-width:601px){table.mlist{font-size:14px}.mlist td a,.mlist .nw{white-space:nowrap}.mlist th,.mlist td{padding-inline:7px}
+  .mlist .court{display:inline-block;max-width:clamp(9em,19vw,20em);overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}}
