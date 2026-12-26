@@ -355,3 +355,5 @@ body.bigvid table.stats td:first-child,body.bigvid table.stats th:first-child{po
 .cc-loupe::before { left: 59px; top: 30px; width: 2px; height: 60px; }
 .cc-loupe::after { top: 59px; left: 30px; height: 2px; width: 60px; }
 .cc-bar { margin-top: 8px; }
+/* Match list: long video file names wrap; ordinary ones stay on one line. */
+.fname{display:inline-block;max-width:16em;overflow-wrap:break-word}
