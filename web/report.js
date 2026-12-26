@@ -1,6 +1,6 @@
 // Game report PDF: one Letter portrait page per game, drawn with jsPDF (vector text, so it stays sharp when printed).
 // jsPDF and its table plugin load only when someone makes a report.
-import { computeStats, pairKey } from './engine/index.js';
+import { firstServingTeam, computeStats, pairKey } from './engine/index.js';
 
 const PURPLE = [85, 37, 131];
 const PURPLE_LIGHT = [238, 231, 246];
@@ -89,7 +89,8 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
   const W = 612; const H = 792; const M = 36;
   const first = (pid) => player(pid)?.firstName || player(pid)?.name || pid;
   const full = (pid) => player(pid)?.name || pid;
-  const pids = [...m.teams.A, ...m.teams.B];
+  const L = firstServingTeam(m); const R = L === 'A' ? 'B' : 'A'; // left = the team that served first, as on the match page
+  const pids = [...m.teams[L], ...m.teams[R]];
   const photos = Object.fromEntries(await Promise.all(pids.map(async (q) => [q, await imageFor(player(q)?.photo)])));
   const initials = (pid) => { const p = player(pid) || {}; return ((p.firstName?.[0] ?? p.name?.[0] ?? '?') + (p.lastName?.[0] ?? '')).toUpperCase(); };
 
@@ -111,7 +112,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
     doc.circle(cx, cy, r, 'S');
   };
 
-  const allScores = rm.games.map((g) => `${g.finalScore.A}–${g.finalScore.B}`).join(', ');
+  const allScores = rm.games.map((g) => `${g.finalScore[L]}–${g.finalScore[R]}`).join(', ');
   const gw = rm.gamesWon || { A: 0, B: 0 };
 
   games.forEach((gi, pageNo) => {
@@ -150,15 +151,15 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
         doc.setFontSize(7.5); doc.setTextColor(...GOLD_INK); doc.text('WON', px + tw / 2, top + 2 * r + 34, { align: 'center', charSpace: 0.8 });
       }
     };
-    side('A', M, 'left');
-    side('B', W - M, 'right');
+    side(L, M, 'left');
+    side(R, W - M, 'right');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(44);
-    const sa = String(g.finalScore.A); const sb = String(g.finalScore.B);
-    doc.setTextColor(...(won === 'A' ? PURPLE : MUTED)); doc.text(sa, W / 2 - 16, top + 40, { align: 'right' });
+    const sa = String(g.finalScore[L]); const sb = String(g.finalScore[R]);
+    doc.setTextColor(...(won === L ? PURPLE : MUTED)); doc.text(sa, W / 2 - 16, top + 40, { align: 'right' });
     doc.setTextColor(...MUTED); doc.text('–', W / 2, top + 38, { align: 'center' });
-    doc.setTextColor(...(won === 'B' ? PURPLE : MUTED)); doc.text(sb, W / 2 + 16, top + 40);
+    doc.setTextColor(...(won === R ? PURPLE : MUTED)); doc.text(sb, W / 2 + 16, top + 40);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
-    const matchLine = rm.games.length > 1 ? `Match: ${gw.A}–${gw.B} in games (${allScores})` : g.complete ? 'Final' : 'Game not finished in the video';
+    const matchLine = rm.games.length > 1 ? `Match: ${gw[L]}–${gw[R]} in games (${allScores})` : g.complete ? 'Final' : 'Game not finished in the video';
     doc.text(matchLine, W / 2, top + 60, { align: 'center' });
 
     // ---- longest rally
@@ -175,7 +176,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
     // ---- stats table: teams, then the four players
     const val = (s, fns, team) => (s ? fns.map((f) => f(s, team) ?? 0).join(' / ') : '–');
     const body = rows.map(([label, fns]) => [label,
-      val(teamStats('A'), fns, true), val(teamStats('B'), fns, true),
+      val(teamStats(L), fns, true), val(teamStats(R), fns, true),
       ...pids.map((q) => val(st.players[q], fns, false))]);
     const teamHead = (t) => m.teams[t].map(first).join(' & ');
     doc.autoTable({
@@ -186,7 +187,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
         [{ content: '', styles: { fillColor: [255, 255, 255] } },
           { content: 'TEAMS', colSpan: 2, styles: { halign: 'center' } },
           { content: 'PLAYERS', colSpan: 4, styles: { halign: 'center' } }],
-        ['', teamHead('A'), teamHead('B'), ...pids.map((q) => first(q))],
+        ['', teamHead(L), teamHead(R), ...pids.map((q) => first(q))],
       ],
       body,
       styles: { font: 'helvetica', fontSize: 8.4, cellPadding: { top: 3.6, bottom: 3.6, left: 5, right: 5 }, textColor: INK, lineColor: LINE, valign: 'middle' },
@@ -217,9 +218,9 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
     doc.text('Rallies won, by the last good shot. Shot 1 is an unreturned serve; shot 3 is the 3rd shot.', M, y + 12);
     y += 26;
     const colW = (W - 2 * M - 24) / 2;
-    const all = ['A', 'B'].map((t) => lgsBuckets(rm, gi, t));
+    const all = [L, R].map((t) => lgsBuckets(rm, gi, t));
     const max = Math.max(1, ...all.flat().map(([, n]) => n));
-    ['A', 'B'].forEach((t, i) => {
+    [L, R].forEach((t, i) => {
       const x0 = M + i * (colW + 24);
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(...INK);
       doc.text(teamHead(t), x0, y);
@@ -230,7 +231,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
         doc.text(lab, x0, yy + 8);
         const bx = x0 + 74; const bw = colW - 74 - 22;
         doc.setFillColor(243, 240, 247); doc.rect(bx, yy + 1.5, bw, 8, 'F');
-        doc.setFillColor(...(t === 'A' ? PURPLE : GOLD)); doc.rect(bx, yy + 1.5, Math.max(2, (n / max) * bw), 8, 'F');
+        doc.setFillColor(...(t === L ? PURPLE : GOLD)); doc.rect(bx, yy + 1.5, Math.max(2, (n / max) * bw), 8, 'F');
         doc.setFont('helvetica', 'bold'); doc.setTextColor(...INK);
         doc.text(String(n), x0 + colW, yy + 8, { align: 'right' });
         yy += 13;

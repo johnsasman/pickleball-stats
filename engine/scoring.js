@@ -94,6 +94,12 @@ export function applyRallyResult(state, winnerSide, format) {
   return s;
 }
 
+// The team that served first in the match (for a video that starts mid-game: first in the video).
+// Works on processed matches and on setups still waiting for their video.
+export function firstServingTeam(match) {
+  return match.games?.[0]?.start?.servingTeam ?? (match.midGame ? match.midGameStart : match.firstGameStart)?.servingTeam ?? 'A';
+}
+
 // Replays every game. Returns derived data per rally plus game results.
 // Rallies are not modified; derived fields live alongside them.
 export function replayMatch(match) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initialGameState, snapshot, applyRallyResult, winnerSideFromLastGoodShot, replayMatch } from '../engine/index.js';
+import { initialGameState, snapshot, applyRallyResult, winnerSideFromLastGoodShot, replayMatch, firstServingTeam } from '../engine/index.js';
 
 const match = { teams: { A: ['a1', 'a2'], B: ['b1', 'b2'] }, format: { pointsToWin: 11, winBy: 2 } };
 const game = { start: { servingTeam: 'A', right: { A: 'a1', B: 'b1' } }, rallies: [] };
@@ -84,4 +84,11 @@ test('a game can start mid-game from a recorded score and server', async () => {
   assert.equal(d.scoreCall, '9-10-1');
   assert.equal(d.server, 'b1');
   assert.deepEqual(rm.games[0].finalScore, { A: 10, B: 10 });
+});
+
+test('the team that served first is found on matches, mid-game videos and waiting setups', () => {
+  assert.equal(firstServingTeam({ games: [{ start: { servingTeam: 'B' } }, { start: { servingTeam: 'A' } }] }), 'B');
+  assert.equal(firstServingTeam({ firstGameStart: { servingTeam: 'B' }, midGameStart: null }), 'B');
+  assert.equal(firstServingTeam({ midGame: true, firstGameStart: null, midGameStart: { servingTeam: 'B' } }), 'B');
+  assert.equal(firstServingTeam({ teams: match.teams }), 'A');
 });

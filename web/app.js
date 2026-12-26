@@ -1,6 +1,6 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf } from './report.js';
-import { replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS } from './engine/index.js';
+import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -32,6 +32,10 @@ const ENDING = { winner: 'Winner', error: 'Error', serve_fault: 'Serve fault', k
 const LOC = { net: 'net', short: 'short', wide_left: 'wide left', wide_right: 'wide right', long: 'long' };
 const CAT = { serve: 'Serve', return: 'Return', third_drop: '3rd Shot Drop', third_drive: '3rd Shot Drive', third_lob: '3rd Shot Lob', third_untyped: '3rd Shot (untyped)', drive: 'Drive', drop: 'Drop', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', smash: 'Overhand', reset: 'Reset', other: 'Other shots' };
 const matchWinner = (rm) => (rm.gamesWon.A > rm.gamesWon.B ? 'A' : rm.gamesWon.B > rm.gamesWon.A ? 'B' : null);
+// Display order everywhere: the team that served first is listed first (left), and scores follow the same order.
+// The data keeps A = camera-side team; only what's shown is reordered.
+const teamOrder = (m) => { const t = firstServingTeam(m); return [t, other(t)]; };
+const spot = (m, pid) => (teamOf(m, pid) === teamOrder(m)[0] ? 'A' : 'B'); // color by place: first team purple, second gold
 const teamNames = (m, t) => m.teams[t].map(plink).join(' &amp; ');
 const scoresFor = (rm, t) => rm.games.map((g) => `${g.finalScore[t]}–${g.finalScore[other(t)]}`).join(', ');
 const table = (head, rows, cls = '') => `<div class="scroll"><table class="${cls}"><thead><tr>${head.map((h) => `<th${h.n ? ' class="n"' : ''}>${h.t ?? h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
@@ -185,7 +189,7 @@ function ovHtml(m, it) {
   const tg = (key, cur, a, b, la, lb) => `<button class="chip sm tg ${cur === a ? 'ta' : cur === b ? 'tb' : ''}" data-ov="cyc" data-key="${key}" data-a="${a}" data-b="${b}">${cur === a ? la : cur === b ? lb : '?'}</button>`;
   return `<div class="vedit">${head}<b>Shot ${n}</b>${it.draft ? ' <span class="vdim">(this rally\'s review, save it below)</span>' : ''}
     <span class="vnav"><button class="vbtn" data-ov="prev" title="Previous shot">◂ Shot</button><button class="vbtn" data-ov="next" title="Next shot">Shot ▸</button><button class="vbtn" data-ov="done">Done</button></span>
-    <div class="vrow"><i>Hitter</i>${team.map((p) => c(`data-ov="hit" data-v="${esc(p)}"`, firstName(p), s.hitter === p, nm(p), `t${teamOf(m, p)}`)).join('')}</div>
+    <div class="vrow"><i>Hitter</i>${team.map((p) => c(`data-ov="hit" data-v="${esc(p)}"`, firstName(p), s.hitter === p, nm(p), `t${spot(m, p)}`)).join('')}</div>
     ${typesForShot(n).length ? `<div class="vrow"><i>Type</i>${typesForShot(n).map((t) => c(`data-ov="type" data-v="${t}"`, TYPE_SHORT[t], s.type === t, TYPE_FULL[t])).join('')}</div>` : ''}
     <div class="vrow"><i>Wing</i>${tg('wing', s.wing, 'forehand', 'backhand', 'F', 'B')}<i>Court</i>${tg('courtSide', s.courtSide, 'left', 'right', 'L', 'R')}${n >= 2 ? `<i>Bnce</i>${tg('contact', contactOf(s, n), 'bounce', 'volley', 'B', 'V')}` : ''}
       <i>Extra</i>${n >= 3 ? `${c('data-ov="special" data-v="atp"', 'A', s.special === 'atp', 'ATP')}${c('data-ov="special" data-v="erne"', 'E', s.special === 'erne', 'Erne')}` : ''}${c('data-ov="netcord"', 'N', !!s.netCord, 'Net cord')}</div></div>`;
@@ -567,6 +571,7 @@ function matchView(id) {
   const g = ui.game;
   const st = computeStats([rm], { filter: g == null ? undefined : (_m, gi) => gi === g });
   const win = matchWinner(rm);
+  const [L, R] = teamOrder(m); // left and right team
   const rallies = rm.games.flatMap((gm) => gm.rallies).filter((e) => g == null || e.derived.gameIndex === g);
   const flagged = rm.games.flatMap((gm) => gm.rallies).filter((e) => e.rally.review?.flagged).length;
   const errs = rm.issues.filter((i) => i.severity === 'error').length;
@@ -580,17 +585,17 @@ function matchView(id) {
     const keys = ['0', '1', '2', '3', '4', '5', '6', '7+'].filter((k) => b[k]);
     const max = Math.max(1, ...Object.values(b));
     const lab = (k) => (k === '0' ? 'Opp. serve fault' : `Shot ${k}`);
-    return `<div class="bars">${keys.map((k) => `<div class="bar"><span>${lab(k)}</span><div class="track"><div class="fill${t === 'B' ? ' g' : ''}" style="width:${(b[k] / max) * 100}%"></div></div><span class="n num">${b[k]}</span></div>`).join('') || '<p class="dim">No rallies won.</p>'}</div>`;
+    return `<div class="bars">${keys.map((k) => `<div class="bar"><span>${lab(k)}</span><div class="track"><div class="fill${t === R ? ' g' : ''}" style="width:${(b[k] / max) * 100}%"></div></div><span class="n num">${b[k]}</span></div>`).join('') || '<p class="dim">No rallies won.</p>'}</div>`;
   };
 
-  const players = [...m.teams.A, ...m.teams.B];
+  const players = [...m.teams[L], ...m.teams[R]];
   const cell = (c, parts, team, label) => (c.s ? parts.map(([key, f]) => {
     const v = f(c.s, team);
     return v ? `<button class="dn" data-drill="${key}" data-mid="${esc(m.id)}" data-who="${esc(c.who)}" data-label="${esc(label)}">${v}</button>` : `<span class="dn0">${v}</span>`;
   }).join(' / ') : '–');
   const statTable = (cols, team) => table(['', ...cols.map((c) => N(c.head))],
     ROWS.map(([label, parts]) => tr([`<span title="${esc(ROW_TIP[label] ?? '')}">${label}</span>`, ...cols.map((c) => n(cell(c, parts, team, label)))])), 'stats');
-  const teamCols = ['A', 'B'].map((t) => ({ head: m.teams[t].map((q) => `${photo(q, 'sm')}${plink(q)}`).join('<br>'), s: pairStats(t), who: `team:${t}` }));
+  const teamCols = [L, R].map((t) => ({ head: m.teams[t].map((q) => `${photo(q, 'sm')}${plink(q)}`).join('<br>'), s: pairStats(t), who: `team:${t}` }));
   const playerCols = players.map((q) => ({ head: `${photo(q, 'sm')}<br>${plink(q)}`, s: st.players[q], who: q }));
 
   const rallyRow = (e) => {
@@ -609,9 +614,9 @@ function matchView(id) {
     <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''}</div>
     <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
-      <div class="team">${m.teams.A.map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, 'A')}${win === 'A' ? '<br><span class="res">Won</span>' : ''}</div>
-      <div class="games">${rm.games.map((gm, i) => `<div class="game"><div class="num">${gm.winnerTeam === 'A' ? `<b>${gm.finalScore.A}</b>` : gm.finalScore.A}–${gm.winnerTeam === 'B' ? `<b>${gm.finalScore.B}</b>` : gm.finalScore.B}</div><small>Game ${i + 1}</small></div>`).join('')}</div>
-      <div class="team b">${m.teams.B.map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, 'B')}${win === 'B' ? '<br><span class="res">Won</span>' : ''}</div>
+      <div class="team">${m.teams[L].map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, L)}${win === L ? '<br><span class="res">Won</span>' : ''}</div>
+      <div class="games">${rm.games.map((gm, i) => `<div class="game"><div class="num">${gm.winnerTeam === L ? `<b>${gm.finalScore[L]}</b>` : gm.finalScore[L]}–${gm.winnerTeam === R ? `<b>${gm.finalScore[R]}</b>` : gm.finalScore[R]}</div><small>Game ${i + 1}</small></div>`).join('')}</div>
+      <div class="team b">${m.teams[R].map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, R)}${win === R ? '<br><span class="res">Won</span>' : ''}</div>
     </div>
     ${flagged || errs ? `<div class="flagbar">${flagged} rall${flagged === 1 ? 'y' : 'ies'} flagged for review${errs ? `, ${errs} consistency issue${errs === 1 ? '' : 's'}` : ''}. <a class="rv-btn" href="#review-${esc(m.id)}">Review them</a></div>` : ''}
   </div></div>
@@ -628,15 +633,15 @@ function matchView(id) {
     <section><h2>Rally Progression</h2><p class="lead">${PROG_NOTE} Click any number to see those shots, with the video.</p>
       ${(() => {
         const pr = matchProgression(rm, g == null ? null : (gi) => gi === g);
-        const rows = [...['A', 'B'].map((t) => ({ label: teamNames(m, t), x: { prog: pr.teams[t], who: `team:${t}`, mid: m.id }, attrs: `class="${t === 'B' ? 'grpend' : ''}"` })),
+        const rows = [...[L, R].map((t) => ({ label: teamNames(m, t), x: { prog: pr.teams[t], who: `team:${t}`, mid: m.id }, attrs: `class="${t === R ? 'grpend' : ''}"` })),
           ...players.map((q) => ({ label: `${photo(q, 'sm')}${plink(q)}`, x: { prog: pr.players[q], who: q, mid: m.id } }))];
         return `<h3>Serving</h3>${gtable(progCols('serve'), rows, { first: '' })}<h3>Returning</h3>${gtable(progCols('return'), rows, { first: '' })}`;
       })()}</section>
     <section><h2>How Rallies Were Won</h2><p class="lead">Rallies won by each team, by the last good shot. Shot 1 is an ace and shot 3 is the 3rd shot.</p>
-      <div class="grid2"><div><h3>${teamNames(m, 'A')}</h3>${lgsBars('A')}</div><div><h3>${teamNames(m, 'B')}</h3>${lgsBars('B')}</div></div></section>
+      <div class="grid2"><div><h3>${teamNames(m, L)}</h3>${lgsBars(L)}</div><div><h3>${teamNames(m, R)}</h3>${lgsBars(R)}</div></div></section>
     <section><h2>Rallies</h2><p class="lead">${rallies.length} rallies. Open one for its shots, issues and a jump to the video.</p>
       <div>${rallies.map(rallyRow).join('')}</div></section>
-    <section><h2>Delete match</h2><p class="lead">Removes the match from the app. The next notebook run moves its files to Pickleball/Deleted in your Drive, so nothing is lost. To process the video again, move it from Processed back to Inbox and add the match again.</p><p>${delControl(m.id, 'match')}</p></section>
+    <section><h2>Delete match</h2><p class="lead">Removes the match from the app. Its files move to Pickleball/Deleted in your Drive the next time a video is processed, so nothing is lost.</p><p>${delControl(m.id, 'match')}</p></section>
   </div></div>`;
 }
 
@@ -672,6 +677,7 @@ function circle(pid) {
   const byName = (ids) => [...ids].map((q) => DB.players.get(q) ?? { id: q, name: q }).sort((x, y) => x.name.localeCompare(y.name));
   return { mates: byName(mates), opps: byName(opps) };
 }
+const videoName = (m) => (m.video?.fileName ? `<span class="fname">${esc(m.video.fileName)}</span>` : '<span class="dim">–</span>');
 function matchesView() {
   const f = ui.matchFilter;
   const P = f.player || '';
@@ -691,22 +697,23 @@ function matchesView() {
   const allPlayers = [...DB.players.values()].filter((p) => DB.matches.some((m) => teamOf(m, p.id))).sort((x, y) => x.name.localeCompare(y.name));
   const body = rows.map((m) => {
     const rm = DB.rm.get(m.id);
-    // With a player picked, show the match from their side; otherwise winners first.
-    const t = P ? teamOf(m, P) : (matchWinner(rm) ?? 'A');
-    const w = matchWinner(rm) === t;
+    const [L, R] = teamOrder(m);
+    const win = matchWinner(rm);
+    const w = P && win === teamOf(m, P);
+    const team = (t) => teamNames(m, t) + (!P && win === t ? ' <span class="pill w">Won</span>' : '');
     const nR = rm.games.reduce((s, g) => s + g.rallies.length, 0);
     const nF = rm.games.reduce((s, g) => s + g.rallies.filter((e) => e.rally.review?.flagged).length, 0);
     const res = P ? `<span class="pill ${w ? 'w' : 'l'}">${w ? 'Won' : 'Lost'}</span>` : '';
-    return tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, teamNames(m, t), teamNames(m, other(t)), n(scoresFor(rm, t)), ...(P ? [res] : []), n(nR), n(nF || '')], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
+    return tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, team(L), team(R), n(scoresFor(rm, L)), ...(P ? [res] : []), n(nR), n(nF || ''), esc(m.id), videoName(m)], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
   });
-  const head = P ? ['Date', 'Where', `${nm(P)}'s team`, 'Opponents', N('Games'), 'Result', N('Rallies'), N('Flagged')] : ['Date', 'Where', 'Winners', 'Losers', N('Games'), N('Rallies'), N('Flagged')];
+  const head = ['Date', 'Where', 'Served First', 'Received First', N('Games'), ...(P ? ['Result'] : []), N('Rallies'), N('Flagged'), 'Match ID', 'Video File'];
   return `<div class="band"><div class="wrap"><h1>Matches</h1>
     <div class="filters" style="margin-top:14px">${sel('player', 'Player', allPlayers)}${sel('partner', 'With partner', mates, !P)}${sel('opponent', 'Against opponent', opps, !P)}
       ${P ? `<label>Result<select data-mf="result"><option value="">Any</option><option value="W"${f.result === 'W' ? ' selected' : ''}>Won</option><option value="L"${f.result === 'L' ? ' selected' : ''}>Lost</option></select></label>` : ''}
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
       ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
-    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Camera-side team', 'Far-side team', 'Video', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, teamNames(m, 'A'), teamNames(m, 'B'), (m.video ? esc(m.video.fileName) : '<span class="dim">not picked yet</span>') + (m.reprocess ? '<br><span class="dim">processing again</span>' : ''), m.reprocess ? `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> <button class="mini" data-cancelre="${esc(m.id)}">Cancel</button>` : `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
+    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Served First', 'Received First', 'Match ID', 'Video File', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, ...teamOrder(m).map((t) => teamNames(m, t)), esc(m.id), (m.video?.fileName ? videoName(m) : '<span class="dim">not picked yet</span>') + (m.reprocess ? '<br><span class="dim">processing again</span>' : ''), m.reprocess ? `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> <button class="mini" data-cancelre="${esc(m.id)}">Cancel</button>` : `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
     ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
@@ -1322,7 +1329,7 @@ function reviewView() {
   if (!rm) return '<div class="band wrap empty">Nothing to review.</div>';
   const m = rm.match;
   const left = rm.games.flatMap((gm) => gm.rallies).filter((e) => needsReview(rm, e)).length;
-  const head = `<div class="band board slim"><div class="wrap"><h1>Review rallies <span class="meta">${fmtDate(m)} · ${teamNames(m, 'A')} vs ${teamNames(m, 'B')}</span></h1>
+  const head = `<div class="band board slim"><div class="wrap"><h1>Review rallies <span class="meta">${fmtDate(m)} · ${teamOrder(m).map((t) => teamNames(m, t)).join(' vs ')}</span></h1>
     <p class="meta">${left} still need a look. ${DB.backend?.kind === 'drive' ? 'Fixes save to your Google Drive.' : 'Fixes save in this browser until you connect Google Drive.'}</p></div></div>`;
   if (!R.queue.length || !R.draft) {
     return `${head}<div class="band wrap"><p class="empty">${R.note ? `${esc(R.note)} ` : ''}All flagged rallies in this match are reviewed.</p><p><a href="#match-${esc(m.id)}">Back to the match</a></p>${tools(m)}</div>`;
@@ -1358,7 +1365,7 @@ function reviewView() {
     return `<div class="shot1${x.lastGoodShot === n ? ' lgs' : ''}">${s.t != null
       ? `<button class="jump sjump sn num" data-t="${Number(s.t)}" data-lead="1.5" title="Play the video from just before ${what}">▶ ${lbl}</button><span class="st dim num">${mt(s.t)}</span>`
       : `<span class="sn num">${lbl}</span><span class="st dim num"></span>`}
-      <span class="sg"><i class="gl">Hitter</i>${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${teamOf(m, p)}`, nm(p))).join('')}</span>
+      <span class="sg"><i class="gl">Hitter</i>${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${spot(m, p)}`, nm(p))).join('')}</span>
       <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t, '', TYPE_NAME[t])).join('')}</span>
       <span class="sg"><i class="gl">Wing</i>${tog('wing', i, s.wing, 'forehand', 'backhand', 'F', 'B', 'Forehand', 'Backhand')}</span>
       <span class="sg"><i class="gl">Court</i>${tog('side', i, s.courtSide, 'left', 'right', 'L', 'R', 'Left court (left of partner)', 'Right court (right of partner)')}</span>
@@ -1385,9 +1392,9 @@ function reviewView() {
         <section><h2>How it ended</h2>
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
-        ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${[...m.teams.A, ...m.teams.B].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${teamOf(m, p)}`)).join('')}</div>`}
+        ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${teamOrder(m).flatMap((t) => m.teams[t]).map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${spot(m, p)}`)).join('')}</div>`}
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>
-          ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${teamOf(m, p)}`)).join('')}</div>` : ''}` : ''}
+          ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${spot(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
         ${(e.type === 'error' && x.lastGoodShot >= 1 && shots.length === x.lastGoodShot + 1 && shots[x.lastGoodShot - 1]?.hitter) || e.forced ? `<h3>Forced</h3><div class="chips">${chip('data-act="forced"', e.forced ? `Forced: ${nm(e.touch?.hitter)} got a paddle on a great shot (a winner, no error)` : `Forced: ${nm(shots[x.lastGoodShot].hitter)} got a paddle on a great shot by ${nm(shots[x.lastGoodShot - 1].hitter)}, so count it as a winner, not an error`, !!e.forced)}</div>` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
@@ -1410,7 +1417,7 @@ function tools(m) {
     <label class="check"><input type="checkbox" data-learn="1"${m.learn === false ? '' : ' checked'}> Use this match's corrections to tune the system (untick for test clips or unusual videos)</label>
     ${endsSection(m)}
     <h3>Partners mixed up?</h3><p class="lead">If the video swapped two partners for the whole match (every shot of one credited to the other), swap them here. It changes every rally of this match, and tapping it again swaps them back.</p>
-    <p>${['A', 'B'].map((t) => `<button class="jump" data-act="swap" data-v="${t}">Swap ${nm(m.teams[t][0])} and ${nm(m.teams[t][1])}</button>`).join(' ')}</p>
+    <p>${teamOrder(m).map((t) => `<button class="jump" data-act="swap" data-v="${t}">Swap ${nm(m.teams[t][0])} and ${nm(m.teams[t][1])}</button>`).join(' ')}</p>
     <button class="jump" data-act="copy">Copy the corrected match file</button> ${m.edited ? '<button class="jump" data-act="discard">Discard all corrections</button>' : ''}<span id="copyNote" class="dim"></span></section>`;
 }
 // Where the teams changed ends. The processing worked these out from the setup's rule; fixing them here asks the
@@ -1433,10 +1440,10 @@ function endsSection(m) {
   }).join('');
   const changed = R.ends && JSON.stringify([...R.ends].sort((a, b) => a - b)) !== JSON.stringify(endsSwitchList(m).sort((a, b) => a - b));
   const drive = DB.backend?.kind === 'drive';
-  return `<h3>Teams changed ends?</h3><p class="lead">${m.endSwitches?.length ? `The processing has the teams changing ends ${m.endSwitches.length === 1 ? 'once' : `${m.endSwitches.length} times`}${m.endSwitchesFrom === 'review' ? ', where you marked' : ''}.` : 'The processing has the teams on the same ends for the whole video.'} If that's wrong, mark where they really switched. The next notebook run then scores the whole match again (in seconds, no video needed). Any other fixes you made to this match are set aside then, so do this first.</p>
-    ${m.rescore?.requested && !changed ? `<p class="flag">Waiting for the notebook: the next run re-scores this match with ${m.rescore.endSwitches.length ? `${m.rescore.endSwitches.length} change${m.rescore.endSwitches.length > 1 ? 's' : ''} of ends` : 'no changes of ends'}. <button class="mini" data-act="endscancel">Cancel</button></p>` : ''}
+  return `<h3>Teams changed ends?</h3><p class="lead">${m.endSwitches?.length ? `The processing has the teams changing ends ${m.endSwitches.length === 1 ? 'once' : `${m.endSwitches.length} times`}${m.endSwitchesFrom === 'review' ? ', where you marked' : ''}.` : 'The processing has the teams on the same ends for the whole video.'} If that's wrong, mark where they really switched. The whole match is then scored again automatically, usually within about 15 minutes. Any other fixes you made to this match are set aside then, so do this first.</p>
+    ${m.rescore?.requested && !changed ? `<p class="flag">Waiting to be re-scored with ${m.rescore.endSwitches.length ? `${m.rescore.endSwitches.length} change${m.rescore.endSwitches.length > 1 ? 's' : ''} of ends` : 'no changes of ends'}. <button class="mini" data-act="endscancel">Cancel</button></p>` : ''}
     ${rows}
-    ${changed ? `<p>${drive ? '<button class="primary" data-act="endssave">Re-score with these changes</button>' : '<span class="dim">Connect Google Drive to send this to the notebook.</span>'} <button class="jump" data-act="endsundo">Undo</button></p>` : ''}`;
+    ${changed ? `<p>${drive ? '<button class="primary" data-act="endssave">Re-score with these changes</button>' : '<span class="dim">Connect Google Drive to save this.</span>'} <button class="jump" data-act="endsundo">Undo</button></p>` : ''}`;
 }
 function endsInput(t) {
   const R = ui.review;
@@ -1760,7 +1767,7 @@ function setupView() {
   if (S.saved) {
     return `<div class="band board"><div class="wrap"><h1>${S.editId ? 'Changes saved' : 'Match saved'}</h1></div></div><div class="band"><div class="wrap form">
       <p><b>${esc(S.saved.id)}</b> is waiting for its video to be processed. It shows at the top of the match list until then.</p>
-      ${S.saved.reprocess ? '<p>Run the Colab notebook. It takes the video from Pickleball/Processed (or the Inbox, if you put it back there) and replaces this match\'s results.</p>' : `<p>Next, share the video to the <b>Pickleball/Inbox</b> folder with the Google Drive app${S.saved.video ? ` (the file is ${esc(S.saved.video.fileName)})` : ''}. Then run the Colab notebook, and this match fills in.</p>`}
+      ${S.saved.reprocess ? '<p>There\'s nothing else to do. The video is processed again automatically, and the new results replace this match\'s current ones.</p>' : `<p>Next, share the video to the <b>Pickleball/Inbox</b> folder with the Google Drive app${S.saved.video ? ` (the file is ${esc(S.saved.video.fileName)})` : ''}. Processing starts on its own, usually within about 15 minutes of the upload finishing, and this match fills in when it's done.</p>`}
       <p><button class="jump" data-su="copy">Copy the setup file</button> <span id="copyNote" class="dim"></span></p>
       <p><button class="primary" data-su="another">Set up another match</button> <a class="jump" href="#matches">Go to matches</a></p></div></div>`;
   }
@@ -1778,7 +1785,7 @@ function setupView() {
   const recv = serverTeam ? S.slots[other(serverTeam)] : [];
   const courts = [...DB.courts].sort((a, b) => a.name.localeCompare(b.name));
   const shirtClash = (() => { const c = chosen.map((p) => S.shirts[p]).filter(Boolean); return c.length !== new Set(c).size; })();
-  return `<div class="band board"><div class="wrap"><h1>${S.reprocess ? `Process match ${esc(S.editId)} again` : S.editId ? `Edit match ${esc(S.editId)}` : 'Add a match'}</h1>${S.reprocess ? '<p class="meta" style="margin-top:8px">Check the details, add the court corners if they are missing, and save. The next notebook run processes the video again from Processed/. The current results stay until then; your review fixes for this match are set aside, because the rallies will change.</p>' : ''}<p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
+  return `<div class="band board"><div class="wrap"><h1>${S.reprocess ? `Process match ${esc(S.editId)} again` : S.editId ? `Edit match ${esc(S.editId)}` : 'Add a match'}</h1>${S.reprocess ? '<p class="meta" style="margin-top:8px">Check the details, add the court corners if they are missing, and save. The video is then processed again automatically. The current results stay until then; your review fixes for this match are set aside, because the rallies will change.</p>' : ''}<p class="meta" style="margin-top:8px">Fill this in after you record. It tells the video processing who is who.</p></div></div>
   <div class="band"><div class="wrap">${adminTabs('admin-match')}<div class="form">
     ${S.reprocess ? `<section><h2>Video</h2><p>${S.video?.fileName ? esc(S.video.fileName) : 'This match\'s video'} is already in your Drive. The frame for the court corners below comes from the copy there, so there's nothing to pick here.</p></section>` : `<section><h2>Video</h2>
       <label class="file">Pick the video from your phone<input type="file" accept="video/*" data-s="video"></label>
@@ -1988,7 +1995,7 @@ function adminHome() {
 function learningSection() {
   const M = DB.model;
   const head = '<section style="margin-top:28px"><h2>Learning From Your Corrections</h2>';
-  if (!M) return `${head}<p class="lead">Each time the notebook runs, it compares the matches you reviewed with what it had guessed, and tunes itself. Nothing reviewed yet.</p></section>`;
+  if (!M) return `${head}<p class="lead">Each time a video is processed, the app compares the matches you reviewed with what it had guessed, and tunes itself. Nothing reviewed yet.</p></section>`;
   const v = (x) => n(x == null ? '–' : `${x}%`);
   const rows = M.report.matches.map((m) => tr([esc(m.id), n(m.reviewedRallies), v(m.winnerRightPct), v(m.shotCountRightPct), v(m.hittersRightPct), v(m.thirdShotTypeRightPct)]));
   const LBL = { rise_db: 'Paddle-sound loudness (dB)', drive_max_gap: 'Drive: next hit within (s)', drop_min_gap: 'Drop: next hit after (s)', lob_min_gap: 'Lob: next hit after (s)', dink_min_gap: 'Dink: gaps at least (s)', q_server_side: 'Server-side reading accuracy', q_server_id: 'Server reading accuracy' };
