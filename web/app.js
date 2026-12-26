@@ -677,7 +677,12 @@ function circle(pid) {
   const byName = (ids) => [...ids].map((q) => DB.players.get(q) ?? { id: q, name: q }).sort((x, y) => x.name.localeCompare(y.name));
   return { mates: byName(mates), opps: byName(opps) };
 }
-const videoName = (m) => (m.video?.fileName ? `<span class="fname">${esc(m.video.fileName)}</span>` : '<span class="dim">–</span>');
+// Date and Where cells, two short lines each: 12/19/26 over the time, the court over In/Out and temperature.
+const fmtSlash = (iso) => { const [y, mo, d] = String(iso ?? '').split('-'); return d ? `${+mo}/${+d}/${y.slice(2)}` : ''; };
+const inOut = (m) => ({ indoor: 'In', outdoor: 'Out' }[m.venue?.setting] ?? '');
+const whenWhere = (m) => [`<span class="nw">${fmtSlash(m.date)}</span><br><span class="dim nw">${fmtTime(m.startTime)}</span>`,
+  `<span class="nw court" title="${where(m)}">${where(m)}</span><br><span class="dim">${[inOut(m), m.temperatureF != null ? `${esc(m.temperatureF)}°F` : ''].filter(Boolean).join(' · ')}</span>`];
+const videoName = (m) => (m.video?.fileName ? `<span class="fname" title="${esc(m.video.fileName)}">${esc(m.video.fileName)}</span>` : '<span class="dim">–</span>');
 function matchesView() {
   const f = ui.matchFilter;
   const P = f.player || '';
@@ -697,24 +702,24 @@ function matchesView() {
   const allPlayers = [...DB.players.values()].filter((p) => DB.matches.some((m) => teamOf(m, p.id))).sort((x, y) => x.name.localeCompare(y.name));
   const body = rows.map((m) => {
     const rm = DB.rm.get(m.id);
-    const [L, R] = teamOrder(m);
+    // Winners first; with a player picked, the match from their side. Scores follow the team listed first.
     const win = matchWinner(rm);
-    const w = P && win === teamOf(m, P);
-    const team = (t) => teamNames(m, t) + (!P && win === t ? ' <span class="pill w">Won</span>' : '');
+    const t = P ? teamOf(m, P) : (win ?? teamOrder(m)[0]);
+    const w = win === t;
     const nR = rm.games.reduce((s, g) => s + g.rallies.length, 0);
     const nF = rm.games.reduce((s, g) => s + g.rallies.filter((e) => e.rally.review?.flagged).length, 0);
     const res = P ? `<span class="pill ${w ? 'w' : 'l'}">${w ? 'Won' : 'Lost'}</span>` : '';
-    return tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}</span>`, team(L), team(R), n(scoresFor(rm, L)), ...(P ? [res] : []), n(nR), n(nF || ''), esc(m.id), videoName(m)], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
+    return tr([...whenWhere(m), teamNames(m, t), teamNames(m, other(t)), n(`<span class="nw">${scoresFor(rm, t)}</span>${win ? '' : '<br><span class="dim">No winner</span>'}`), ...(P ? [res] : []), n(nR), n(nF || ''), esc(m.id), videoName(m)], `class="go" data-href="#match-${esc(m.id)}" tabindex="0"`);
   });
-  const head = ['Date', 'Where', 'Served First', 'Received First', N('Games'), ...(P ? ['Result'] : []), N('Rallies'), N('Flagged'), 'Match ID', 'Video File'];
+  const head = ['Date', 'Where', ...(P ? [`${nm(P)}'s team`, 'Opponents'] : ['Winners', 'Losers']), N('Games'), ...(P ? ['Result'] : []), N('Rallies'), N('Flagged'), 'Match ID', 'Video File'];
   return `<div class="band"><div class="wrap"><h1>Matches</h1>
     <div class="filters" style="margin-top:14px">${sel('player', 'Player', allPlayers)}${sel('partner', 'With partner', mates, !P)}${sel('opponent', 'Against opponent', opps, !P)}
       ${P ? `<label>Result<select data-mf="result"><option value="">Any</option><option value="W"${f.result === 'W' ? ' selected' : ''}>Won</option><option value="L"${f.result === 'L' ? ' selected' : ''}>Lost</option></select></label>` : ''}
       <label>Setting<select data-mf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label>
       <label>From<input type="date" data-mf="from" value="${esc(f.from ?? '')}"></label><label>To<input type="date" data-mf="to" value="${esc(f.to ?? '')}"></label>
       ${Object.values(f).some(Boolean) ? '<button class="mini" data-clearmf="1">Clear filters</button>' : ''}</div>
-    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Served First', 'Received First', 'Match ID', 'Video File', ''], DB.pending.map((m) => tr([`${fmtShort(m.date)}<br><span class="dim">${fmtTime(m.startTime)}</span>`, `${where(m)}<br><span class="dim">${setting(m)}</span>`, ...teamOrder(m).map((t) => teamNames(m, t)), esc(m.id), (m.video?.fileName ? videoName(m) : '<span class="dim">not picked yet</span>') + (m.reprocess ? '<br><span class="dim">processing again</span>' : ''), m.reprocess ? `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> <button class="mini" data-cancelre="${esc(m.id)}">Cancel</button>` : `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack')}<h2 style="margin-top:28px">Processed</h2>` : ''}
-    ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack')}` : '<p class="empty">No matches fit these filters.</p>'}
+    ${DB.pending.length ? `<h2>Waiting for video processing</h2>${table(['Date', 'Where', 'Served First', 'Received First', 'Match ID', 'Video File', ''], DB.pending.map((m) => tr([...whenWhere(m), ...teamOrder(m).map((t) => teamNames(m, t)), esc(m.id), (m.video?.fileName ? videoName(m) : '<span class="dim">not picked yet</span>') + (m.reprocess ? '<br><span class="dim">processing again</span>' : ''), m.reprocess ? `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> <button class="mini" data-cancelre="${esc(m.id)}">Cancel</button>` : `<button class="mini" data-editsetup="${esc(m.id)}">Edit</button> ${delControl(m.id, 'setup')}`])), 'stack mlist')}<h2 style="margin-top:28px">Processed</h2>` : ''}
+    ${rows.length ? `<p class="lead">${rows.length} match${rows.length === 1 ? '' : 'es'}</p>${table(head, body, 'stack mlist')}` : '<p class="empty">No matches fit these filters.</p>'}
   </div></div>`;
 }
 
