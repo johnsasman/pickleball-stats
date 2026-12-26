@@ -320,7 +320,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 vis_probs = vis
                             vis = vis is not None
                             before = len(clips)
-                            from .serve import extend, in_point_probs, load_in_point_model, prune, rejoin, second_look
+                            from .serve import drop_lone, extend, in_point_probs, load_in_point_model, prune, rejoin, second_look
                             sp = serve_probs(pops, (vis and load_serve_model(vis=True)) or smodel)
                             imodel = (vis and load_in_point_model(vis=True)) or load_in_point_model()
                             ip = in_point_probs(pops, imodel) if imodel else None
@@ -338,6 +338,10 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             clips, n_j = rejoin(clips, rp=rp)
                             if n_j:
                                 log(f"Joined {n_j} lone serves to the rally right after them", logf)
+                            if vis:
+                                clips, n_l = drop_lone(clips, sp)
+                                if n_l:
+                                    log(f"Dropped {n_l} lone sounds that didn't look like a serve", logf)
                         except Exception as e:  # keep the rallies found so far
                             log(f"  pose serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "

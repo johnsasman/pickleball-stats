@@ -174,6 +174,9 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(n, 1)  # 30.0 -> 31.5 is 1.5 s: a serve fault, then the next serve
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[10.0, 10.5, 11.7, 13.0], [30.0], [31.5, 32.8]])
         self.assertEqual(out[0]["tStart"], 8.5)
+        from pipeline.serve import drop_lone
+        kept, n = drop_lone(out, {10.0: 0.9, 30.0: 0.1, 31.5: 0.9})
+        self.assertEqual((n, [c["pops"][0]["t"] for c in kept]), (1, [10.0, 31.5]))
 
     def test_visual_timeline_readings_and_sound_inputs(self):
         from pipeline import timeline as TL

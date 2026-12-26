@@ -237,6 +237,16 @@ def rejoin(clips: list[dict], gap: float = REJOIN_GAP, rp=None) -> tuple[list[di
     return out, n
 
 
+LONE_MIN = 0.4  # a rally of one sound is kept only when that sound is at least this likely to be a serve
+
+
+def drop_lone(clips: list[dict], serve_p: dict) -> tuple[list[dict], int]:
+    """Drop one-sound rallies whose sound doesn't look like a serve (Dec 26: a stray sound between points became a
+    made-up serve fault and threw off the score for the rest of the game). Returns (clips, rallies dropped)."""
+    out = [c for c in clips if len(c["pops"]) > 1 or serve_p.get(c["pops"][0]["t"], 1.0) >= LONE_MIN]
+    return out, len(clips) - len(out)
+
+
 # Second look (Dec 24): each sound's serve and in-point chances are worked out again from its own readings plus its
 # neighbours' first-look chances (a serve is followed by sounds that are in the point; sounds between points come in
 # loose clusters). Models: models/serve_ctx.json and models/in_point_ctx.json, made by tools/train_second_look.py.
