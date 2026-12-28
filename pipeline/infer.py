@@ -46,8 +46,8 @@ class InferParams:
     q_land_none: float = 0.30
     # Who hit each shot from each sound's ball direction plus back and forth (shot_teams; Dec 25).
     use_hit_side: bool = True
-    q_hit_side: float = 0.70   # how often a sound's ball direction names the right side
-    p_side_slip: float = 0.10  # chance the next sound is from the same side (a stray or missed sound)
+    q_hit_side: float = 0.85   # how far to trust who swung at each sound (right on 91% of 176 tagged real hits; 0.70 until Dec 27)
+    p_side_slip: float = 0.20  # chance the next sound is from the same side (a stray or missed sound; 0.10 until Dec 27)
     last_alternates: bool = False
 
 
