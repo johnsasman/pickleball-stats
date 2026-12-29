@@ -46,6 +46,8 @@ class InferParams:
     q_land_none: float = 0.30
     # Who hit each shot from each sound's ball direction plus back and forth (shot_teams; Dec 25).
     use_hit_side: bool = True
+    q_ball_side: float = 0.95  # the same when the side comes from following the ball (hits.py), and its same-side-twice chance
+    p_ball_slip: float = 0.05
     q_hit_side: float = 0.85   # how far to trust who swung at each sound (right on 91% of 176 tagged real hits; 0.70 until Dec 27)
     p_side_slip: float = 0.20  # chance the next sound is from the same side (a stray or missed sound; 0.10 until Dec 27)
     last_alternates: bool = False
@@ -95,7 +97,7 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
     if not p.use_hit_side or not any(seen[1:n]):
         return [serving if k % 2 else receiving for k in range(1, n + 1)]
     other = {serving: receiving, receiving: serving}
-    q, eps = p.q_hit_side, p.p_side_slip
+    q, eps = (p.q_ball_side, p.p_ball_slip) if obs.get("hitSideFrom") == "ball" else (p.q_hit_side, p.p_side_slip)
     V = {serving: 0.0, receiving: -1e9}
     back = []
     for k in range(1, n):
