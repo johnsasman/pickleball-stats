@@ -148,3 +148,39 @@ class Settings(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Serves(unittest.TestCase):
+    def setUp(self):
+        from pipeline.rallies import RallyParams
+        self.rp = RallyParams()
+
+    def clip(self, ts):
+        return {"tStart": 0, "tEnd": 0, "pops": [{"t": t} for t in ts]}
+
+    def test_start_moves_from_a_tap_to_the_serve(self):
+        from pipeline.serves import choose
+        out, moved, split = choose([self.clip([10.0, 11.0, 12.2, 13.4])], {10.0: 0.1, 11.0: 0.8}, self.rp)
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[11.0, 12.2, 13.4]])
+        self.assertEqual((moved, split), (1, 0))
+
+    def test_close_call_keeps_the_start(self):
+        from pipeline.serves import choose
+        out, moved, _ = choose([self.clip([10.0, 11.0, 12.2])], {10.0: 0.55, 11.0: 0.6}, self.rp)
+        self.assertEqual(moved, 0)
+        self.assertEqual(len(out[0]["pops"]), 3)
+
+    def test_next_point_split_off(self):
+        from pipeline.serves import choose
+        out, _, split = choose([self.clip([10.0, 11.2, 12.3, 16.0, 17.3])], {10.0: 0.9, 16.0: 0.85, 11.2: 0.4}, self.rp)
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[10.0, 11.2, 12.3], [16.0, 17.3]])
+        self.assertEqual(split, 1)
+
+    def test_model_reads_features(self):
+        from pipeline import serves
+        model = serves.load_model()
+        self.assertIsNotNone(model)
+        pops = [{"t": 1.0 + k, "db": -30.0, "pose": []} for k in range(3)]
+        p = serves.chances(model, serves.features(pops, [], H))
+        self.assertEqual(len(p), 3)
+        self.assertTrue(all(0 <= v <= 1 for v in p.values()))

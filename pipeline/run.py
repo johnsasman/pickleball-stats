@@ -353,6 +353,16 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             log(f"Followed the ball through each rally: dropped {n_gone} sounds that weren't hits, put back {n_new} hits", logf)
                     except Exception as e:  # keep every sound, as before
                         log(f"  ball following failed ({type(e).__name__}: {e}); keeping all the sounds", logf)
+                    try:  # which sound is the serve: players set up to serve and return, and where the ball goes
+                        from . import serves
+                        cmodel = serves.load_model()
+                        if cmodel and ball_frames and any(p.get("pose") for p in pops):
+                            from .hits import wrists
+                            sp_c = serves.chances(cmodel, serves.features(pops, ball_frames, va.H, wrists(pops)))
+                            clips, n_m, n_sp = serves.choose(clips, sp_c, rp)
+                            log(f"Serve check (players' set-up and the ball): moved {n_m} rally starts to the serve, split {n_sp} rallies at a serve", logf)
+                    except Exception as e:  # keep the rallies as found
+                        log(f"  serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
                         f"{sum(bool(p.get('formation')) for p in pops)} came with players in serve formation", logf)
                 except Exception as e:  # never fail a match over it: fall back to the rhythm of the sounds
