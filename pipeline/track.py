@@ -4,8 +4,7 @@ The detector offers a few spots per frame, and its best one is often a ball on a
 one spot per frame so that the whole path makes sense: a ball keeps its speed and direction except at a sound, doesn't
 sit still, and stays near our court. fill() then works out the frames in between, where the net or a player hides the
 ball, from the path on both sides. On John's 115 tapped balls (moments around hits, 6 games) the detector's best spot
-was right 85 times and this path 112 times (the sideline rule was added after looking at the misses, so expect a
-little less on a new game).
+was right 85 times and this path 114 times (rules were added after looking at the misses, so expect less on a new game).
 """
 from __future__ import annotations
 
@@ -18,8 +17,14 @@ GAP = 45           # longest stretch bridged, in frames (0.75 s at 60 fps)
 MISS = 0.35        # cost of a frame without a spot (halved, at most 20 frames' worth)
 TURN, TURN_SOUND = 5.0, 1.5  # most a sharp turn can cost: anywhere, and at a sound
 BEND = 2.5         # cost of bending more than gravity and jitter explain
+DRAG = 0.1         # share of its speed a ball may lose per frame (a hard hit slows fast in the picture as it flies away)
+SPEEDUP = 0.03     # the same for gaining speed: only a swinging paddle does that
 SLOW_PX = 1.5      # a spot moving less than this per frame looks like something lying around
 STILL = 2.0        # cost of a spot that something occupies for seconds
+ONE_ARC, ARC_SOUND = 8, 3  # px a single flight may miss the path by when it bridges a gap: anywhere, and at a sound...
+REACH = 0.33       # ...with a wrist this close to it (player heights), when somebody may have hit it
+PERSPECTIVE = 0.3  # how weakly a single flight is held towards no perspective
+ISLAND = 40        # px (near side) a lone spot in a gap may sit off the joined-up path
 OUTSIDE = 1.0      # cost of being 10+ ft outside the sidelines (grows from 5 ft)
 SOUND_LAG = 0.06   # a sound is heard this long after the picture shows it
 
@@ -61,40 +66,46 @@ def follow(frames: list[dict], H, sounds: list[float]) -> dict[int, tuple[float,
     snd = np.array([(s - SOUND_LAG - t0) * 60 for s in sounds])
     first = np.searchsorted(F, F, "left")
     size = np.maximum(scale(X[:, 1]), 0.25)
-    # best[j][q]: best path whose last step is prev[j][q] -> j
-    best, prev, back = [None] * n, [None] * n, [None] * n
+    lo = np.searchsorted(F, F - GAP)
+    K = int((first - lo).max())
+    if K < 1:
+        return {}
+    # row j, column q: the step from spot lo[j] + q to spot j: the best path ending with it, and that step's speed
+    best = np.full((n, K), -np.inf)
+    back = np.full((n, K), -1)
+    V, D = np.zeros((n, K, 2)), np.ones((n, K))
+    SP = np.zeros((n, K))
     for j in range(n):
-        pre = np.arange(np.searchsorted(F, F[j] - GAP), first[j])
+        m = first[j] - lo[j]
+        if m < 1:
+            continue
+        pre = np.arange(lo[j], first[j])
         dt = (F[j] - F[pre]).astype(float)
         v = (X[j] - X[pre]) / dt[:, None]
         sp = np.hypot(v[:, 0], v[:, 1])
-        ok = sp < 130 * np.maximum(size[pre], size[j]) + 5
-        pre, dt, v, sp = pre[ok], dt[ok], v[ok], sp[ok]
         e = w[j] - MISS * np.minimum(dt - 1, 20) * 0.5 - np.clip(1 - sp / SLOW_PX, 0, 1)
-        b, bk = np.empty(len(pre)), np.full(len(pre), -1)
-        for q, i in enumerate(pre):
-            b[q] = w[i] + e[q] - 3.0  # the path starts here
-            ii = prev[i]
-            if not len(ii):
-                continue
-            di = F[i] - F[ii]
-            vi = (X[i] - X[ii]) / di[:, None]
-            dv = np.hypot(vi[:, 0] - v[q, 0], vi[:, 1] - v[q, 1])
-            allow = 1.5 / np.minimum(dt[q], di) + 0.9 * size[i] * (dt[q] + di) / 2
-            near = len(snd) and np.abs(snd - F[i]).min() < 4.2 + dt[q]
-            z = best[i] - np.minimum(BEND * np.maximum(0, dv / allow - 1), TURN_SOUND if near else TURN) + e[q]
-            k = int(np.argmax(z))
-            if z[k] > b[q]:
-                b[q], bk[q] = z[k], k
-        best[j], prev[j], back[j] = b, pre, bk
-    ends = [(best[j].max(), j) for j in range(n) if len(best[j])]
-    if not ends:
+        dv = np.hypot(V[pre, :, 0] - v[:, :1], V[pre, :, 1] - v[:, 1:])
+        h = (dt[:, None] + D[pre]) / 2
+        allow = 1.5 / np.minimum(dt[:, None], D[pre]) + 0.9 * size[pre, None] * h + np.minimum(h, 3) * np.where(sp[:, None] < SP[pre], DRAG * SP[pre], SPEEDUP * sp[:, None])
+        most = np.full(m, TURN)
+        if len(snd):
+            most[np.abs(snd[:, None] - F[pre]).min(0) < 4.2 + dt] = TURN_SOUND
+        z = best[pre] - np.minimum(BEND * np.maximum(0, dv / allow - 1), most[:, None])
+        k = z.argmax(1)
+        top = z[np.arange(m), k]
+        begin = w[pre] - 3.0  # the path starts here
+        go = top > begin
+        ok = sp < 130 * np.maximum(size[pre], size[j]) + 5
+        best[j, :m] = np.where(ok, np.where(go, top, begin) + e, -np.inf)
+        back[j, :m] = np.where(go, k, -1)
+        V[j, :m], D[j, :m], SP[j, :m] = v, dt, sp
+    j, k = np.unravel_index(int(best.argmax()), best.shape)
+    if not np.isfinite(best[j, k]):
         return {}
-    j = max(ends)[1]
-    k, path = int(np.argmax(best[j])), []
+    path = []
     while True:
         path.append(j)
-        i, k2 = prev[j][k], back[j][k]
+        i, k2 = lo[j] + k, back[j, k]
         if k2 < 0:
             path.append(i)
             break
@@ -120,47 +131,125 @@ def _curve(path, keys, q, step):
             return p
 
 
-def fill(path: dict, t0: float, sounds: list[float]) -> dict[int, tuple[float, float, bool]]:
+
+
+def _one_arc(path, keys, q, loose, tight, near):
+    """One flight through both sides of a gap, as a camera sees it (a parabola in perspective), when a single flight
+    fits both sides: nobody hit the ball in between. Returns a function of frames from the gap's start, or None."""
+    a = keys[q]
+    L = [f for f in keys[max(0, q - 11):q + 1] if a - f <= 14]
+    R = [f for f in keys[q + 1:q + 13] if f - keys[q + 1] <= 14]
+    L = L[-_straight(path, L[::-1]):]  # stop at a turn on either side
+    R = R[:_straight(path, R)]
+    if len(L) < 5 or len(R) < 5:
+        return None
+    d = (np.array(L + R, float) - a) / 10
+    xy = np.array([path[f] for f in L + R])
+    mid = xy.mean(0)
+    x, y = ((xy - mid) / 100).T
+    o, z = np.ones_like(d), np.zeros_like(d)
+    M = np.block([[np.stack([o, d, d * d, z, z, z, -x * d], 1)], [np.stack([z, z, z, o, d, d * d, -y * d], 1)]])
+    M = np.vstack([M, [0, 0, 0, 0, 0, 0, PERSPECTIVE]])  # weakly towards no perspective
+    c = np.linalg.lstsq(M, np.concatenate([x, y, [0]]), rcond=None)[0]
+
+    def at(f):
+        t = np.asarray(f, float) / 10
+        w = 1 + c[6] * t
+        return np.stack([(c[0] + c[1] * t + c[2] * t * t) / w, (c[3] + c[4] * t + c[5] * t * t) / w], -1) * 100 + mid
+
+    span = np.arange(L[0] - a, R[-1] - a + 1)
+    if (1 + c[6] * span / 10).min() < 0.3:
+        return None
+    # at a sound the ball may have been hit, unless every wrist was out of reach of this flight
+    hit = any(ws is None or any(math.dist(at(f), (wx, wy)) < REACH * h for wx, wy, h in ws) for f, ws in near)
+    if np.hypot(*(at(d * 10) - xy).T).max() > (tight if hit else loose):
+        return None
+    return at
+
+
+def _straight(path, fr):
+    """How many of these frames (going away from the gap) lie on one smooth curve."""
+    for n in range(len(fr), 4, -1):
+        d = np.array(fr[:n], float) - fr[0]
+        xy = np.array([path[f] for f in fr[:n]])
+        if max(np.abs(np.polyval(np.polyfit(d, xy[:, c], 2), d) - xy[:, c]).max() for c in (0, 1)) < 3:
+            return n
+    return min(len(fr), 4)
+
+
+def _bridge(path, keys, q, sounds):
+    """The frames between keys[q] and keys[q + 1] -> ({frame: (x, y)}, whether the paths on both sides join up).
+    sounds: [(frame, wrists at it or None)]."""
+    a, b = keys[q], keys[q + 1]
+    n = b - a
+    A, B = np.array(path[a]), np.array(path[b])
+    if n <= 4:
+        return {f: tuple(A + (B - A) * (f - a) / n) for f in range(a + 1, b)}, True
+    near = [(f - a, ws) for f, ws in sounds if a - 2 <= f <= b + 2]
+    one = _one_arc(path, keys, q, ONE_ARC, ARC_SOUND, near)
+    if one is not None:
+        return {a + i: tuple(one(i)) for i in range(1, n)}, True
+    pa, pb = _curve(path, keys, q, -1), _curve(path, keys, q + 1, 1)
+    s = np.arange(n + 1)
+    fa = np.stack([np.polyval(p, s) for p in pa], -1)
+    fb = np.stack([np.polyval(p, s - n) for p in pb], -1)
+    d = np.hypot(*(fa - fb).T)
+    # the meeting point must be reachable from both ends at about the ball's speed there
+    mids = (fa + fb) / 2
+    lim = lambda c: 1.5 * max(np.hypot(*(np.polyval(np.polyder(z), 0) for z in c)), 4)
+    jump = np.maximum(np.hypot(*(mids - A).T) - lim(pa) * np.maximum(s, 1), 0) + np.maximum(np.hypot(*(mids - B).T) - lim(pb) * np.maximum(n - s, 1), 0)
+    k = int(np.argmin(d + jump + (np.min([np.abs(s - x) for x, _ in near], 0) * 2.0 if near else 0)))
+    mid, meet = mids[k], d[k] <= 120 and jump[k] <= 40
+    if not near and np.hypot(*(mid - (A + B) / 2)) > np.hypot(*(B - A)) + 60:  # nobody hit it: no far detour
+        meet = False
+    if not meet:
+        mid = A + (B - A) * k / n
+    out = {}
+    for i in range(1, n):
+        if i <= k:
+            p = fa[i] + (mid - fa[k]) * i / max(k, 1) if meet else A + (mid - A) * i / max(k, 1)
+        else:
+            r = (n - i) / max(n - k, 1)
+            p = fb[i] + (mid - fb[k]) * r if meet else B + (mid - B) * r
+        out[a + i] = tuple(p)
+    return out, bool(meet)
+
+
+def drop_islands(path: dict, sounds) -> dict:
+    """Without any lone spot in the middle of a gap that sits well off where the paths on both sides join up: a paddle
+    swinging at a ball that can't be seen."""
+    keys = sorted(path)
+    q = 1
+    while q < len(keys) - 1:
+        f = keys[q]
+        if f - keys[q - 1] > 1 and keys[q + 1] - f > 1:
+            rest = keys[:q] + keys[q + 1:]
+            way, meet = _bridge(path, rest, q - 1, sounds)
+            if meet and math.dist(way[f], path[f]) > ISLAND * scale(path[f][1]):
+                keys = rest
+                continue
+        q += 1
+    return {f: path[f] for f in keys}
+
+
+def fill(path: dict, t0: float, sounds: list[float], wrists: dict | None = None) -> dict[int, tuple[float, float, bool]]:
     """{frame number: (x, y, seen)} for every frame from the path's first to its last. A gap follows the curves on
-    both sides to where they meet (at a sound, if one falls in the gap)."""
+    both sides to where they meet (at a sound, if one falls in the gap), or one single flight when that fits both sides.
+    wrists: {sound time: [(x, y, player height), ...]}."""
+    snd = [((t - SOUND_LAG - t0) * 60, (wrists or {}).get(t)) for t in sounds]
+    path = drop_islands(path, snd)
     keys = sorted(path)
     out = {k: (*path[k], True) for k in keys}
-    snd = [(s - SOUND_LAG - t0) * 60 for s in sounds]
     for q in range(len(keys) - 1):
-        a, b = keys[q], keys[q + 1]
-        n = b - a
-        A, B = np.array(path[a]), np.array(path[b])
-        if n < 2:
-            continue
-        if n <= 4:
-            for f in range(a + 1, b):
-                out[f] = (*(A + (B - A) * (f - a) / n), False)
-            continue
-        pa, pb = _curve(path, keys, q, -1), _curve(path, keys, q + 1, 1)
-        s = np.arange(n + 1)
-        fa = np.stack([np.polyval(p, s) for p in pa], -1)
-        fb = np.stack([np.polyval(p, s - n) for p in pb], -1)
-        d = np.hypot(*(fa - fb).T)
-        at = [x - a for x in snd if a - 2 <= x <= b + 2]
-        k = int(np.argmin(d + (np.min([np.abs(s - x) for x in at], 0) * 2.0 if at else 0)))
-        mid = (fa[k] + fb[k]) / 2
-        meet = d[k] <= 120 and np.hypot(*(mid - (A + B) / 2)) <= np.hypot(*(B - A)) + 60
-        if not meet:
-            mid = A + (B - A) * k / n
-        for i in range(1, n):
-            if i <= k:
-                p = fa[i] + (mid - fa[k]) * i / max(k, 1) if meet else A + (mid - A) * i / max(k, 1)
-            else:
-                r = (n - i) / max(n - k, 1)
-                p = fb[i] + (mid - fb[k]) * r if meet else B + (mid - B) * r
-            out[a + i] = (float(p[0]), float(p[1]), False)
+        if keys[q + 1] - keys[q] > 1:
+            out.update({f: (float(x), float(y), False) for f, (x, y) in _bridge(path, keys, q, snd)[0].items()})
     return out
 
 
-def ball_path(frames: list[dict], H, sounds: list[float], a: float, b: float) -> tuple[dict, float]:
+def ball_path(frames: list[dict], H, sounds: list[float], a: float, b: float, wrists: dict | None = None) -> tuple[dict, float]:
     """(the ball's path from second a to b, time of its frame 0)."""
     w = [f for f in frames if a <= f["t"] <= b]
     if not w:
         return {}, a
     s = [x for x in sounds if a - 1 <= x <= b + 1]
-    return fill(follow(w, H, s), w[0]["t"], s), w[0]["t"]
+    return fill(follow(w, H, s), w[0]["t"], s, wrists), w[0]["t"]

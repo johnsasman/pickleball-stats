@@ -104,6 +104,12 @@ def likeliest(ts: list[float], P) -> dict[int, str]:
     return out
 
 
+def wrists(sounds: list[dict]) -> dict:
+    """{sound time: [(x, y, player height), ...]} of the wrists seen at each sound."""
+    return {q["t"]: [(a[i], a[i + 1], max(a[2], 1)) for a in q["pose"][3].values() for i in WRISTS]
+            for q in sounds if len(q.get("pose") or []) > 3 and q["pose"][3]}
+
+
 def load_model() -> dict | None:
     return _load("hit_check.json")
 
@@ -116,10 +122,11 @@ def clean(clips: list[dict], pops: list[dict], frames: list[dict], H, model: dic
     rp = rp or RallyParams()
     ps = sorted(pops, key=lambda q: q["t"])
     ts = [q["t"] for q in ps]
+    reach = wrists(ps)
     out, gone, new = [], 0, 0
     for c in clips:
         a, b = c["pops"][0]["t"], c["pops"][-1]["t"]
-        path, t0 = ball_path(frames, H, ts, a - 0.6, b + 1.2)
+        path, t0 = ball_path(frames, H, ts, a - 0.6, b + 1.2, reach)
         g = [q for q in ps if a <= q["t"] <= b]
         if len(g) < 2 or len(path) < 6:
             out.append(c)
