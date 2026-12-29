@@ -323,17 +323,17 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             from .serve import drop_lone, extend, in_point_probs, load_in_point_model, prune, rejoin, second_look
                             sp = serve_probs(pops, (vis and load_serve_model(vis=True)) or smodel)
                             imodel = (vis and load_in_point_model(vis=True)) or load_in_point_model()
-                            ip = in_point_probs(pops, imodel) if imodel else None
-                            if ip is not None:
-                                sp, ip, looked = second_look(pops, sp, ip)
+                            inp = in_point_probs(pops, imodel) if imodel else None  # not "ip": that is the scoring settings
+                            if inp is not None:
+                                sp, inp, looked = second_look(pops, sp, inp)
                                 if looked:
                                     log("Second look: serve and in-point chances redone with each sound's neighbours", logf)
                             clips = restructure(clips, pops, sp, rp)
                             log(f"Pose serve check: {before} rallies became {len(clips)} (starts moved to the serve, merged points split)", logf)
-                            if ip is not None:
-                                clips, n_s, n_r = prune(clips, sp, ip, rp)
+                            if inp is not None:
+                                clips, n_s, n_r = prune(clips, sp, inp, rp)
                                 log(f"In-point check: dropped {n_s} sounds after points and {n_r} rallies that were only sounds between points", logf)
-                                clips, n_x = extend(clips, pops, sp, ip, rp)
+                                clips, n_x = extend(clips, pops, sp, inp, rp)
                                 log(f"In-point check: gave {n_x} later sounds back to their rallies", logf)
                             clips, n_j = rejoin(clips, rp=rp)
                             if n_j:
