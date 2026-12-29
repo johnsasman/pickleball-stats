@@ -2,7 +2,12 @@
 import ast
 import math
 import os
+import shutil
+import subprocess
+import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
@@ -57,6 +62,56 @@ class Hits(unittest.TestCase):
     def test_ball_sides_trusted_more(self):
         snap = {"servingTeam": "A", "receivingTeam": "B"}
         self.assertEqual(shot_teams({"hitSide": ["A", "B", "A", "B"], "hitSideFrom": "ball"}, snap, 4, InferParams()), ["A", "B", "A", "B"])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
+class Process(unittest.TestCase):
+    def test_video_checks_reach_the_scoring(self):
+        """process() with the ball detector and pose checks on (their video reading faked), through to the match file."""
+        from scipy.io import wavfile
+        from pipeline import run
+        from pipeline.tests.test_pipeline import TEAMS, click_track
+        serves = [2.0, 14.0, 26.0]
+        times = [s + d for s in serves for d in (0, 1.4, 2.6, 3.7)]
+
+        def annotate(pops, va, video, weights, log=print):
+            for q in pops:
+                first = any(abs(q["t"] - s) < 0.2 for s in serves)
+                k = min(range(len(times)), key=lambda k: abs(times[k] - q["t"])) % 4
+                q.update(cross=1, fromNear=k % 2 == 0, lag=0.1, hitNear=k % 2 == 0, formation=int(first), receiving="B" if first else None)
+            return [{"t": f / 60, "c": [[900 + 2 * (f % 90), 700 - 3 * (f % 90), 6, 0.8]]} for f in range(int(32 * 60))]
+
+        def poses(video, va, pops, log=print, offsets=None):
+            for q in pops:
+                q["pose"] = [{}] * 5
+
+        class Analyzer:
+            H = _homography()
+            def analyze_rally(self, clip):
+                return {"servingTeam": "A", "servingTeamConf": 0.9, "serverSide": None, "seen": 4, "look": {}, "shots": [{"t": q["t"], "speeds": {}, "wings": {}, "looks": {}, "seen": 4, "feet": {}} for q in clip["pops"]]}
+
+        same = lambda clips, *a, **k: (clips, 0, 0)
+        with tempfile.TemporaryDirectory() as root:
+            for d in ("Inbox", "App", "Data/matches"):
+                os.makedirs(os.path.join(root, d))
+            x, sr = click_track(times, dur=32)
+            wavfile.write(os.path.join(root, "a.wav"), sr, (x * 32767).astype(np.int16))
+            video = os.path.join(root, "Inbox", "v.MOV")
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=green:s=320x240:d=32", "-i", os.path.join(root, "a.wav"),
+                            "-shortest", "-c:v", "libx264", "-c:a", "aac", video], check=True)
+            setup = {"id": "M1", "date": "2026-12-28", "teams": TEAMS, "format": {"pointsToWin": 11, "winBy": 2, "gamesToWin": 1},
+                     "firstGameStart": {"servingTeam": "A", "right": {"A": "P1", "B": "P3"}}, "shirts": {}, "video": {"fileName": "v.MOV"}}
+            args = SimpleNamespace(no_vision=False, dry_run=False, no_speech=True)
+            with mock.patch("pipeline.sight.ball_ready", lambda *a: ("weights", "")), mock.patch("pipeline.sight.annotate", annotate), \
+                    mock.patch("pipeline.audio.loudness_split", lambda p: -200.0), mock.patch("pipeline.serve.pose_at_sounds", poses), \
+                    mock.patch("pipeline.run.visual_timeline", lambda *a: None), mock.patch("pipeline.run.find_landings", lambda *a: None), \
+                    mock.patch("pipeline.serve.restructure", lambda c, *a: c), mock.patch("pipeline.serve.prune", same):
+                match = run.process(setup, video, root, args, analyzer_factory=Analyzer)
+            with open(os.path.join(root, "Data", "logs", "M1.txt")) as f:
+                log = f.read()
+        self.assertIn("Followed the ball through each rally", log)
+        self.assertNotIn("failed", log)
+        self.assertGreaterEqual(sum(len(g["rallies"]) for g in match["games"]), 2)
 
 
 class Settings(unittest.TestCase):
