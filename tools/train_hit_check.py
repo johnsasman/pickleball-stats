@@ -11,7 +11,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, __file__.rsplit("/tools/", 1)[0])
-from pipeline.hits import chances, likeliest, rows  # noqa: E402
+from pipeline.hits import chances, likeliest, rows, wrists  # noqa: E402
 from pipeline.track import SOUND_LAG, ball_path  # noqa: E402
 
 TREES = 300
@@ -36,7 +36,7 @@ def table(r):
     """(times, inputs, labels: 0 not a hit, 1 near side, 2 far side) for one tagged rally."""
     g = sorted(r["sounds"], key=lambda q: q["t"])
     ts = [q["t"] for q in g]
-    path, t0 = ball_path(r["frames"], np.array(r["H"]), r.get("near", ts), ts[0] - 0.6, ts[-1] + 1.2)
+    path, t0 = ball_path(r["frames"], np.array(r["H"]), r.get("near", ts), ts[0] - 0.6, ts[-1] + 1.2, wrists(g))
     y = [0] * len(g)
     for t, side in r["hits"]:
         k = min(range(len(g)), key=lambda k: abs(ts[k] - SOUND_LAG - t))
@@ -57,6 +57,10 @@ def score(ts, P, hits):
 
 
 if __name__ == "__main__":
+    import os
+    from pipeline import track
+    for kv in os.environ.get("TRACK", "").split():  # try other tracker settings: TRACK="DRAG=0.1 LINGER=0.5"
+        setattr(track, kv.split("=")[0], float(kv.split("=")[1]))
     out, R = sys.argv[1], json.load(open(sys.argv[2]))
     T = [table(r) for r in R]
     games = sorted({r["game"] for r in R})

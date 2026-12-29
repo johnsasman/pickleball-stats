@@ -50,6 +50,16 @@ class Track(unittest.TestCase):
         self.assertFalse(path[60][2])
         self.assertLess(max(math.dist(path[f][:2], ball(f)) for f in range(121)), 25)
 
+    def test_hard_hit_that_slows_fast_is_not_skipped(self):
+        # IMG_4790 at 0:35: flying away from the camera the ball loses a tenth of its picture speed every frame; the
+        # tracker used to skip these spots and run ahead of the ball
+        up = [[1390 - 21 * f + 0.6 * f * f, 1046 - 70 * (1 - 0.92 ** f) / 0.08] for f in range(1, 21)]
+        down = [[1240 + 12 * f, 860 + 14 * f] for f in range(-14, 1)]
+        spots = [[x - 18, y - 10] for x, y in down] + up
+        frames = [{"t": 5 + k / 60, "c": [[*q, 6, 0.8], [1700.0, 289.0, 6, 0.6]]} for k, q in enumerate(spots)]
+        path, _ = ball_path(frames, H, [5 + 14.5 / 60 + SOUND_LAG], 0, 99)
+        self.assertTrue(all(path[k][2] for k in range(16, 34)))
+
     def test_no_frames(self):
         self.assertEqual(ball_path([], H, [], 0, 1)[0], {})
 
