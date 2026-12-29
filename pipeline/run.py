@@ -238,6 +238,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
         os.makedirs(os.path.join(root, d), exist_ok=True)
     logf = open(os.path.join(root, "Data", "logs", f"{mid}.txt"), "w", encoding="utf-8")
     t0 = time.time()
+    inp = None  # the in-point chances per sound, when the pose checks run
     ball_frames = None  # the ball detector's frames, when it runs (for the tracer's paths)
     vis_probs = None  # the visual timeline: chance a point is on every 0.1 s, when it runs
     log(f"Match {mid}: {os.path.basename(video)}", logf)
@@ -348,7 +349,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         from . import hits
                         hmodel = hits.load_model()
                         if hmodel and any(p.get("pose") for p in pops):
-                            clips, n_gone, n_new = hits.clean(clips, pops, ball_frames, va.H, hmodel, rp)
+                            clips, n_gone, n_new = hits.clean(clips, pops, ball_frames, va.H, hmodel, rp, in_point=inp)
                             log(f"Followed the ball through each rally: dropped {n_gone} sounds that weren't hits, put back {n_new} hits", logf)
                     except Exception as e:  # keep every sound, as before
                         log(f"  ball following failed ({type(e).__name__}: {e}); keeping all the sounds", logf)

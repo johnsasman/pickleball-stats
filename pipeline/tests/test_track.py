@@ -73,6 +73,19 @@ class Hits(unittest.TestCase):
         snap = {"servingTeam": "A", "receivingTeam": "B"}
         self.assertEqual(shot_teams({"hitSide": ["A", "B", "A", "B"], "hitSideFrom": "ball"}, snap, 4, InferParams()), ["A", "B", "A", "B"])
 
+    def test_sure_last_shots_stay(self):
+        """The hit check drops the rally's last two sounds; the in-point check is sure of the first one only."""
+        from pipeline import hits
+        pops = [{"t": t, "db": -25.0, "rise": 30.0} for t in (10.0, 11.3, 12.5, 13.8, 15.0)]
+        clip = {"pops": list(pops), "tStart": 8.5, "tEnd": 16.5}
+        P = np.array([[.1, .8, .1], [.1, .1, .8], [.1, .8, .1], [.7, .2, .1], [.8, .1, .1]])
+        with mock.patch.object(hits, "ball_path", return_value=({f: (0.0, 0.0, True) for f in range(60)}, 9.4)), \
+                mock.patch.object(hits, "rows", return_value=[]), mock.patch.object(hits, "chances", return_value=P):
+            plain, _, _ = hits.clean([clip], pops, [], H, {})
+            sure, _, _ = hits.clean([clip], pops, [], H, {}, in_point={13.8: 0.99, 15.0: 0.9})
+        self.assertEqual([q["t"] for q in plain[0]["pops"]], [10.0, 11.3, 12.5])
+        self.assertEqual([(q["t"], q["side"]) for q in sure[0]["pops"]], [(10.0, "A"), (11.3, "B"), (12.5, "A"), (13.8, "B")])
+
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class Process(unittest.TestCase):
