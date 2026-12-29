@@ -114,10 +114,16 @@ def load_model() -> dict | None:
     return _load("hit_check.json")
 
 
-def clean(clips: list[dict], pops: list[dict], frames: list[dict], H, model: dict, rp=None) -> tuple[list[dict], int, int]:
+KEEP_LAST = 0.98  # a rally's own last sounds stay if the in-point check is this sure they were part of the point
+
+
+def clean(clips: list[dict], pops: list[dict], frames: list[dict], H, model: dict, rp=None,
+          in_point: dict | None = None) -> tuple[list[dict], int, int]:
     """Each rally's sounds become its hits: mid-flight sounds go, hits left out in the middle come back, and every
     kept sound gets 'side' (who hit it). Returns (clips, sounds dropped, sounds added). A rally whose ball was not
-    followed stays as it was."""
+    followed stays as it was. in_point ({sound time: chance}, from serve.in_point_probs): sounds the rally had after
+    its last kept hit come back when the chance is at least KEEP_LAST (Dec 29: on the 8 marked games, with the
+    setting picked on the other 7 each time, rally ends 201 -> 204 of 236; the hit check alone cut 9 rallies short)."""
     from .rallies import RallyParams
     rp = rp or RallyParams()
     ps = sorted(pops, key=lambda q: q["t"])
@@ -133,6 +139,10 @@ def clean(clips: list[dict], pops: list[dict], frames: list[dict], H, model: dic
             continue
         keep = likeliest([q["t"] for q in g], chances(model, rows(g, path, t0)))
         kept = [{**g[k], "side": keep[k]} for k in sorted(keep)]
+        if in_point:
+            for q in c["pops"]:
+                if q["t"] > kept[-1]["t"] and in_point.get(q["t"], 0.0) >= KEEP_LAST:
+                    kept.append({**q, "side": "B" if kept[-1]["side"] == "A" else "A"})
         old = {q["t"] for q in c["pops"]}
         now = {q["t"] for q in kept}
         gone += len(old - now)
