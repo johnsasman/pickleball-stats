@@ -344,6 +344,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                     log(f"Dropped {n_l} lone sounds that didn't look like a serve", logf)
                         except Exception as e:  # keep the rallies found so far
                             log(f"  pose serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
+                    try:  # follow the ball through each rally and keep the sounds where someone really hit it
+                        from . import hits
+                        hmodel = hits.load_model()
+                        if hmodel and any(p.get("pose") for p in pops):
+                            clips, n_gone, n_new = hits.clean(clips, pops, ball_frames, va.H, hmodel, rp)
+                            log(f"Followed the ball through each rally: dropped {n_gone} sounds that weren't hits, put back {n_new} hits", logf)
+                    except Exception as e:  # keep every sound, as before
+                        log(f"  ball following failed ({type(e).__name__}: {e}); keeping all the sounds", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
                         f"{sum(bool(p.get('formation')) for p in pops)} came with players in serve formation", logf)
                 except Exception as e:  # never fail a match over it: fall back to the rhythm of the sounds
@@ -368,7 +376,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             from .serve import swing_side
             for i, c in enumerate(clips):
                 c["obs"] = va.analyze_rally(c)
-                if any(q.get("pose") for q in c["pops"]):
+                if all(q.get("side") for q in c["pops"]):  # who hit each shot, from the followed ball
+                    c["obs"]["hitSide"], c["obs"]["hitSideFrom"] = [q["side"] for q in c["pops"]], "ball"
+                elif any(q.get("pose") for q in c["pops"]):
                     c["obs"]["hitSide"] = [swing_side(q.get("pose")) for q in c["pops"]]
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
