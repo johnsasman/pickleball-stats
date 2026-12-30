@@ -97,7 +97,7 @@ class Process(unittest.TestCase):
         serves = [2.0, 14.0, 26.0]
         times = [s + d for s in serves for d in (0, 1.4, 2.6, 3.7)]
 
-        def annotate(pops, va, video, weights, log=print):
+        def annotate(pops, va, ball, every=0, log=print):
             for q in pops:
                 first = any(abs(q["t"] - s) < 0.2 for s in serves)
                 k = min(range(len(times)), key=lambda k: abs(times[k] - q["t"])) % 4
@@ -113,6 +113,11 @@ class Process(unittest.TestCase):
             def analyze_rally(self, clip):
                 return {"servingTeam": "A", "servingTeamConf": 0.9, "serverSide": None, "seen": 4, "look": {}, "shots": [{"t": q["t"], "speeds": {}, "wings": {}, "looks": {}, "seen": 4, "feet": {}} for q in clip["pops"]]}
 
+        class FakeBall:
+            times, net_frames, seconds, reused = None, 0, 0.0, 0
+            def __init__(self, *a, **k): pass
+            def window(self, a, b): return []
+
         same = lambda clips, *a, **k: (clips, 0, 0)
         with tempfile.TemporaryDirectory() as root:
             for d in ("Inbox", "App", "Data/matches"):
@@ -125,7 +130,8 @@ class Process(unittest.TestCase):
             setup = {"id": "M1", "date": "2026-12-28", "teams": TEAMS, "format": {"pointsToWin": 11, "winBy": 2, "gamesToWin": 1},
                      "firstGameStart": {"servingTeam": "A", "right": {"A": "P1", "B": "P3"}}, "shirts": {}, "video": {"fileName": "v.MOV"}}
             args = SimpleNamespace(no_vision=False, dry_run=False, no_speech=True)
-            with mock.patch("pipeline.sight.ball_ready", lambda *a: ("weights", "")), mock.patch("pipeline.sight.annotate", annotate), \
+            with mock.patch("pipeline.sight.ball_ready", lambda *a: ("weights", "")), mock.patch("ballnet.reader.BallReader", FakeBall), \
+                    mock.patch("pipeline.sight.annotate", annotate), \
                     mock.patch("pipeline.audio.loudness_split", lambda p: -200.0), mock.patch("pipeline.serve.pose_at_sounds", poses), \
                     mock.patch("pipeline.run.visual_timeline", lambda *a: None), mock.patch("pipeline.run.find_landings", lambda *a: None), \
                     mock.patch("pipeline.serve.restructure", lambda c, *a: c), mock.patch("pipeline.serve.prune", same):

@@ -154,11 +154,12 @@ def check_answer_key(match: dict) -> str | None:
         f"Processed {', '.join(f'{a}-{b}' for a, b in got)}; answer key {', '.join(f'{a}-{b}' for a, b in key)}."
 
 
-def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
+def find_landings(clips: list[dict], va, video: str, root: str, logf, ball=None) -> None:
     """Where each rally's last shot ended, from the trained ball detector (Pickleball/BallTracking/ballnet.pt) run on
     the 2.5 s after the last paddle hit. Saved per team as obs["landing"]["A"|"B"] = what it means if that team hit
     last; the decoder weighs it when choosing who won the rally. Skipped (rallies decided as before) when there is no
-    model, no court map, or the video isn't 1080p (the detector was trained on 1080p)."""
+    model, no court map, or the video isn't 1080p (the detector was trained on 1080p).
+    ball: the BallReader the earlier steps used, so frames they read are not read again."""
     weights = os.path.join(root, "BallTracking", "ballnet.pt")
     H = getattr(va, "H", None)
     rejected = (getattr(va, "court_report", None) or {}).get("rejected")
@@ -173,7 +174,6 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
     if not 1800 <= w <= 2000:
         log(f"Ball landing check skipped: the ball detector was trained on 1080p video and this one is {int(w)} px wide.", logf)
         return
-    from ballnet.infer import run as ball_run
     from ballnet.landing import landing
     from .sight import top_cut
     from .court import to_court
@@ -184,7 +184,10 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
             continue
         t = c["pops"][-1]["t"] - 0.06  # paddle sounds lag the contact
         try:
-            frames = ball_run(video, t + 0.05, t + 2.6, weights, None, y0=top_cut(va.H))
+            if ball is None:
+                from ballnet.reader import BallReader
+                ball = BallReader(video, weights, top_cut(H))
+            frames = ball.window(t + 0.05, t + 2.6)
         except Exception as e:  # never fail a match over the extra check
             log(f"  ball detector failed ({type(e).__name__}: {e}); carrying on without it", logf)
             return
@@ -200,12 +203,11 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf) -> None:
     log(f"  landings found (if near hit last / if far hit last): {counts}", logf)
 
 
-def visual_timeline(pops: list[dict], va, video: str, weights: str, ball_frames: list[dict], logf) -> list[float] | None:
+def visual_timeline(pops: list[dict], va, video: str, ball, ball_frames: list[dict], logf) -> list[float] | None:
     """Whole-video ball and player passes -> chance a point is on every 0.1 s; gives each sound its visual inputs
-    (pop["vis"]). None (and nothing added) when the model is missing or the passes fail."""
+    (pop["vis"]). ball: the video's BallReader. None (and nothing added) when the model is missing or the passes fail."""
     from .serve import load_serve_model
-    from .timeline import ball_scan, frame_features, load_timeline_model, pose_scan, series, sound_inputs, timeline_probs
-    from .sight import top_cut
+    from .timeline import BALL_STRIDE, frame_features, load_timeline_model, pose_scan, series, sound_inputs, timeline_probs
     model = load_timeline_model()
     if not model or not load_serve_model(vis=True) or getattr(va, "H", None) is None:
         return None
@@ -213,12 +215,12 @@ def visual_timeline(pops: list[dict], va, video: str, weights: str, ball_frames:
         import time
         t0 = time.time()
         log("Visual timeline: the ball on every 3rd frame of the whole video...", logf)
-        ball = ball_scan(video, weights, min(180, top_cut(va.H)), log=lambda m: log(m, logf))
+        scan = ball.every(BALL_STRIDE)
         t1 = time.time()
         log(f"  ball read in {round(t1 - t0)} s; now the players 10 times a second...", logf)
         pose = pose_scan(video, va, log=lambda m: log(m, logf))
         t2 = time.time()
-        p = timeline_probs(model, frame_features(series(va.H, pose, ball), pops))
+        p = timeline_probs(model, frame_features(series(va.H, pose, scan), pops))
         near = [[int(round(f["t"] * 1000))] + [[int(c[0]), int(c[1]), int(c[3] * 100)] for c in f["c"][:1]] for f in ball_frames]
         sound_inputs(pops, p, near)  # the ball at each sound from the every-frame looks around the sounds
         on = sum(x > 0.5 for x in p) / 10
@@ -299,12 +301,17 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             if hasattr(va, "activity"):
                 log("Watching the players through the whole video to find where rallies start and end...", logf)
                 timeline = va.activity(progress=lambda f: log(f"  {round(100 * f)}% watched", logf))
-            from .sight import annotate, ball_ready
+            from .sight import annotate, ball_ready, top_cut
+            ball = None  # the ball in this video, shared by every step below: the detector reads each frame once
             weights, why = ball_ready(va, vis_src, root) if split is not None else (None, "")
             if weights:  # sounds between points are as loud as hits: check each one with the ball detector and the players
                 log(f"Checking each of the {len(pops)} paddle sounds on video: does a ball cross the net, are the players in serve formation?", logf)
                 try:
-                    ball_frames = annotate(pops, va, vis_src, weights, log=lambda m: log(m, logf))
+                    from ballnet.reader import BallReader
+                    from .timeline import BALL_STRIDE, load_timeline_model
+                    ball = BallReader(vis_src, weights, top_cut(va.H), log=lambda m: log(m, logf))
+                    # the visual timeline wants every 3rd frame of the whole video: read those in the same pass
+                    ball_frames = annotate(pops, va, ball, BALL_STRIDE if load_timeline_model() else 0, log=lambda m: log(m, logf))
                     clips, dropped = segment_by_sight(pops, rp=rp)
                     from .rallies import load_end_model, trim_ends
                     n_trim = trim_ends(clips, pops, load_end_model(), rp)
@@ -316,7 +323,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Reading the players' poses around each of the {len(pops)} sounds (pose serve check)...", logf)
                         try:
                             pose_at_sounds(vis_src, va, pops, log=lambda m: log(m, logf))
-                            vis = visual_timeline(pops, va, vis_src, weights, ball_frames, logf)
+                            vis = visual_timeline(pops, va, vis_src, ball, ball_frames, logf)
                             if vis is not None:
                                 vis_probs = vis
                             vis = vis is not None
@@ -388,18 +395,10 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             except Exception as e:
                                 log(f"  serve set-up check failed ({type(e).__name__}: {e}); skipping it", logf)
                         if cam and ball_frames:
-                            from ballnet.infer import run as ball_run
-                            from .sight import top_cut
-                            read = [0.0]
-
-                            def look(a, b):  # the ball on frames the sound windows left out
-                                read[0] += b - a
-                                return ball_run(vis_src, a, b, weights, None, y0=top_cut(va.H))
-
-                            t_look = time.time()
-                            clips, n_r, n_h = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), look)
+                            t_look, n_read, s_read = time.time(), ball.net_frames, ball.seconds
+                            clips, n_r, n_h = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), ball.window)
                             log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits); "
-                                f"read {round(read[0])} more seconds of video, took {round(time.time() - t_look)} s", logf)
+                                f"read {ball.net_frames - n_read} more frames in {round(ball.seconds - s_read)} s, took {round(time.time() - t_look)} s in all", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
@@ -432,7 +431,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                     c["obs"]["hitSide"] = [swing_side(q.get("pose")) for q in c["pops"]]
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
-            find_landings(clips, va, vis_src, root, logf)
+            find_landings(clips, va, vis_src, root, logf, ball)
+            if ball is not None and ball.times:
+                log(f"Ball detector in all: {ball.net_frames} frames read in {round(ball.seconds)} s; {ball.reused} frames reused between steps", logf)
         words = []
         if not getattr(args, "no_speech", False):
             from .speech import calls_for_clips, transcribe

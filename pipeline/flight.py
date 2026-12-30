@@ -60,20 +60,34 @@ def camera(H, w: int, h: int) -> dict | None:
 
 def fly(q, tb, n: int):
     """Ball positions (len(q), n, 3) for each row of q (start, speed, share of speed kept up and along at the bounce)."""
-    out = np.empty((len(q), n, 3))
-    p, v = q[:, :3].copy(), q[:, 3:6].copy()
+    out = np.empty((n, 3, len(q)))
+    p, v = q[:, :3].T.copy(), q[:, 3:6].T.copy()  # one row per axis: this loop is where most of the time goes, so it
+    a, d, sq, speed = np.empty_like(p), np.empty_like(p), np.empty_like(p), np.empty(len(q))  # writes into these
+    lands = {}
+    for r, i in enumerate(tb):
+        lands.setdefault(int(i), []).append(r)
     h = DT / 2
     for i in range(n):
-        out[:, i] = p
-        b = tb == i
-        if b.any():
-            v[b] = np.c_[v[b, 0] * q[b, 7], v[b, 1] * q[b, 7], np.abs(v[b, 2]) * q[b, 6]]
+        out[i] = p
+        if i in lands:
+            b = lands[i]
+            v[:, b] = v[0, b] * q[b, 7], v[1, b] * q[b, 7], np.abs(v[2, b]) * q[b, 6]
         for _ in range(2):
-            a = -DRAG * np.sqrt((v * v).sum(1, keepdims=True)) * v
-            a[:, 2] -= 32.2
-            p = p + v * h + a * h * h / 2
-            v = v + a * h
-    return out
+            np.multiply(v, v, out=sq)
+            np.add(sq[0], sq[1], out=speed)
+            np.add(speed, sq[2], out=speed)
+            np.sqrt(speed, out=speed)
+            np.multiply(speed, -DRAG, out=speed)
+            np.multiply(speed, v, out=a)
+            a[2] -= 32.2
+            np.multiply(v, h, out=d)
+            p += d
+            np.multiply(a, h, out=a)  # the speed gained
+            np.multiply(a, h, out=d)
+            d /= 2
+            p += d
+            v += a
+    return out.transpose(2, 0, 1)
 
 
 def _errors(q, tb, n, k, xy, w, cam):

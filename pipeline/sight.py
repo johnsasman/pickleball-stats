@@ -121,15 +121,16 @@ def shot_paths(frames: list[dict], clips: list[dict], w: int, h: int, fps_out: f
     return out
 
 
-def annotate(pops: list[dict], va, video: str, weights: str, log=print) -> list[dict]:
-    """Add cross/fromNear/formation/receiving to each pop (in place). Returns the ball detector's frames."""
-    from ballnet.infer import run as ball_run
+def annotate(pops: list[dict], va, ball, every: int = 0, log=print) -> list[dict]:
+    """Add cross/fromNear/formation/receiving to each pop (in place). Returns the ball detector's frames.
+    ball: the video's ballnet.reader.BallReader; every: also read every every-th frame of the whole video in the same
+    pass, for a later step (0 = no)."""
     frames = []
     ws = windows([p["t"] for p in pops], a=-0.3)  # from 0.3 s before: the visual timeline reads the ball turning at each sound
-    for i, (a, b) in enumerate(ws):
-        frames += ball_run(video, a, b, weights, None, y0=top_cut(va.H))
-        if (i + 1) % 25 == 0 or i + 1 == len(ws):
-            log(f"  ball detector: {i + 1}/{len(ws)} stretches")
+    log(f"  ball detector: {len(ws)} stretches around the sounds" + (f", and every {every}rd frame of the rest" if every == 3 else ""))
+    ball.read(ws, every)
+    for a, b in ws:
+        frames += ball.window(a, b)
     frames.sort(key=lambda f: f["t"])
     times = [f["t"] for f in frames]
     for p in pops:
