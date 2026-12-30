@@ -268,6 +268,15 @@ class Serves(unittest.TestCase):
         self.assertEqual((moved, split), (1, 0))
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[40.7, 42.0, 43.2], [60.0, 61.3]])
 
+    def test_tidy_removes_duplicate_rallies(self):
+        from pipeline import serves
+        clips = [self.clip([15.56, 17.46, 18.93]), self.clip([15.87, 17.46, 18.93]), self.clip([122.57]), self.clip([122.81]),
+                 self.clip([759.14]), self.clip([760.66, 762.12]), self.clip([800.0]), self.clip([805.0, 806.2])]
+        out, n = serves.tidy(clips, self.rp)
+        self.assertEqual(n, 3)
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out],
+                         [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [805.0, 806.2]])
+
     def test_model_reads_features(self):
         from pipeline import serves
         model = serves.load_model()

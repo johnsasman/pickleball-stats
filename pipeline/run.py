@@ -382,6 +382,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 clips, n_mv, n_sp = serves.serves_inside(clips, pops, ball_frames, va.H, cam, rp, wrists(pops))
                                 if n_mv or n_sp:
                                     log(f"Found a serve inside {n_mv + n_sp} rallies: moved {n_mv} starts to it, split {n_sp} rallies there", logf)
+                                clips, n_t = serves.tidy(clips, rp)
+                                if n_t:
+                                    log(f"Removed {n_t} duplicate rallies (shared sounds, or a serve split from its own rally)", logf)
                             except Exception as e:
                                 log(f"  serve set-up check failed ({type(e).__name__}: {e}); skipping it", logf)
                         if cam and ball_frames:

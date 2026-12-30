@@ -337,3 +337,32 @@ def serves_inside(clips: list[dict], pops: list[dict], frames: list[dict], H, ca
         out.append(tail)
     out.sort(key=lambda c: c["pops"][0]["t"])
     return out, moved, split
+
+
+# Last tidy-up of the rallies (Dec 29, from the first real run with the serve check, IMG_4791): two rallies sharing
+# sounds came out as a replay plus the real point, and a serve whose return came 1.5 s later became a serve fault plus
+# a rally. Each extra rally hands the serve over and shifts every score after it. John: nobody serves twice that fast.
+REJOIN_SERVE = 1.6  # seconds: a one-sound rally followed this soon by another rally is that rally's serve
+
+
+def tidy(clips: list[dict], rp) -> tuple[list[dict], int]:
+    """(clips, rallies removed). Of two rallies that share sounds, the later start is kept (the earlier one began on a
+    sound before the serve); a one-sound rally within 1 s of another one-sound rally is the same serve; a one-sound
+    rally followed within REJOIN_SERVE s by a rally is that rally's serve."""
+    out = []
+    for c in sorted(clips, key=lambda c: c["pops"][0]["t"]):
+        if not c["pops"]:
+            continue
+        if out:
+            p = out[-1]
+            if {q["t"] for q in p["pops"]} & {q["t"] for q in c["pops"]}:
+                out[-1] = c
+                continue
+            if len(p["pops"]) == 1 and len(c["pops"]) == 1 and c["pops"][0]["t"] - p["pops"][0]["t"] < 1.0:
+                continue
+            if len(p["pops"]) == 1 and c["pops"][0]["t"] - p["pops"][0]["t"] < REJOIN_SERVE:
+                g = p["pops"] + list(c["pops"])
+                out[-1] = {**c, "tStart": p["tStart"], "pops": g, "tEnd": max(c.get("tEnd", 0.0), round(g[-1]["t"] + rp.tail_sec, 2))}
+                continue
+        out.append(c)
+    return out, len(clips) - len(out)
