@@ -547,6 +547,12 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     else:
         lgs = n - 1
         ending = {"type": "serve_fault" if n == 1 else "error", "player": last, "missLocation": None}
+    # The app scores a rally from the last good shot's number (odd = servers won). When missed or extra sounds put that
+    # number on the wrong side of the decided winner, the score shown would drift from every point on (Dec 30: IMG_4791
+    # showed 6-11 for a 9-9 game). Keep the decided winner and move the number by one; the rally is flagged for review.
+    if winner in ("servers", "receivers") and (winner == "servers") != (lgs % 2 == 1):
+        lgs = lgs - 1 if lgs >= 1 else 1
+        parity_bad += 1
     conf = {
         "ending": round(next_check, 2),
         "hitters": round(hconf.get(n, 0.0) if n >= 3 else 0.95, 2),
