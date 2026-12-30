@@ -3,7 +3,7 @@
 Sounds from other courts and taps between points are as loud as hits, so sounds alone can't tell when a point is on.
 The picture can: in a point the ball flies fast over our court and the players move; between points the ball is held
 or rolls slowly, players walk and stand bent over. Two whole-video passes feed it:
-  ball_scan  - the ball net on every 3rd frame (best spot per frame)
+  the ball   - the ball net on every 3rd frame, best spot per frame (ballnet.reader.BallReader.every)
   pose_scan  - the players 10 times a second
 series() turns them into readings per 0.1 s, frame_features() adds the counts over the 10 s around each moment, and a
 boosted-trees model (models/timeline.json, made by tools/train_timeline.py) gives each 0.1 s a chance that a point is
@@ -24,77 +24,6 @@ BALL_STRIDE = 3    # the ball net runs on every 3rd frame
 BALL_MIN = 50      # best spot kept when the net's score (x100) is at least this
 WINDOWS = ((-100, -50), (-50, -20), (-20, 0), (0, 20), (20, 50), (50, 100))  # in steps, around each moment
 WRISTS = (3 + 2 * 5, 3 + 2 * 6)  # in a sound's pose frames: keypoints 9 and 10 (serve.KP positions 5 and 6)
-
-
-def ball_scan(video: str, weights: str, y0: int, stride: int = BALL_STRIDE, log=print) -> list[list]:
-    """The ball net over the whole video, every stride-th frame: [[ms, [x, y, score x100]], ...] (best spot only,
-    [ms] when nothing scored)."""
-    import queue
-    import threading
-    import time
-    import cv2
-    import torch
-    import torch.nn.functional as F
-    from ballnet.model import BallNet
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
-    net = BallNet().to(dev)
-    net.load_state_dict(torch.load(weights, map_location=dev))
-    net.eval()
-    q = queue.Queue(maxsize=64)
-
-    def reader():
-        cap = cv2.VideoCapture(video)
-        i = 0
-        while True:
-            ok, f = cap.read()  # every frame: each stack is a frame and the ones either side of it
-            if not ok:
-                break
-            q.put((i, np.ascontiguousarray(f[y0:])))
-            i += 1
-        cap.release()
-        q.put(None)
-
-    cap = cv2.VideoCapture(video)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 59.94
-    cap.release()
-    threading.Thread(target=reader, daemon=True).start()
-    last, out, stack, st, T = [], [], [], [], time.time()
-
-    def flush():
-        if not stack:
-            return
-        x = torch.stack(stack)
-        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.float16, enabled=dev == "cuda"):
-            hm = torch.sigmoid(net(x).float())[:, None]
-        mx = F.max_pool2d(hm, 9, 1, 4)
-        keep = (hm == mx) & (hm > 0.3)
-        for k in range(len(stack)):
-            pk = keep[k, 0].nonzero()
-            if len(pk):
-                vals = hm[k, 0][pk[:, 0], pk[:, 1]]
-                j = int(torch.argmax(vals))
-                out.append([st[k], [int(pk[j, 1]), int(pk[j, 0]) + y0, int(float(vals[j]) * 100)]])
-            else:
-                out.append([st[k]])
-        stack.clear()
-        st.clear()
-
-    while True:
-        item = q.get()
-        if item is None:
-            break
-        i, f = item
-        last = (last + [torch.from_numpy(f).to(dev).permute(2, 0, 1)])[-3:]  # uint8 CHW, uploaded once
-        c = i - 1  # the stack centred on frame c is ready once frame c + 1 is in
-        if len(last) == 3 and c % stride == 0:
-            stack.append(torch.cat(last, 0).float())
-            st.append(int(round(1000 * c / fps)))
-            if len(stack) == 2:
-                flush()
-        if i and i % 9000 == 0:
-            log(f"  ball over the whole video: {round(i / fps / 60)} min read in {round(time.time() - T)} s")
-    flush()
-    return out
 
 
 def pose_scan(video: str, va, dt: float = DT, log=print) -> list[dict]:
