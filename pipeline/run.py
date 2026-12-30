@@ -362,10 +362,12 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"  ball following failed ({type(e).__name__}: {e}); keeping all the sounds", logf)
                     try:  # which sound is the serve: players set up to serve and return, and where the ball goes
                         from . import serves
+                        serve_p = {}
                         cmodel = serves.load_model()
                         if cmodel and ball_frames and any(p.get("pose") for p in pops):
                             from .hits import wrists
                             sp_c = serves.chances(cmodel, serves.features(pops, ball_frames, va.H, wrists(pops)))
+                            serve_p = sp_c
                             clips, n_m, n_sp = serves.choose(clips, sp_c, rp)
                             log(f"Serve check (players' set-up and the ball): moved {n_m} rally starts to the serve, split {n_sp} rallies at a serve", logf)
                             clips, n_f = serves.net_faults(clips, pops, ball_frames, va.H, rp, wrists(pops))
@@ -390,6 +392,8 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 if n_mv or n_sp:
                                     log(f"Found a serve inside {n_mv + n_sp} rallies: moved {n_mv} starts to it, split {n_sp} rallies there", logf)
                                 clips, n_t = serves.tidy(clips, rp)
+                                clips, n_b = serves.drop_all_back(clips, pops)
+                                n_t += n_b
                                 if n_t:
                                     log(f"Removed {n_t} duplicate rallies (shared sounds, or a serve split from its own rally)", logf)
                             except Exception as e:
@@ -453,6 +457,13 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             from .identity import label_looks
             log(f"Telling partners apart by appearance: {label_looks(clips)}", logf)
         match, summary = infer_match(clips, setup, ip)
+        try:
+            from .serves import place_missed
+            n_pl = place_missed(match, pops, locals().get("serve_p") or {})
+            if n_pl:
+                log(f"Placed {n_pl} rallies the audio missed at the likeliest serve sound before them", logf)
+        except Exception as e:
+            log(f"  placing missed rallies failed ({type(e).__name__}: {e})", logf)
         match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4", "fps": video_fps(proxy)}
         match["processing"] = {
             "version": __version__, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),

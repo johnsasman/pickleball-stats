@@ -381,3 +381,54 @@ def tidy(clips: list[dict], rp) -> tuple[list[dict], int]:
                 continue
         tidy2.append(c)
     return tidy2, len(clips) - len(tidy2)
+
+
+# Rallies the scoring says the audio missed (Dec 30, John's review of 5: none was where it was shown, which is the
+# start of the next clip; one was a real serve fault 10 s earlier, IMG_4804 2:28). Put each at the sound between the
+# rallies that most looks like a serve, when one does.
+PLACE_MIN_P = 0.1     # serve chance needed
+PLACE_AFTER = 2.0     # seconds after the previous rally's last hit
+
+
+def place_missed(match: dict, pops: list[dict], serve_p: dict) -> int:
+    """Move made-up rallies (those with a "note") to the likeliest serve sound in their gap. Returns how many moved."""
+    if not serve_p:
+        return 0
+    used = {round(sh["t"], 3) for g in match.get("games", []) for r in g["rallies"] if not r.get("note") for sh in r.get("shots", [])}
+    n = 0
+    for g in match.get("games", []):
+        prev_t = None
+        for r in g["rallies"]:
+            if not r.get("note"):
+                if r.get("shots"):
+                    prev_t = r["shots"][-1]["t"]
+                continue
+            lo = (prev_t + PLACE_AFTER) if prev_t is not None else 0.0
+            hi = r["tStart"] + 1.0
+            cand = [q for q in pops if lo < q["t"] < hi and round(q["t"], 3) not in used and serve_p.get(q["t"], 0.0) >= PLACE_MIN_P]
+            if not cand:
+                continue
+            q = max(cand, key=lambda q: serve_p.get(q["t"], 0.0))
+            r["shots"][0]["t"] = q["t"]
+            r["tStart"], r["tEnd"] = round(max(0.0, q["t"] - 1.5), 2), round(q["t"] + 1.5, 2)
+            used.add(round(q["t"], 3))
+            n += 1
+    return n
+
+
+ALL_BACK = 15.0  # feet from the net: John (Dec 30): with all four players back and nobody near the kitchen, a lone hit
+                 # is a ball sent back between points, not a serve (real serves: a receiver within 14 ft of the net)
+
+
+def drop_all_back(clips: list[dict], pops: list[dict]) -> tuple[list[dict], int]:
+    """Drop one-sound rallies where all four players are seen and none is within ALL_BACK ft of the net."""
+    idx = {q["t"]: i for i, q in enumerate(pops)}
+    out = []
+    for c in clips:
+        if len(c["pops"]) == 1 and c["pops"][0]["t"] in idx:
+            S = filled_slots(pops, idx[c["pops"][0]["t"]])
+            ys = [v[1] for v in S.values() if v and len(v) > 1]
+            if len(ys) == 4 and min(abs(y - 22) for y in ys) >= ALL_BACK:
+                continue
+        out.append(c)
+    return out, len(clips) - len(out)
