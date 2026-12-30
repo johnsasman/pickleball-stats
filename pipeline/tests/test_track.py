@@ -277,11 +277,12 @@ class Serves(unittest.TestCase):
     def test_tidy_removes_duplicate_rallies(self):
         from pipeline import serves
         clips = [self.clip([15.56, 17.46, 18.93]), self.clip([15.87, 17.46, 18.93]), self.clip([122.57]), self.clip([122.81]),
-                 self.clip([759.14]), self.clip([760.66, 762.12]), self.clip([800.0]), self.clip([805.0, 806.2])]
+                 self.clip([759.14]), self.clip([760.66, 762.12]), self.clip([800.0]), self.clip([808.0, 809.2]),
+                 self.clip([830.0]), self.clip([833.0, 834.2]), self.clip([835.5])]
         out, n = serves.tidy(clips, self.rp)
-        self.assertEqual(n, 3)
+        self.assertEqual(n, 5)  # 830.0 is 3 s before a serve; 835.5 is a straggler of the rally before it
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out],
-                         [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [805.0, 806.2]])
+                         [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [808.0, 809.2], [833.0, 834.2, 835.5]])
 
     def test_model_reads_features(self):
         from pipeline import serves
