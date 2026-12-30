@@ -78,7 +78,7 @@ class Flight(unittest.TestCase):
 
     def test_goes_on_with_a_rally_that_was_cut_short(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
-        clips, n, added = self.extend(hits, frames, hits[:2], hits)
+        clips, n, added, _ = self.extend(hits, frames, hits[:2], hits)
         self.assertEqual([p["t"] for p in clips[0]["pops"]], hits)
         self.assertEqual([p["side"] for p in clips[0]["pops"]], list("ABABA"))
         self.assertEqual((n, added), (1, 3))
@@ -86,7 +86,7 @@ class Flight(unittest.TestCase):
 
     def test_finds_a_hit_nobody_heard(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
-        clips, _, _ = self.extend(hits, frames, hits[:2], [t for t in hits if t != hits[3]])
+        clips, _, _, _ = self.extend(hits, frames, hits[:2], [t for t in hits if t != hits[3]])
         ts = [p["t"] for p in clips[0]["pops"]]
         self.assertEqual(len(ts), 5)
         self.assertLess(abs(ts[3] - hits[3]), 0.15)  # as close as the scoring asks for
@@ -95,8 +95,28 @@ class Flight(unittest.TestCase):
         hits, frames = self.rally(self.BACK_AND_FORTH[:2])  # the last ball is not hit back
         end = frames[-1]
         frames += [{"t": end["t"] + i / 60, "c": end["c"]} for i in range(1, 120)]
-        clips, n, _ = self.extend(hits, frames, hits, hits + [hits[-1] + 0.9])
+        clips, n, _, _ = self.extend(hits, frames, hits, hits + [hits[-1] + 0.9])
         self.assertEqual(([p["t"] for p in clips[0]["pops"]], n), (hits, 0))
+
+    def test_drops_a_hit_after_the_ball_lay_at_the_net(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH[:2])
+        t, spot = frames[-1]["t"], see(np.array([[9.0, 21.0, 0.1]]))[0]
+        frames += [{"t": t + i / 60, "c": [[spot[0] + i * 0.3, spot[1], 6, .8]]} for i in range(1, 150)]
+        late = hits[-1] + 2.4  # somebody picks it up and hits it back
+        clips, n, _, cut = self.extend(hits, frames, hits + [late], hits + [late])
+        self.assertEqual(([p["t"] for p in clips[0]["pops"]], n, cut), (hits, 0, 1))
+        self.assertAlmostEqual(clips[0]["tEnd"], hits[-1] + 1.5, 2)
+
+    def test_second_bounce_is_the_end(self):
+        H = court_map()
+        P = [shot((8, 2, 3), (1, 45, 14), 200)]
+        b = int(np.argmax(P[0][:, 2] < 0.12))
+        P = shot((8, 2, 3), (1, 45, 14), b + 90, b)
+        b2 = b + 5 + int(np.argmax(P[b + 5:, 2] < 0.12))
+        up = P[b2] + np.arange(1, 31)[:, None] * np.array([0, 8, 9]) / 60 - np.array([0, 0, 16.1]) * (np.arange(1, 31)[:, None] / 60) ** 2
+        for ball, ends in ((P[:b2], False), (np.vstack([P[:b2 + 1], up]), True)):
+            path = {i: (*p, True) for i, p in enumerate(see(ball))}
+            self.assertEqual(flight.dead(path, 5.0, H, flight.bounces(path, 5.0, H), 5.0 + SOUND_LAG, 5.0 + len(ball) / 60 + SOUND_LAG), ends)
 
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
@@ -110,7 +130,7 @@ class Flight(unittest.TestCase):
         clip = {"tStart": 3.5, "tEnd": hits[1] + 1.5, "pops": pops}
         rp = SimpleNamespace(tail_sec=1.5)
         self.assertEqual(flight.extend([clip], pops, heard, court_map(), CAM, rp)[1], 0)
-        clips, n, _ = flight.extend([clip], pops, heard, court_map(), CAM, rp, None, look)
+        clips, n, _, _ = flight.extend([clip], pops, heard, court_map(), CAM, rp, None, look)
         self.assertEqual((n, len(clips[0]["pops"])), (1, 5))
         self.assertTrue(all(a >= heard[-1]["t"] for a, _ in asked))
 

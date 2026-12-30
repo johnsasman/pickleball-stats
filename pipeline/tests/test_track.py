@@ -97,7 +97,7 @@ class Process(unittest.TestCase):
         serves = [2.0, 14.0, 26.0]
         times = [s + d for s in serves for d in (0, 1.4, 2.6, 3.7)]
 
-        def annotate(pops, va, video, weights, log=print):
+        def annotate(pops, va, ball, every=0, log=print):
             for q in pops:
                 first = any(abs(q["t"] - s) < 0.2 for s in serves)
                 k = min(range(len(times)), key=lambda k: abs(times[k] - q["t"])) % 4
@@ -113,6 +113,11 @@ class Process(unittest.TestCase):
             def analyze_rally(self, clip):
                 return {"servingTeam": "A", "servingTeamConf": 0.9, "serverSide": None, "seen": 4, "look": {}, "shots": [{"t": q["t"], "speeds": {}, "wings": {}, "looks": {}, "seen": 4, "feet": {}} for q in clip["pops"]]}
 
+        class FakeBall:
+            times, net_frames, seconds, reused = None, 0, 0.0, 0
+            def __init__(self, *a, **k): pass
+            def window(self, a, b): return []
+
         same = lambda clips, *a, **k: (clips, 0, 0)
         with tempfile.TemporaryDirectory() as root:
             for d in ("Inbox", "App", "Data/matches"):
@@ -125,7 +130,8 @@ class Process(unittest.TestCase):
             setup = {"id": "M1", "date": "2026-12-28", "teams": TEAMS, "format": {"pointsToWin": 11, "winBy": 2, "gamesToWin": 1},
                      "firstGameStart": {"servingTeam": "A", "right": {"A": "P1", "B": "P3"}}, "shirts": {}, "video": {"fileName": "v.MOV"}}
             args = SimpleNamespace(no_vision=False, dry_run=False, no_speech=True)
-            with mock.patch("pipeline.sight.ball_ready", lambda *a: ("weights", "")), mock.patch("pipeline.sight.annotate", annotate), \
+            with mock.patch("pipeline.sight.ball_ready", lambda *a: ("weights", "")), mock.patch("ballnet.reader.BallReader", FakeBall), \
+                    mock.patch("pipeline.sight.annotate", annotate), \
                     mock.patch("pipeline.audio.loudness_split", lambda p: -200.0), mock.patch("pipeline.serve.pose_at_sounds", poses), \
                     mock.patch("pipeline.run.visual_timeline", lambda *a: None), mock.patch("pipeline.run.find_landings", lambda *a: None), \
                     mock.patch("pipeline.serve.restructure", lambda c, *a: c), mock.patch("pipeline.serve.prune", same):
@@ -271,11 +277,12 @@ class Serves(unittest.TestCase):
     def test_tidy_removes_duplicate_rallies(self):
         from pipeline import serves
         clips = [self.clip([15.56, 17.46, 18.93]), self.clip([15.87, 17.46, 18.93]), self.clip([122.57]), self.clip([122.81]),
-                 self.clip([759.14]), self.clip([760.66, 762.12]), self.clip([800.0]), self.clip([805.0, 806.2])]
+                 self.clip([759.14]), self.clip([760.66, 762.12]), self.clip([800.0]), self.clip([808.0, 809.2]),
+                 self.clip([830.0]), self.clip([833.0, 834.2]), self.clip([835.5])]
         out, n = serves.tidy(clips, self.rp)
-        self.assertEqual(n, 3)
+        self.assertEqual(n, 5)  # 830.0 is 3 s before a serve; 835.5 is a straggler of the rally before it
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out],
-                         [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [805.0, 806.2]])
+                         [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [808.0, 809.2], [833.0, 834.2, 835.5]])
 
     def test_lone_hit_with_everyone_back_is_not_a_serve(self):
         from pipeline import serves

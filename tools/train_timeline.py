@@ -3,7 +3,7 @@
 usage: python tools/train_timeline.py OUTDIR VIS1.json.gz POPS1.json KEY1.json [VIS2.json.gz POPS2.json KEY2.json ...]
   VIS  = a game's whole-video readings: {"H": court map, "pose": [per 0.1 s, as timeline.pose_scan],
          "ball": [[ms, [x, y, score x100]], ...] on every frame, as the lab's full scans} (the timeline uses every 3rd
-         frame, as timeline.ball_scan reads it; the readings at each sound use every frame, as sight.annotate reads them)
+         frame, as BallReader.every(3) reads it; the readings at each sound use every frame, as sight.annotate reads them)
   POPS, KEY = as tools/train_serve_check.py (a match's saved sounds with their poses; John's serve/end marks)
 Writes models/timeline.json (is a point on, per 0.1 s; marked from 0.1 s before each serve mark to its end mark),
 serve_vis.json, in_point_vis.json (first look with the visual inputs) and serve_ctx_vis.json, in_point_ctx_vis.json
