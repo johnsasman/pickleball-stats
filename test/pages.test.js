@@ -30,6 +30,7 @@ test('player pages agree with the stats engine', () => {
     assert.equal(x.dink.rallies, s.dink.rallies);
     assert.equal(x.ralliesWon + x.ralliesLost, s.ralliesPlayed);
     assert.equal(x.serveRallies.won, s.rallies.serving.won);
+    assert.equal(x.serveRallies.lost, s.rallies.serving.lost);
     assert.equal(x.returnRallies.won, s.rallies.receiving.won);
     assert.equal(x.returnRallies.lost, s.rallies.receiving.lost);
     const ends = Object.values(x.serving.ends).reduce((a, b) => a + b, 0);

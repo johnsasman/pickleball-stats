@@ -212,6 +212,8 @@ function finalize(st) {
   st.return.returnsIn = st.return.returnsFaced - st.return.servesNotPutBackInPlay;
   st.rates = {
     pointWinRateOnServe: rate(st.serve.pointsWonOnServe, st.serve.servesIn),
+    // Every rally the player's team served, whoever served (Serve Rallies on the Stats pages).
+    servingRallyWinRate: rate(st.rallies.serving.won, st.rallies.serving.won + st.rallies.serving.lost),
     serveInRate: rate(st.serve.servesIn, st.serve.serves),
     returnInRate: rate(st.return.returnsIn, st.return.returnsFaced),
     returnRallyWinRate: rate(st.return.ralliesWonOnReturn, st.return.returnsFaced),
