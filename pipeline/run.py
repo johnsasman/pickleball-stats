@@ -361,6 +361,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             sp_c = serves.chances(cmodel, serves.features(pops, ball_frames, va.H, wrists(pops)))
                             clips, n_m, n_sp = serves.choose(clips, sp_c, rp)
                             log(f"Serve check (players' set-up and the ball): moved {n_m} rally starts to the serve, split {n_sp} rallies at a serve", logf)
+                            clips, n_f = serves.net_faults(clips, pops, ball_frames, va.H, rp, wrists(pops))
+                            if n_f:
+                                log(f"Found {n_f} serves that went into the net (one-hit rallies)", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     try:  # rallies cut short: keep following the ball while it flies over the net and is hit back
