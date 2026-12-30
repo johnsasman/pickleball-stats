@@ -199,6 +199,7 @@ LONE_AFTER_START = 3.0
 LONE_BEFORE_START = 2.5
 LONE_FAR_BACK = 41.5  # court feet: far servers behind their baseline (44), allowing for pose jitter
 LONE_FILL = 2.5       # seconds: a player not seen at the sound is taken from the nearest sound that sees them
+LONE_OUT = 6.0       # court feet outside the lines beyond which a ball spot is not ours
 LONE_JUMP = 0.3       # seconds: a crossing counts only between ball spots this close (else it is the tracker jumping)
 INSIDE_PRE = 2.0      # seconds: sounds this soon before a serve found inside a rally were pre-serve taps or bounces
 
@@ -235,7 +236,9 @@ def serve_flight(path: dict, t0: float, e: float, cam: dict) -> dict | None:
 
 def came_over(frames_path: dict, t0: float, e: float, H) -> bool:
     """A ball crossed the net toward the hitter's half in the LONE_BEFORE s before e (seen on both sides, no jump)."""
-    pts = [(t0 + k / 60, to_court(H, v[0], v[1])[1]) for k, v in sorted(frames_path.items()) if v[2] and e - LONE_BEFORE < t0 + k / 60 < e - 0.1]
+    xy = [(t0 + k / 60, to_court(H, v[0], v[1])) for k, v in sorted(frames_path.items()) if v[2] and e - LONE_BEFORE < t0 + k / 60 < e - 0.1]
+    # John: ignore balls well outside our court (the next court, or a spot far behind a baseline)
+    pts = [(t, c[1]) for t, c in xy if -LONE_OUT < c[0] < 20 + LONE_OUT and -LONE_OUT < c[1] < 44 + LONE_OUT]
     if len(pts) < 10 or abs(pts[0][1] - 22) <= 4:
         return False
     last = pts[-1][1] - 22
