@@ -6,6 +6,8 @@ fixed beforehand, his hit times): bounce or volley right on 37 of 37 shots, land
 
 extend() uses it where a rally was cut short: starting from the rally's last hits it follows the ball for as long as
 each stretch is one clean flight to the other side that the next moment (a sound, or the ball turning back) sends back.
+It never goes past the moment the ball is dead (dead(): it bounced twice, or lies at the net), and drops the hits a
+rally has after one: players hitting the ball back once the point is over.
 """
 from __future__ import annotations
 
@@ -14,9 +16,10 @@ from functools import lru_cache
 
 import numpy as np
 
+from .court import to_court
 from .hits import MISSING, chances, features, wrists
 from .serve import _load
-from .track import SOUND_LAG, ball_path
+from .track import SOUND_LAG, ball_path, scale
 
 DRAG = 0.0136        # per foot
 DT = 1 / 60
@@ -30,8 +33,11 @@ TAIL = 3             # the rally's last hits the chain may start from
 MIN_SHOT, MAX_SHOT = 0.35, 2.6
 BEND = 4.0           # a turn in the picture this sharp (pixels a frame, for a player's size nearby) is a moment to check
 SILENT = 0.7         # a hit nobody heard needs this much more evidence
-STEP = 8.0           # seconds of video looked at after a rally's last hit (4 costs half as much but finds fewer hits: see PR)
+STEP = 8.0           # seconds of video looked at after a rally's last hit (4 finds fewer hits)
 LEAD = 1.2           # and this much more, to see the ball leave the last moment
+LOOK = 3.0           # seconds looked at first: when the ball dies in them, the rest is not read
+LIE_FRAMES, LIE_PX, LIE_FT = 30, 2.0, 10.0  # a ball lying at the net: this long, this slow (pixels a frame), this close
+DOWN_UP = 4.0        # a bounce turns the ball from down to up in the picture this sharply (pixels a frame, near side)
 HEARD = (0, 1, 2, 3, 4, 23, 24, 25)  # features() inputs that need a sound (loudness and the players' pose then)
 TURN_FT = 5.0        # the ball coming back this far along the court is a turn
 
@@ -259,7 +265,6 @@ def along(path: dict, t0: float, H, ts: list[float]) -> list[list[float]]:
 
 def bends(path: dict, t0: float, a: float, b: float) -> list[float]:
     """Moments between a and b when the followed ball changes direction sharply in the picture."""
-    from .track import scale
     found = []
     for i in sorted(path):
         if not a <= t0 + i / 60 <= b:
@@ -300,22 +305,69 @@ def inputs(ms: list[dict], path: dict, t0: float, H) -> tuple[list, list]:
     return S, V
 
 
+def bounces(path: dict, t0: float, H) -> list[tuple]:
+    """[(video time, x, y)] in court feet where the followed ball bounces: it turns from down to up in the picture
+    and keeps its way sideways."""
+    seen, found = {k for k in path if path[k][2]}, []
+    for i in range(min(seen, default=0) + 3, max(seen, default=0) - 2):
+        A, B = [j for j in range(i - 7, i + 1) if j in seen], [j for j in range(i, i + 8) if j in seen]
+        if len(A) < 4 or len(B) < 4:
+            continue
+        a, b = (np.polyfit(np.array(z) - i, [path[j][:2] for j in z], 1) for z in (A, B))  # [speed, place at i]
+        z = float(scale(path[i][1] if i in path else path[A[-1]][1]))
+        sharp = (a[0, 1] - b[0, 1]) / max(z, 0.3) ** 0.7
+        if a[0, 1] > 0.3 and sharp > DOWN_UP and b[0, 1] < 0.35 * a[0, 1] and abs(b[0, 0] - a[0, 0]) < 0.6 * abs(a[0, 0]) + 1.5 * z + 0.4:
+            found.append((float(sharp), i, (a[1] + b[1]) / 2))
+    out = []
+    for q in sorted(found, key=lambda q: -q[0]):
+        if all(abs(q[1] - r[1]) > 9 for r in out):
+            out.append(q)
+    return sorted((t0 + i / 60, *map(float, to_court(H, *xy))) for _, i, xy in out)
+
+
+def dead(path: dict, t0: float, H, lands: list[tuple], a: float, b: float) -> bool:
+    """Whether the ball died between a and b (sound times of two hits, or a hit and any later moment): it bounced a
+    second time further on, or it lay at the net for half a second. lands: bounces() of the path."""
+    a, b = a - SOUND_LAG, b - SOUND_LAG
+    B = [q for q in lands if a + 0.12 < q[0] < b - 0.1]
+    for (t, x, y), (t2, x2, y2) in zip(B, B[1:]):
+        side = 1 if y > 22 else -1
+        if 0.2 < t2 - t < 1.3 and (y2 - 22) * side >= 0 and (y2 - y) * side > 0.5 and np.hypot(x2 - x, y2 - y) < 40 * (t2 - t):
+            return True
+    K = [k for k in sorted(path) if a + 0.05 < t0 + k / 60 < b - 0.05 and path[k][2]]
+    if len(K) < 0.6 * LIE_FRAMES:
+        return False
+    at = {k: to_court(H, path[k][0], path[k][1]) for k in K}
+    near = {k for k in K if abs(at[k][1] - 22) <= LIE_FT and -3 < at[k][0] < 23}
+    for k in range(K[0], K[-1] - LIE_FRAMES + 1):
+        w = [j for j in range(k, k + LIE_FRAMES + 1) if j in at]
+        if len(w) >= 0.6 * LIE_FRAMES and near.issuperset(w):
+            v = [np.hypot(path[j + 4][0] - path[j][0], path[j + 4][1] - path[j][1]) / 4 for j in w if j + 4 in at]
+            if v and np.median(v) < LIE_PX:
+                return True
+    return False
+
+
 def load_model() -> dict | None:
     """Two checks, "sound" and "silent": the chances that a moment is not a hit, a near-side hit, a far-side hit."""
     return _load("goes_on_check.json")
 
 
-def on(clip: dict, pops: list[dict], frames: list[dict], H, cam: dict, model: dict, stop: float) -> list[tuple] | None:
-    """The hits after a rally's last one, up to second stop: the chain of flights that adds up best, weighing how well
-    each flight fits and how much the moment it ends at looks like a hit by the other side. [(time, side)] or None."""
-    g = [q["t"] for q in clip["pops"]]
-    last, first = g[-1], g[max(0, len(g) - 3)]
+def around(g: list[float], pops: list[dict], frames: list[dict], H, stop: float) -> tuple[dict, float] | None:
+    """The ball's path from a rally's last hits g to second stop."""
+    first = g[-TAIL:][0]
     w = [f for f in frames if first - 0.8 <= f["t"] <= stop + 1.6]
     if len(w) < 20:
         return None
     path, t0 = ball_path(w, H, [q["t"] for q in pops], first - 0.7, stop + 1.5, wrists(pops))
-    if len(path) < 40:
-        return None
+    return (path, t0) if len(path) >= 40 else None
+
+
+def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, model: dict, stop: float, died) -> list[tuple] | None:
+    """The hits after a rally's last one, up to second stop: the chain of flights that adds up best, weighing how well
+    each flight fits and how much the moment it ends at looks like a hit by the other side. g: the rally's hits;
+    died(a, b): whether the ball died between two moments. [(time, side)] or None."""
+    last, first = g[-1], g[-TAIL:][0]
     ms = moments([q for q in pops if first - .001 <= q["t"] <= stop], path, t0, H, first, stop)
     S, V = inputs(ms, path, t0, H)
     own = {round(t, 3) for t in g}
@@ -358,7 +410,7 @@ def on(clip: dict, pops: list[dict], frames: list[dict], H, cam: dict, model: di
                 continue
             cost, speed, p, q, share = f
             over = (p[1] < 24 and q[1] > 20) if speed > 0 else (p[1] > 20 and q[1] < 24)
-            if (speed > 0) != (s == 0) or not over or cost > 3 or share < 0.35 or not -8 < q[0] < 28 or q[2] > 12:
+            if (speed > 0) != (s == 0) or not over or cost > 3 or share < 0.35 or not -8 < q[0] < 28 or q[2] > 12 or died(ts[i], ts[j]):
                 continue
             z = best(j, 1 - s)
             v = z[0] + float(np.log(max(P[j][2 - s], .03) / max(P[j][0], .03)) - np.log1p(cost)) - (SILENT if silent[j] else 0)
@@ -378,29 +430,54 @@ def on(clip: dict, pops: list[dict], frames: list[dict], H, cam: dict, model: di
 
 
 def extend(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict, rp, model: dict | None = None,
-           look=None) -> tuple[list[dict], int, int]:
-    """Rallies that go on after their last hit get the later hits. look(a, b) returns the ball detector's frames of any
-    stretch: what was not read yet after each rally is read STEP seconds at a time, for as long as it goes on.
-    Returns (clips, rallies extended, hits added)."""
+           look=None) -> tuple[list[dict], int, int, int]:
+    """Rallies that go on after their last hit get the later hits, and lose the hits after the ball died. look(a, b)
+    returns the ball detector's frames of any stretch: what was not read yet after each rally is read, LOOK seconds and,
+    unless the ball died in them, STEP seconds at a time for as long as it goes on.
+    Returns (clips, rallies extended, hits added, rallies cut back)."""
     ps = sorted(pops, key=lambda q: q["t"])
     frames = sorted(frames, key=lambda f: f["t"])
-    out, n_r, n_h = [], 0, 0
+    out, n_r, n_h, n_cut = [], 0, 0, 0
     for i, c in enumerate(clips):
         g = list(c["pops"])
-        last = g[-1]["t"]
+        ts, last = [q["t"] for q in g], g[-1]["t"]
         limit = min(last + REACH, clips[i + 1]["pops"][0]["t"] - 0.4 if i + 1 < len(clips) else float("inf"))
-        stop, to, found = min(last + STEP, limit) if look else limit, last, None
-        while stop > last:  # always from the rally's own last hits: the more video, the better the whole chain is judged
+        stops = ([last + LOOK] if look else []) + [last + STEP if look else limit]
+        to, found, over = ts[-TAIL:][0], None, None
+        while stops:  # always from the rally's own last hits: the more video, the better the whole chain is judged
+            stop = min(stops.pop(0), limit)
+            if stop <= last and len(g) < 2:
+                break
+            stop = max(stop, last)
             if look:
                 frames = _fill(frames, to - 0.1, stop + LEAD, look)
             to = stop
-            found = on(c, ps, frames, H, cam, model, stop) if model else None
-            strict = _after(g, ps, frames, H, cam, stop)
-            if strict and (not found or strict[-1][0] > found[-1][0]):
-                found = strict
-            if not found or stop >= limit or found[-1][0] < stop - MAX_SHOT:
+            way = around(ts, ps, frames, H, stop)
+            died = lambda a, b: False
+            if way:
+                lands = bounces(*way, H)
+                died = lru_cache(None)(lambda a, b, way=way, lands=lands: dead(*way, H, lands, a, b))
+            tail = ts[-TAIL:]
+            over = next((a for a, b in zip(tail, tail[1:]) if died(a, b)), None)
+            if over is not None or stop <= last:
                 break
-            stop = min(stop + STEP, limit)
+            if stops and stop < limit and not died(last, stop):
+                continue  # still in play: judge it with the longer stretch
+            found = on(ts, ps, *way, H, cam, model, stop, died) if model and way else None
+            strict = _after(g, ps, frames, H, cam, stop)
+            if strict:
+                n = next((k for k in range(len(strict) - 1) if died(strict[k][0], strict[k + 1][0])), len(strict) - 1)
+                strict = strict[:n + 1]
+                if not found or strict[-1][0] > found[-1][0]:
+                    found = strict
+            if not found or stop >= limit or found[-1][0] < stop - MAX_SHOT or died(last, stop):
+                break
+            stops = stops or [stop + STEP]
+        if over is not None:
+            n_cut += 1
+            new = [q for q in g if q["t"] <= over]
+            out.append({**c, "pops": new, "tEnd": round(over + rp.tail_sec, 2)})
+            continue
         new = g
         if found and found[-1][0] > last:
             have, by = {q["t"]: q for q in g}, {q["t"]: q for q in ps}
@@ -412,7 +489,7 @@ def extend(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict
         n_r += 1
         n_h += sum(q["t"] > last for q in new)
         out.append({**c, "pops": new, "tEnd": round(new[-1]["t"] + rp.tail_sec, 2)})
-    return out, n_r, n_h
+    return out, n_r, n_h, n_cut
 
 
 def _fill(frames: list[dict], a: float, b: float, look) -> list[dict]:
