@@ -277,6 +277,24 @@ class Serves(unittest.TestCase):
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out],
                          [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [805.0, 806.2]])
 
+    def test_lone_hit_with_everyone_back_is_not_a_serve(self):
+        from pipeline import serves
+        back = {"A:left": [3, -2], "A:right": [15, 0], "B:left": [5, 46], "B:right": [15, 47]}
+        serve = {"A:left": [3, -2], "A:right": [15, 0], "B:left": [5, 30], "B:right": [15, 45]}
+        pops = [{"t": 10.0, "pose": [back] * 4}, {"t": 40.0, "pose": [serve] * 4}]
+        out, n = serves.drop_all_back([self.clip([10.0]), self.clip([40.0])], pops)
+        self.assertEqual((n, [c["pops"][0]["t"] for c in out]), (1, [40.0]))
+
+    def test_missed_rally_goes_to_the_likeliest_serve(self):
+        from pipeline import serves
+        match = {"games": [{"rallies": [
+            {"tStart": 10.0, "shots": [{"t": 11.5}, {"t": 13.0}]},
+            {"tStart": 28.5, "shots": [{"t": 28.5}], "note": "made up"},
+            {"tStart": 28.5, "shots": [{"t": 30.0}]}]}]}
+        pops = [{"t": t} for t in (11.5, 13.0, 14.0, 19.0, 21.0, 30.0)]
+        self.assertEqual(serves.place_missed(match, pops, {19.0: 0.6, 21.0: 0.3, 14.0: 0.9}), 1)  # 14.0 is too soon after 13.0
+        self.assertEqual(match["games"][0]["rallies"][1]["shots"][0]["t"], 19.0)
+
     def test_model_reads_features(self):
         from pipeline import serves
         model = serves.load_model()
