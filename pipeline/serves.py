@@ -178,3 +178,162 @@ def net_faults(clips: list[dict], pops: list[dict], frames: list[dict], H, rp, w
             new.append({"tStart": round(max(0.0, q["t"] - rp.lead_sec), 2), "tEnd": round(q["t"] + rp.tail_sec, 2), "pops": [q]})
     out = sorted(clips + new, key=lambda c: c["pops"][0]["t"])
     return out, len(new)
+
+
+# Lone serves (faults, lets) from John's Dec 29 review of serve lookalikes. A sound left out of every rally becomes a
+# one-hit rally when all of these hold:
+#  - the ball's 3D flight off the paddle is a clean, fast serve from near a baseline, heading cross-court toward the net;
+#  - the hitter's team stands to serve (both behind their baseline) and the receivers stand to receive (one at the
+#    kitchen line, one back);
+#  - no ball came over the net toward the hitter in the 2.5 s before (that would make it a return, not a serve);
+#  - no rally started in the 3 s before (no time for a second serve) or starts in the 2.5 s after (a bounce or tap
+#    before that rally's serve).
+# On John's 8 marked games, on top of net_faults: 2 more missed serves, 1 other sound (a pre-serve bounce).
+LONE_FIT = 2.5        # cost per spot of the flight fit (1 of 236 real serves fits worse)
+LONE_SPEED = 22.0     # feet per second along the court
+LONE_FROM = 12.0      # feet from the net where the flight starts
+LONE_SIDE = 1.0       # feet the ball must move across the court toward the other half
+LONE_WINDOW = 0.5     # seconds of flight fitted
+LONE_BEFORE = 2.5
+LONE_AFTER_START = 3.0
+LONE_BEFORE_START = 2.5
+LONE_FAR_BACK = 41.5  # court feet: far servers behind their baseline (44), allowing for pose jitter
+LONE_FILL = 2.5       # seconds: a player not seen at the sound is taken from the nearest sound that sees them
+LONE_OUT = 6.0       # court feet outside the lines beyond which a ball spot is not ours
+LONE_JUMP = 0.3       # seconds: a crossing counts only between ball spots this close (else it is the tracker jumping)
+INSIDE_PRE = 2.0      # seconds: sounds this soon before a serve found inside a rally were pre-serve taps or bounces
+
+
+def ready_to_serve(slots, half: str) -> bool:
+    """John's set-up for a serve from `half`: both servers behind their baseline, receivers one at the kitchen line and
+    one back (or only the kitchen one seen, when serving from the far end)."""
+    P = [v for v in (slots or {}).values() if v and len(v) > 1]
+    srv = [p for p in P if (p[1] >= 22) == (half == "far")]
+    rec = [p for p in P if (p[1] >= 22) != (half == "far")]
+    if len(srv) < 2 or not rec:
+        return False
+    if not all(p[1] > LONE_FAR_BACK if half == "far" else p[1] < 1.5 for p in srv):
+        return False
+    base_r, kit_r = (0, 15) if half == "far" else (44, 29)
+    return any(abs(p[1] - kit_r) < 5 for p in rec) and (any(abs(p[1] - base_r) < 4 for p in rec) or (len(rec) == 1 and half == "far"))
+
+
+def serve_flight(path: dict, t0: float, e: float, cam: dict) -> dict | None:
+    """The fitted flight off the paddle at e: {"half", "ok"} or None when too little of the ball was seen."""
+    from . import flight
+    seg = sorted((round((t0 + k / 60 - e) * 60), v) for k, v in path.items() if v[2] and 0.03 <= t0 + k / 60 - e <= LONE_WINDOW)
+    if len(seg) < 12:
+        return None
+    k = np.array([s[0] for s in seg]) - seg[0][0]
+    o = flight.fit(k, [[s[1][0], s[1][1]] for s in seg], int(k[-1]) + 1, cam)
+    P = o["path"]
+    x0, y0, x1, y1 = P[0, 0], P[0, 1], P[-1, 0], P[-1, 1]
+    cross = (x1 - x0) * (10 - x0) > 0 and abs(x1 - x0) >= LONE_SIDE
+    ok = (o["cost"] < LONE_FIT and abs(o["speed"]) > LONE_SPEED and abs(y0 - 22) > LONE_FROM
+          and abs(y1 - 22) < abs(y0 - 22) and cross)
+    return {"half": "far" if y0 > 22 else "near", "ok": bool(ok)}
+
+
+def came_over(frames_path: dict, t0: float, e: float, H) -> bool:
+    """A ball crossed the net toward the hitter's half in the LONE_BEFORE s before e (seen on both sides, no jump)."""
+    xy = [(t0 + k / 60, to_court(H, v[0], v[1])) for k, v in sorted(frames_path.items()) if v[2] and e - LONE_BEFORE < t0 + k / 60 < e - 0.1]
+    # John: ignore balls well outside our court (the next court, or a spot far behind a baseline)
+    pts = [(t, c[1]) for t, c in xy if -LONE_OUT < c[0] < 20 + LONE_OUT and -LONE_OUT < c[1] < 44 + LONE_OUT]
+    if len(pts) < 10 or abs(pts[0][1] - 22) <= 4:
+        return False
+    last = pts[-1][1] - 22
+    return any(b[0] - a[0] <= LONE_JUMP and (a[1] - 22) * last < 0 and (b[1] - 22) * last > 0 for a, b in zip(pts, pts[1:]))
+
+
+def filled_slots(pops: list[dict], i: int) -> dict:
+    """Players at sound i, with anyone not seen there taken from the nearest sound within LONE_FILL s that sees them."""
+    fr = pops[i].get("pose") or []
+    S = dict(fr[3]) if len(fr) > 3 and fr[3] else {}
+    t = pops[i]["t"]
+    near = [j for j in range(max(0, i - 40), min(len(pops), i + 41)) if j != i and abs(pops[j]["t"] - t) <= LONE_FILL]
+    for j in sorted(near, key=lambda j: abs(pops[j]["t"] - t)):
+        f2 = pops[j].get("pose") or []
+        for k, v in ((f2[3] or {}).items() if len(f2) > 3 else ()):
+            if v and len(v) > 1 and not (S.get(k) and len(S[k]) > 1):
+                S[k] = v
+    return S
+
+
+def looks_like_serve(pops: list[dict], i: int, frames: list[dict], ft: list[float], ts: list[float], H, cam: dict, wrists, before: bool = True) -> bool:
+    """John's serve: a clean serve flight from a server's baseline, players set to serve, no ball just in play
+    (that last part only when `before`)."""
+    q = pops[i]
+    S = filled_slots(pops, i)
+    if len(S) < 3:
+        return False
+    e = q["t"] - SOUND_LAG
+    lo, hi = bisect.bisect_left(ft, e - 0.4), bisect.bisect_right(ft, e + LONE_WINDOW + 0.1)
+    path, t0 = ball_path(frames[lo:hi], H, ts, e - 0.3, e + LONE_WINDOW + 0.05, wrists)
+    f = serve_flight(path, t0, e, cam)
+    if not f or not f["ok"] or not ready_to_serve(S, f["half"]):
+        return False
+    if not before:
+        return True
+    lo2 = bisect.bisect_left(ft, e - LONE_BEFORE - 0.1)
+    before, b0 = ball_path(frames[lo2:lo], H, ts, e - LONE_BEFORE, e - 0.1, wrists)
+    return not came_over(before, b0, e, H)
+
+
+def lone_serves(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict | None, rp, wrists: dict | None = None) -> tuple[list[dict], int]:
+    if not cam:
+        return clips, 0
+    used = {q["t"] for c in clips for q in c["pops"]}
+    starts = [c["pops"][0]["t"] for c in clips]
+    ts = [q["t"] for q in pops]
+    ft = [f["t"] for f in frames]
+    new = []
+    for i, q in enumerate(pops):
+        if q["t"] in used:
+            continue
+        if any(0 < q["t"] - s < LONE_AFTER_START for s in starts) or any(0 < s - q["t"] < LONE_BEFORE_START for s in starts):
+            continue
+        if new and q["t"] - new[-1]["pops"][0]["t"] < LONE_AFTER_START:
+            continue
+        if not looks_like_serve(pops, i, frames, ft, ts, H, cam, wrists):
+            continue
+        new.append({"tStart": round(max(0.0, q["t"] - rp.lead_sec), 2), "tEnd": round(q["t"] + rp.tail_sec, 2), "pops": [q]})
+    return sorted(clips + new, key=lambda c: c["pops"][0]["t"]), len(new)
+
+
+def serves_inside(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict | None, rp, wrists: dict | None = None) -> tuple[list[dict], int, int]:
+    """A sound inside a rally that passes the full serve check starts a new rally there. Sounds less than INSIDE_PRE s
+    before it were pre-serve taps or bounces and are dropped; anything earlier is the previous rally. (clips, moved, split)"""
+    if not cam:
+        return clips, 0, 0
+    idx = {q["t"]: i for i, q in enumerate(pops)}
+    ts = [q["t"] for q in pops]
+    ft = [f["t"] for f in frames]
+    mk = lambda g, c: {"tStart": round(max(0.0, g[0]["t"] - rp.lead_sec), 2), "tEnd": round(g[-1]["t"] + rp.tail_sec, 2), "pops": g}
+    out, moved, split = [], 0, 0
+    used = {q["t"] for c in clips for q in c["pops"]}
+    for c in clips:
+        g = list(c["pops"])
+        # the rally's own later sounds, and sounds it skipped between its first and last
+        cand = sorted([q for q in g[1:]] + [q for q in pops if q["t"] not in used and g[0]["t"] < q["t"] < g[-1]["t"]], key=lambda q: q["t"])
+        hit = None
+        for q in cand:
+            prev = max((x["t"] for x in g if x["t"] < q["t"]), default=None)
+            if prev is None or q["t"] - prev <= 0.4 or not looks_like_serve(pops, idx[q["t"]], frames, ft, ts, H, cam, wrists):
+                continue
+            # John: never a serve right after a serve, so a serve just before it means this one is not
+            if not any(0 < q["t"] - x["t"] < INSIDE_PRE and x["t"] in idx and looks_like_serve(pops, idx[x["t"]], frames, ft, ts, H, cam, wrists, before=False) for x in g):
+                hit = q
+                break
+        if hit is None:
+            out.append(c)
+            continue
+        head = [x for x in g if hit["t"] - x["t"] >= INSIDE_PRE]
+        tail = dict(mk([hit] + [x for x in g if x["t"] > hit["t"]], c), tEnd=max(c.get("tEnd", 0.0), mk(g, c)["tEnd"]))
+        if head:
+            out.append(mk(head, c))
+            split += 1
+        else:
+            moved += 1
+        out.append(tail)
+    out.sort(key=lambda c: c["pops"][0]["t"])
+    return out, moved, split
