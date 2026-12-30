@@ -373,8 +373,18 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         cam = flight.camera(va.H, int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
                         cap.release()
                         if cam and ball_frames:
-                            clips, n_r, n_h = flight.extend(clips, pops, ball_frames, va.H, cam, rp)
-                            log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits)", logf)
+                            from ballnet.infer import run as ball_run
+                            from .sight import top_cut
+                            read = [0.0]
+
+                            def look(a, b):  # the ball on frames the sound windows left out
+                                read[0] += b - a
+                                return ball_run(vis_src, a, b, weights, None, y0=top_cut(va.H))
+
+                            t_look = time.time()
+                            clips, n_r, n_h = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), look)
+                            log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits); "
+                                f"read {round(read[0])} more seconds of video, took {round(time.time() - t_look)} s", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
