@@ -1,0 +1,103 @@
+"""Shots as 3D flights (pipeline/flight.py): camera, bounce and landing spot, and carrying on a rally that was cut short."""
+import unittest
+from types import SimpleNamespace
+
+import numpy as np
+
+from pipeline import flight
+from pipeline.track import SOUND_LAG
+
+W, H_ = 1920, 1080
+
+
+def make_camera():  # 10.5 ft up, 8.5 ft behind the near baseline, looking down the court
+    pos, look = np.array([10.5, -8.5, 10.5]), np.array([10.0, 24.0, 0.0])
+    z = (look - pos) / np.linalg.norm(look - pos)
+    x = np.cross(z, [0, 0, 1.0])
+    x /= np.linalg.norm(x)
+    R = np.array([x, np.cross(z, x), z])
+    return {"f": 920.0, "R": R, "tv": -R @ pos, "cx": W / 2, "cy": H_ / 2}
+
+
+CAM = make_camera()
+
+
+def see(P):
+    q = np.atleast_2d(P) @ CAM["R"].T + CAM["tv"]
+    return np.c_[CAM["f"] * q[:, 0] / q[:, 2] + CAM["cx"], CAM["f"] * q[:, 1] / q[:, 2] + CAM["cy"]]
+
+
+def court_map():
+    K = np.array([[CAM["f"], 0, CAM["cx"]], [0, CAM["f"], CAM["cy"]], [0, 0, 1]])
+    H = np.linalg.inv(K @ np.c_[CAM["R"][:, :2], CAM["tv"]])
+    return H / H[2, 2]
+
+
+def shot(start, speed, n, bounce=flight.NONE):
+    return flight.fly(np.array([[*start, *speed, .65, .65]], float), np.array([bounce]), n)[0]
+
+
+class Flight(unittest.TestCase):
+    def test_camera_from_the_court_map(self):
+        c = flight.camera(court_map(), W, H_)
+        pos = -c["R"].T @ c["tv"]
+        self.assertLess(np.abs(pos - [10.5, -8.5, 10.5]).max(), 0.5)
+
+    def test_bounce_and_landing_spot(self):
+        P = shot((8, 2, 3), (3, 50, 14), 90)
+        b = int(np.argmax(P[:, 2] < 0.12))
+        P = shot((8, 2, 3), (3, 50, 14), b + 20, b)
+        noise = np.random.RandomState(0).normal(0, 1, (len(P), 2))
+        f = flight.fit(np.arange(len(P)), see(P) + noise, len(P), CAM)
+        self.assertIsNotNone(f["bounce"])
+        self.assertLessEqual(abs(f["bounce"][0] - b), 2)
+        self.assertLess(np.hypot(*(np.array(f["bounce"][1:]) - P[b, :2])), 2.5)
+
+    def test_volley_has_no_bounce(self):
+        P = shot((8, 14, 3), (2, 38, 6), 40)
+        f = flight.fit(np.arange(40), see(P), 40, CAM)
+        self.assertIsNone(f["bounce"])
+        self.assertLess(f["cost"], 0.2)
+
+    def rally(self, shots):
+        """Volleys back and forth: (hit times as sounds, what the detector sees)."""
+        hits, frames, t = [], [], 5.0
+        for start, speed, n in shots:
+            hits.append(round(t + SOUND_LAG, 3))
+            frames += [{"t": t + i / 60, "c": [[*p, 6, .8]]} for i, p in enumerate(see(shot(start, speed, n)))]
+            t += n / 60
+        return hits, frames
+
+    BACK_AND_FORTH = [((8, 14, 3), (2, 38, 8), 42), ((9, 33, 3), (1, -38, 8), 42), ((10, 14, 3), (-2, 38, 8), 42),
+                      ((8, 33, 3), (2, -38, 8), 42), ((9, 14, 3), (1, 38, 8), 42)]
+
+    def extend(self, hits, frames, known, sounds):
+        pops = [{"t": t, "db": -30.0, "rise": 20.0} for t in sounds]
+        clip = {"tStart": 3.5, "tEnd": known[-1] + 1.5, "pops": [{**p, "side": "AB"[i % 2]} for i, p in enumerate(p for p in pops if p["t"] in known)]}
+        return flight.extend([clip], pops, frames, court_map(), CAM, SimpleNamespace(tail_sec=1.5))
+
+    def test_goes_on_with_a_rally_that_was_cut_short(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        clips, n, added = self.extend(hits, frames, hits[:2], hits)
+        self.assertEqual([p["t"] for p in clips[0]["pops"]], hits)
+        self.assertEqual([p["side"] for p in clips[0]["pops"]], list("ABABA"))
+        self.assertEqual((n, added), (1, 3))
+        self.assertAlmostEqual(clips[0]["tEnd"], hits[-1] + 1.5, 2)
+
+    def test_finds_a_hit_nobody_heard(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        clips, _, _ = self.extend(hits, frames, hits[:2], [t for t in hits if t != hits[3]])
+        ts = [p["t"] for p in clips[0]["pops"]]
+        self.assertEqual(len(ts), 5)
+        self.assertLess(abs(ts[3] - hits[3]), 0.15)  # as close as the scoring asks for
+
+    def test_leaves_a_finished_rally_alone(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH[:2])  # the last ball is not hit back
+        end = frames[-1]
+        frames += [{"t": end["t"] + i / 60, "c": end["c"]} for i in range(1, 120)]
+        clips, n, _ = self.extend(hits, frames, hits, hits + [hits[-1] + 0.9])
+        self.assertEqual(([p["t"] for p in clips[0]["pops"]], n), (hits, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()
