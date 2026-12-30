@@ -234,6 +234,40 @@ class Serves(unittest.TestCase):
         self.assertEqual(n, 1)  # 50.06 is 1.4 s before a rally starts: a bounce before that serve, not a serve
         self.assertEqual([c["pops"][0]["t"] for c in out], [30.06, 51.5])
 
+    def test_unseen_player_comes_from_the_nearest_sound(self):
+        from pipeline import serves
+        three = {"B:left": [5, 44.5], "A:left": [6, 14.0], "A:right": [15, 0.5]}
+        four = dict(three, **{"B:right": [15, 43.8]})
+        pops = [{"t": 10.0, "pose": [four] * 4}, {"t": 11.5, "pose": [three] * 4}, {"t": 20.0, "pose": [dict(four, **{"B:right": [1, 1]})] * 4}]
+        self.assertEqual(serves.filled_slots(pops, 1)["B:right"], [15, 43.8])
+        self.assertEqual(serves.filled_slots(pops, 1)["B:left"], [5, 44.5])
+
+    def test_tracker_jump_is_not_a_ball_coming_over(self):
+        from pipeline import serves
+        far, near = to_image(H, 10, 40), to_image(H, 10, 4)
+        jump = {k: (*near, True) for k in range(0, 12)}
+        jump.update({k: (*far, True) for k in range(90, 102)})  # 1.3 s gap: another ball, not a flight
+        self.assertFalse(serves.came_over(jump, 0.0, 2.6, H))
+        fly = {k: (*to_image(H, 10, 4 + 3 * (k - 30)), True) for k in range(30, 43)}
+        fly.update({k: (*far, True) for k in range(43, 60)})
+        self.assertTrue(serves.came_over(fly, 0.0, 2.6, H))
+
+    def test_serve_inside_a_rally_moves_its_start(self):
+        from pipeline import serves
+        far = {"B:left": [5, 44.5], "B:right": [15, 43.8], "A:left": [6, 14.0], "A:right": [15, 0.5]}
+        pops = [{"t": t, "pose": [far] * 4} for t in (40.0, 40.7, 42.0, 43.2, 60.0, 61.3)]
+        real = (serves.ball_path, serves.serve_flight, serves.came_over)
+        serves.ball_path = lambda frames, H_, ts, a, b, w=None: ({}, a)
+        ok_at = {40.7, 60.0, 61.3}  # 40.7: the serve after a stray sound; 61.3 flies like one, but 60.0 was the serve
+        serves.serve_flight = lambda path, t0, e, cam: {"half": "far", "ok": round(e + serves.SOUND_LAG, 2) in ok_at}
+        serves.came_over = lambda path, t0, e, H_: False
+        try:
+            out, moved, split = serves.serves_inside([self.clip([40.0, 42.0, 43.2]), self.clip([60.0, 61.3])], pops, [], H, {"f": 1}, self.rp)
+        finally:
+            serves.ball_path, serves.serve_flight, serves.came_over = real
+        self.assertEqual((moved, split), (1, 0))
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[40.7, 42.0, 43.2], [60.0, 61.3]])
+
     def test_model_reads_features(self):
         from pipeline import serves
         model = serves.load_model()
