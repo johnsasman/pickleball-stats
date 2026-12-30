@@ -343,6 +343,10 @@ def serves_inside(clips: list[dict], pops: list[dict], frames: list[dict], H, ca
 # sounds came out as a replay plus the real point, and a serve whose return came 1.5 s later became a serve fault plus
 # a rally. Each extra rally hands the serve over and shifts every score after it. John: nobody serves twice that fast.
 REJOIN_SERVE = 1.6  # seconds: a one-sound rally followed this soon by another rally is that rally's serve
+LONE_GAP_NEXT = 5.0  # seconds: a serve fault is followed by the next serve 6.5-13 s later, so a lone sound this close
+                     # before a rally is a tap or bounce before that serve
+LONE_STRAGGLER = 2.0  # seconds: a lone sound this soon after a rally's last sound belongs to that rally (points end
+                      # 5.4 s or more before the next serve)
 
 
 def tidy(clips: list[dict], rp) -> tuple[list[dict], int]:
@@ -365,4 +369,15 @@ def tidy(clips: list[dict], rp) -> tuple[list[dict], int]:
                 out[-1] = {**c, "tStart": p["tStart"], "pops": g, "tEnd": max(c.get("tEnd", 0.0), round(g[-1]["t"] + rp.tail_sec, 2))}
                 continue
         out.append(c)
-    return out, len(clips) - len(out)
+    tidy2 = []
+    for k, c in enumerate(out):
+        if len(c["pops"]) == 1:
+            nxt = out[k + 1]["pops"][0]["t"] if k + 1 < len(out) else float("inf")
+            if nxt - c["pops"][0]["t"] < LONE_GAP_NEXT:
+                continue
+            if tidy2 and c["pops"][0]["t"] - tidy2[-1]["pops"][-1]["t"] < LONE_STRAGGLER:
+                g = tidy2[-1]["pops"] + c["pops"]
+                tidy2[-1] = {**tidy2[-1], "pops": g, "tEnd": max(tidy2[-1].get("tEnd", 0.0), round(g[-1]["t"] + rp.tail_sec, 2))}
+                continue
+        tidy2.append(c)
+    return tidy2, len(clips) - len(tidy2)
