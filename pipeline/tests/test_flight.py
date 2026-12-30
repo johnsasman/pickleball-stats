@@ -98,6 +98,35 @@ class Flight(unittest.TestCase):
         clips, n, _ = self.extend(hits, frames, hits, hits + [hits[-1] + 0.9])
         self.assertEqual(([p["t"] for p in clips[0]["pops"]], n), (hits, 0))
 
+    def test_reads_only_the_video_it_needs(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        heard = [f for f in frames if f["t"] < hits[1] + 0.8]  # nothing was read after the last sound's window
+        asked = []
+
+        def look(a, b):
+            asked.append((a, b))
+            return [f for f in frames if a <= f["t"] <= b]
+        pops = [{"t": t, "db": -30.0, "rise": 20.0, "side": "AB"[i]} for i, t in enumerate(hits[:2])]
+        clip = {"tStart": 3.5, "tEnd": hits[1] + 1.5, "pops": pops}
+        rp = SimpleNamespace(tail_sec=1.5)
+        self.assertEqual(flight.extend([clip], pops, heard, court_map(), CAM, rp)[1], 0)
+        clips, n, _ = flight.extend([clip], pops, heard, court_map(), CAM, rp, None, look)
+        self.assertEqual((n, len(clips[0]["pops"])), (1, 5))
+        self.assertTrue(all(a >= heard[-1]["t"] for a, _ in asked))
+
+    def test_check_of_each_moment(self):
+        """The trained check loads and takes the inputs this code makes."""
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        pops = [{"t": t, "db": -30.0, "rise": 20.0} for t in hits]
+        model = flight.load_model()
+        path, t0 = flight.ball_path(frames, court_map(), hits, 0, 99)
+        S, V = flight.inputs(pops, path, t0, court_map())
+        for name, rows in (("sound", S), ("silent", V)):
+            used = max(node[0] for tree in model[name]["trees"] for node in tree)
+            self.assertLess(used, len(rows[0]))
+            P = flight.chances(model[name], rows)
+            self.assertTrue(np.allclose(P.sum(1), 1, atol=0.01))
+
 
 if __name__ == "__main__":
     unittest.main()
