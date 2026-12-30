@@ -176,6 +176,41 @@ class Serves(unittest.TestCase):
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[10.0, 11.2, 12.3], [16.0, 17.3]])
         self.assertEqual(split, 1)
 
+    def test_formation(self):
+        from pipeline.serves import formation
+        far = {"B:left": [5, 44.5], "B:right": [15, 43.8], "A:left": [6, 14.0], "A:right": [15, 0.5]}
+        self.assertEqual(formation(far), "far")
+        self.assertEqual(formation({k: v for k, v in far.items() if k != "A:right"}), "far")  # near receiver out of the picture
+        self.assertIsNone(formation({**far, "A:left": [6, 7.0]}))  # receiver mid-court: not ready to return
+
+    def ball(self, pts):
+        """{frame: (x, y, seen)} from court (x, y) points, one per frame"""
+        from pipeline.court import to_image
+        return {k: (*to_image(H, x, y), True) for k, (x, y) in enumerate(pts)}
+
+    def test_ball_in_the_net(self):
+        from pipeline.serves import in_net
+        fly = [(10, 46 - 24 * k / 45) for k in range(45)] + [(10, 22.5)] * 40   # from the far baseline into the net, then still
+        self.assertTrue(in_net(self.ball(fly), 1.0, 1.0, H))
+        over = [(10, 46 - 40 * k / 85) for k in range(85)]                        # a serve that carries on over the net
+        self.assertFalse(in_net(self.ball(over), 1.0, 1.0, H))
+        tap = [(10, 23.0)] * 85                                                     # a ball already at the net (not a serve)
+        self.assertFalse(in_net(self.ball(tap), 1.0, 1.0, H))
+
+    def test_net_fault_becomes_a_rally(self):
+        from pipeline import serves
+        fr = {"B:left": [5, 44.5], "B:right": [15, 43.8], "A:left": [6, 14.0], "A:right": [15, 0.5]}
+        pops = [{"t": 5.06, "pose": [fr] * 4}, {"t": 5.2, "pose": [fr] * 4}, {"t": 20.0, "pose": [fr] * 4}]
+        fly = [(10, 46 - 24 * k / 45) for k in range(45)] + [(10, 22.5)] * 60
+        real = serves.ball_path
+        serves.ball_path = lambda frames, H_, ts, a, b, w=None: (self.ball(fly), a + 0.3)
+        try:
+            out, n = serves.net_faults([self.clip([20.0, 21.3])], pops, [], H, self.rp)
+        finally:
+            serves.ball_path = real
+        self.assertEqual(n, 1)  # 5.2 s is the same serve, not a second rally
+        self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[5.06], [20.0, 21.3]])
+
     def test_model_reads_features(self):
         from pipeline import serves
         model = serves.load_model()

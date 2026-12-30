@@ -18,6 +18,7 @@ import bisect
 import numpy as np
 
 from .serve import _load
+from .court import to_court
 from .track import SOUND_LAG, ball_path
 
 AFTER = 1.25      # seconds of ball path read after each sound (the detector's windows end 1.3 s after)
@@ -115,3 +116,65 @@ def choose(clips: list[dict], p: dict[float, float], rp) -> tuple[list[dict], in
             out += [mk(x) for x in parts]
     out.sort(key=lambda c: c["pops"][0]["t"])
     return out, moved, split
+
+
+# Serve faults into the net. A fault is a rally of one hit, so nothing after it says a point was played; but the ball
+# is plain to see: it leaves a server at a baseline and then sits still at the net. Checked on John's 8 marked games:
+# 3 of the 7 lone faults the app missed, 1 other sound of 493 left-out sounds with players in serve formation.
+NET_FROM = 0.8    # seconds after the sound the ball must already be at the net ...
+NET_TO = 1.3      # ... and still be there (the detector's windows end 1.3 s after each sound)
+NET_NEAR = 10.0   # court feet from the net line
+NET_STILL = 3.0   # median pixels per frame: a ball in the net barely moves
+START_FAR = 18.0  # court feet from the net where the ball starts (a server at the baseline)
+
+
+def formation(slots) -> str | None:
+    """'near'/'far' = serving half when the players stand ready to serve: both servers at their baseline, one receiver
+    at the baseline and one at the kitchen line (or, serving from the far end, just the kitchen one when the
+    near receiver is out of the picture). slots = {"A:left": [x, y, ...], ...} in court feet (y 0 near, 44 far)."""
+    P = [v for v in (slots or {}).values() if v and len(v) > 1]
+    near = [p for p in P if p[1] < 22]
+    far = [p for p in P if p[1] >= 22]
+    for srv, rec, base_s, base_r, kit_r, half in ((far, near, 44, 0, 15, "far"), (near, far, 0, 44, 29, "near")):
+        if len(srv) < 2 or not rec or not all(abs(p[1] - base_s) < 4 for p in srv):
+            continue
+        kit = any(abs(p[1] - kit_r) < 5 for p in rec)
+        # the near receiver at the baseline is often below the picture: a lone receiver at the kitchen line will do
+        if kit and (any(abs(p[1] - base_r) < 4 for p in rec) or (len(rec) == 1 and half == "far")):
+            return half
+    return None
+
+
+def in_net(path: dict, t0: float, e: float, H) -> bool:
+    """The ball starts far from the net at the sound, then sits still within NET_NEAR ft of it."""
+    seg = sorted((t0 + k / 60, v) for k, v in path.items() if v[2])
+    start = [v for t, v in seg if abs(t - e) <= 0.1]
+    late = [v for t, v in seg if e + NET_FROM < t < e + NET_TO]
+    if not start or len(late) < 15:
+        return False
+    if abs(to_court(H, start[0][0], start[0][1])[1] - 22) < START_FAR:
+        return False
+    ys = [to_court(H, v[0], v[1])[1] for v in late]
+    xy = np.array([[v[0], v[1]] for v in late], float)
+    return all(abs(y - 22) < NET_NEAR for y in ys) and float(np.median(np.linalg.norm(np.diff(xy, axis=0), axis=1))) < NET_STILL
+
+
+def net_faults(clips: list[dict], pops: list[dict], frames: list[dict], H, rp, wrists: dict | None = None) -> tuple[list[dict], int]:
+    """Add a one-hit rally for each left-out sound where players stand in serve formation and the ball goes into the net."""
+    used = {q["t"] for c in clips for q in c["pops"]}
+    ts = [q["t"] for q in pops]
+    ft = [f["t"] for f in frames]
+    new = []
+    for q in pops:
+        if q["t"] in used:
+            continue
+        fr = q.get("pose") or []
+        if len(fr) < 4 or not fr[3] or not formation(fr[3]):
+            continue
+        e = q["t"] - SOUND_LAG
+        lo, hi = bisect.bisect_left(ft, e - 0.4), bisect.bisect_right(ft, e + NET_TO + 0.1)
+        path, t0 = ball_path(frames[lo:hi], H, ts, e - 0.3, e + NET_TO, wrists)
+        if in_net(path, t0, e, H) and not (new and q["t"] - new[-1]["pops"][0]["t"] < 1.0):  # one serve, one rally
+            new.append({"tStart": round(max(0.0, q["t"] - rp.lead_sec), 2), "tEnd": round(q["t"] + rp.tail_sec, 2), "pops": [q]})
+    out = sorted(clips + new, key=lambda c: c["pops"][0]["t"])
+    return out, len(new)
