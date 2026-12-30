@@ -211,6 +211,29 @@ class Serves(unittest.TestCase):
         self.assertEqual(n, 1)  # 5.2 s is the same serve, not a second rally
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out], [[5.06], [20.0, 21.3]])
 
+    def test_ready_to_serve(self):
+        from pipeline.serves import ready_to_serve
+        far = {"B:left": [5, 44.5], "B:right": [15, 43.8], "A:left": [6, 14.0], "A:right": [15, 0.5]}
+        self.assertTrue(ready_to_serve(far, "far"))
+        self.assertFalse(ready_to_serve(far, "near"))                                  # wrong team hitting
+        self.assertFalse(ready_to_serve({**far, "B:left": [5, 29.0]}, "far"))         # server's partner up at the kitchen
+        self.assertFalse(ready_to_serve({**far, "A:right": [15, 13.0]}, "far"))      # both receivers up
+
+    def test_lone_serve_needs_a_quiet_court(self):
+        from pipeline import serves
+        far = {"B:left": [5, 44.5], "B:right": [15, 43.8], "A:left": [6, 14.0], "A:right": [15, 0.5]}
+        pops = [{"t": 30.06, "pose": [far] * 4}, {"t": 50.06, "pose": [far] * 4}]
+        real = (serves.ball_path, serves.serve_flight, serves.came_over)
+        serves.ball_path = lambda frames, H_, ts, a, b, w=None: ({}, a)
+        serves.serve_flight = lambda path, t0, e, cam: {"half": "far", "ok": True}
+        serves.came_over = lambda path, t0, e, H_: False
+        try:
+            out, n = serves.lone_serves([self.clip([51.5, 52.8])], pops, [], H, {"f": 1}, self.rp)
+        finally:
+            serves.ball_path, serves.serve_flight, serves.came_over = real
+        self.assertEqual(n, 1)  # 50.06 is 1.4 s before a rally starts: a bounce before that serve, not a serve
+        self.assertEqual([c["pops"][0]["t"] for c in out], [30.06, 51.5])
+
     def test_model_reads_features(self):
         from pipeline import serves
         model = serves.load_model()

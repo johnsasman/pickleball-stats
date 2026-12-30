@@ -372,6 +372,15 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         cap = cv2.VideoCapture(vis_src)
                         cam = flight.camera(va.H, int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
                         cap.release()
+                        if cam and ball_frames and any(p.get("pose") for p in pops):
+                            try:  # lone serves (faults, lets): a clean serve flight, players set to serve, no ball just in play
+                                from . import serves
+                                from .hits import wrists
+                                clips, n_ls = serves.lone_serves(clips, pops, ball_frames, va.H, cam, rp, wrists(pops))
+                                if n_ls:
+                                    log(f"Found {n_ls} lone serves (faults or lets) from the serve flight and the players' set-up", logf)
+                            except Exception as e:
+                                log(f"  lone serve check failed ({type(e).__name__}: {e}); skipping it", logf)
                         if cam and ball_frames:
                             from ballnet.infer import run as ball_run
                             from .sight import top_cut
