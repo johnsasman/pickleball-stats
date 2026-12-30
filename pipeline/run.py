@@ -363,6 +363,17 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             log(f"Serve check (players' set-up and the ball): moved {n_m} rally starts to the serve, split {n_sp} rallies at a serve", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
+                    try:  # rallies cut short: keep following the ball while it flies over the net and is hit back
+                        import cv2
+                        from . import flight
+                        cap = cv2.VideoCapture(vis_src)
+                        cam = flight.camera(va.H, int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+                        cap.release()
+                        if cam and ball_frames:
+                            clips, n_r, n_h = flight.extend(clips, pops, ball_frames, va.H, cam, rp)
+                            log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits)", logf)
+                    except Exception as e:  # keep the rallies as found
+                        log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
                         f"{sum(bool(p.get('formation')) for p in pops)} came with players in serve formation", logf)
                 except Exception as e:  # never fail a match over it: fall back to the rhythm of the sounds
