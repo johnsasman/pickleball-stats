@@ -1,0 +1,56 @@
+"""A rally's soft last touch, too quiet for the loudness cut (pipeline/touch.py)."""
+import numpy as np
+import pytest
+
+from pipeline import touch
+
+ROWS = [[1.06, -20, 9, -35], [2.06, -21, 9, -36], [3.06, -37, 4, -45]]
+
+
+def clip(n=2):
+    return {"tStart": 0.0, "tEnd": n + 0.56, "pops": [{"t": k + 1.06, "db": -20.0, "side": "AB"[k % 2]} for k in range(n)]}
+
+
+def run(monkeypatch, c, found, says, skip=()):
+    monkeypatch.setattr(touch, "after", lambda *a: found)
+    monkeypatch.setattr(touch, "chances", lambda model, X: np.array([[says[int(x[0])]] * 3 for x in X]))
+    return touch.add_last([c], c["pops"], ROWS, None, np.eye(3), [], {}, None, 0.5, list(skip))
+
+
+def test_adds_the_likeliest_touch_for_the_other_team(monkeypatch):
+    out, new = run(monkeypatch, clip(), [(2.7, [0.0], 0.4), (3.0, [1.0], 0.1)], [0.65, 0.9])
+    assert new == [3.06]
+    last = out[0]["pops"][-1]
+    assert last["side"] == "A" and last["silent"] and out[0]["tEnd"] == 3.56 and len(out[0]["pops"]) == 3
+
+
+@pytest.mark.parametrize("c, found, says, skip", [
+    (clip(), [(3.0, [0.0], 0.1)], [0.5], ()),          # not sure enough
+    (clip(), [(3.0, [0.0], -0.4)], [0.9], ()),         # the point was already over
+    (clip(), [(3.0, [0.0], 0.1)], [0.9], (3.06,)),     # that sound was already found to be a stray
+    (clip(1), [(3.0, [0.0], 0.1)], [0.9], ()),         # a serve on its own
+    (clip(), [], [], ())])                             # the ball was not followed
+def test_left_alone(monkeypatch, c, found, says, skip):
+    out, new = run(monkeypatch, c, found, says, skip)
+    assert new == [] and out == [c]
+
+
+def test_finds_the_moment_the_ball_turns_at_a_hand():
+    from pipeline.tests.test_flight import court_map
+    inv = np.linalg.inv(court_map())
+    path = {}
+    for k in range(150):  # away from the near hitter to 38 ft up the court in 1 s, then back
+        v = inv @ np.array([10.0, 2 + 36 * (k / 60 if k < 60 else 2 - k / 60), 1.0])
+        path[k] = (v[0] / v[2], v[1] / v[2], True)
+    x, y = path[60][:2]
+    W, tall = np.full((30, 4, 2, 2), np.nan), np.full((30, 4), np.nan)
+    W[:, 2], tall[:, 2] = [x, y], 100.0  # the far left player's hands, where the ball turns
+    got = touch.moments(path, 0.0, court_map(), W, tall, np.array(ROWS), -20.0, 0.06, True, 2.4)
+    assert min(abs(t - 1.0) for t, _ in got) < 0.1 and all(len(row) == 27 for _, row in got)
+
+
+def test_the_saved_check_reads_27_inputs():
+    from pipeline.hits import chances
+    m = touch.load_model()
+    p = chances(m, np.zeros((2, 27)))
+    assert p.shape[0] == 2 and 0 <= p[0, 0] <= 1

@@ -203,9 +203,9 @@ def find_landings(clips: list[dict], va, video: str, root: str, logf, ball=None)
     log(f"  landings found (if near hit last / if far hit last): {counts}", logf)
 
 
-def visual_timeline(pops: list[dict], va, video: str, ball, ball_frames: list[dict], logf) -> list[float] | None:
+def visual_timeline(pops: list[dict], va, video: str, ball, ball_frames: list[dict], logf, players10: list | None = None) -> list[float] | None:
     """Whole-video ball and player passes -> chance a point is on every 0.1 s; gives each sound its visual inputs
-    (pop["vis"]). ball: the video's BallReader. None (and nothing added) when the model is missing or the passes fail."""
+    (pop["vis"]). ball: the video's BallReader. The players' readings also go into players10. None (and nothing added) when the model is missing or the passes fail."""
     from .serve import load_serve_model
     from .timeline import BALL_STRIDE, frame_features, load_timeline_model, pose_scan, series, sound_inputs, timeline_probs
     model = load_timeline_model()
@@ -219,6 +219,8 @@ def visual_timeline(pops: list[dict], va, video: str, ball, ball_frames: list[di
         t1 = time.time()
         log(f"  ball read in {round(t1 - t0)} s; now the players 10 times a second...", logf)
         pose = pose_scan(video, va, log=lambda m: log(m, logf))
+        if players10 is not None:
+            players10[:] = pose
         t2 = time.time()
         p = timeline_probs(model, frame_features(series(va.H, pose, scan), pops))
         near = [[int(round(f["t"] * 1000))] + [[int(c[0]), int(c[1]), int(c[3] * 100)] for c in f["c"][:1]] for f in ball_frames]
@@ -242,6 +244,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
     t0 = time.time()
     inp = None  # the in-point chances per sound, when the pose checks run
     ball_frames = None  # the ball detector's frames, when it runs (for the tracer's paths)
+    players10 = []  # the players 10 times a second, when the visual timeline runs
     vis_probs = None  # the visual timeline: chance a point is on every 0.1 s, when it runs
     log(f"Match {mid}: {os.path.basename(video)}", logf)
     with tempfile.TemporaryDirectory() as work:
@@ -323,7 +326,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Reading the players' poses around each of the {len(pops)} sounds (pose serve check)...", logf)
                         try:
                             pose_at_sounds(vis_src, va, pops, log=lambda m: log(m, logf))
-                            vis = visual_timeline(pops, va, vis_src, ball, ball_frames, logf)
+                            vis = visual_timeline(pops, va, vis_src, ball, ball_frames, logf, players10)
                             if vis is not None:
                                 vis_probs = vis
                             vis = vis is not None
@@ -409,12 +412,22 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         try:  # a rally's last "hit" that is really a yell or a sound from another court
                             from . import strays
                             x44, sr44 = load_wav(extract_audio(video, os.path.join(work, "audio44.wav"), 44100))
-                            clips, gone = strays.drop_last(clips, strays.read(x44, sr44), rp.tail_sec)
+                            every = strays.read(x44, sr44)
+                            clips, gone = strays.drop_last(clips, every, rp.tail_sec)
                             del x44
                             log(f"Dropped {len(gone)} stray last sounds (a yell, or a dull sound our ball didn't react to)"
                                 + (": " + ", ".join(f"{t - 0.06:.2f}" for t in gone) if gone else ""), logf)
                         except Exception as e:
                             log(f"  stray-sound check failed ({type(e).__name__}: {e}); keeping the last sounds", logf)
+                            every, gone = [], []
+                        try:  # the last touch of a rally, too soft for the loudness cut
+                            from . import touch
+                            tmodel = touch.load_model()
+                            if tmodel and players10:
+                                clips, new = touch.add_last(clips, pops, every, ball.window, va.H, players10, tmodel, playing.load_model(), rp.tail_sec, gone)
+                                log(f"Added {len(new)} soft last touches" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in new) if new else ""), logf)
+                        except Exception as e:  # keep the last hits as found
+                            log(f"  looking for soft last touches failed ({type(e).__name__}: {e}); keeping the last hits as found", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
