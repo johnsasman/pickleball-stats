@@ -302,6 +302,21 @@ class Serves(unittest.TestCase):
         self.assertEqual(serves.place_missed(match, pops, {19.0: 0.6, 21.0: 0.3, 14.0: 0.9}), 1)  # 14.0 is too soon after 13.0
         self.assertEqual(match["games"][0]["rallies"][1]["shots"][0]["t"], 19.0)
 
+    def test_a_point_nobody_played_becomes_a_change_of_sides(self):
+        from pipeline import serves
+        def match(**more):
+            rally = lambda t, who, n=1, **kw: {"tStart": t, "shots": [{"t": t, "hitter": who}], "lastGoodShot": n, "review": {"flagged": False}, **kw}
+            return {"teams": {"A": ["a", "b"], "B": ["c", "d"]}, **more, "games": [{"rallies": [
+                rally(10.0, "c", 0), rally(30.0, "d", note="made up"), rally(30.0, "d")]}]}
+        m = match()
+        self.assertEqual(serves.wrong_sides(m), [29.94])
+        self.assertEqual([r.get("wrongSides") for r in m["games"][0]["rallies"]], [None, "B"])
+        for m in (match(answerKey={"scores": [[9, 9]]}), match()):  # a final score from the setup, or a serve was found for it
+            if "answerKey" not in m:
+                m["games"][0]["rallies"][1]["placed"] = True
+            self.assertEqual(serves.wrong_sides(m), [])
+            self.assertEqual(len(m["games"][0]["rallies"]), 3)
+
     def test_model_reads_features(self):
         from pipeline import serves
         model = serves.load_model()

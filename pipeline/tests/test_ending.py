@@ -80,3 +80,22 @@ def test_the_saved_checks_load():
     for name, n in (("ending_check.json", 26), ("last_won_check.json", 25)):
         trees = _load(name)["trees"]
         assert len(trees) == 300 and max(node[0] for t in trees for node in t) < n
+
+
+def test_a_ball_that_drops_over_the_net_landed_in():
+    import numpy as np
+    from pipeline.track import SOUND_LAG
+    from pipeline.tests.test_flight import court_map
+    inv = np.linalg.inv(court_map())
+
+    def drop(at, seen=True):  # hit from the far side; comes down (a low point in the picture) at court spot `at`
+        path = {}
+        for k in range(80):
+            x, y, w = inv @ np.array([10.0, max(40 - k * (40 - at) / 40, at), 1.0])
+            path[k] = (x / w, y / w - abs(k - 40) * 1.5, seen or k in (0, 40, 79))
+        return ending.landed_in(path, 0.0, court_map(), SOUND_LAG)
+
+    assert drop(12.0)
+    assert not drop(26.0)               # stopped by the net
+    assert not drop(-4.0)               # long
+    assert not drop(12.0, seen=False)   # the path was mostly guessed
