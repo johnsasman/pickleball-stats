@@ -1,6 +1,6 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf } from './report.js';
-import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords } from './engine/index.js';
+import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -182,10 +182,12 @@ function ovFind(list, now) {
   const last = cur.k === cur.n - 1;
   return now - cur.t > (last ? 2.5 : 4) ? null : cur;   // between rallies: show nothing
 }
+// Estimated speed off the paddle, only on shots whose flight the video showed clearly.
+const mph = (s) => (s?.mph > 0 ? `~${s.mph} mph` : '');
 function ovHtml(m, it) {
   const s = it.s; const n = it.k + 1; const d = it.d;
   const cv = n >= 2 ? contactOf(s, n) : null;
-  const bits = [`Shot ${n}${n === 1 ? ' (serve)' : n === 2 ? ' (return)' : ''}`, s.hitter ? firstName(s.hitter) : '? hitter', s.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s.courtSide ? (s.courtSide === 'left' ? 'LC' : 'RC') : '', s.type ? TYPE_SHORT[s.type] : '', cv === 'volley' ? 'V' : cv === 'bounce' ? 'B' : '', s.special === 'atp' ? 'A' : '', s.special === 'erne' ? 'E' : '', s.netCord ? 'N' : ''].filter(Boolean);
+  const bits = [`Shot ${n}${n === 1 ? ' (serve)' : n === 2 ? ' (return)' : ''}`, s.hitter ? firstName(s.hitter) : '? hitter', s.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s.courtSide ? (s.courtSide === 'left' ? 'LC' : 'RC') : '', s.type ? TYPE_SHORT[s.type] : '', cv === 'volley' ? 'V' : cv === 'bounce' ? 'B' : '', s.special === 'atp' ? 'A' : '', s.special === 'erne' ? 'E' : '', s.netCord ? 'N' : '', mph(s)].filter(Boolean);
   const head = `<span class="vh">G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)}</span>`;
   const E = ui.ovEdit;
   if (!E || E.mid !== m.id) return `<button class="vlab" data-ov="open" title="Tap to pause and edit this shot">${head}<span>${bits.join(' · ')}</span><span class="ved">✎</span></button>`;
@@ -569,6 +571,16 @@ async function shareReport() {
   try { await navigator.share({ files: [R.file], title: R.name }); } catch { /* the person closed the share sheet */ }
 }
 
+// Estimated speed off the paddle, per player. Not shown for matches processed before the app read speeds.
+function speedSection(rm, g, players) {
+  const sp = shotSpeeds(rm, g == null ? null : (gi) => gi === g);
+  if (!sp) return '';
+  const cols = SPEED_KINDS.flatMap((k) => [
+    C('Read', (x) => (x.sp?.[k] ? `${x.sp[k].n} of ${x.sp[k].hits}` : '–'), '', SPEED_LABEL[k]),
+    C('Avg', (x) => (x.sp?.[k]?.n ? Math.round(x.sp[k].avg) : '–'), '', SPEED_LABEL[k]),
+    C('Top', (x) => { const b = x.sp?.[k]?.top; return !b ? '–' : b.t == null ? b.mph : `<button class="jump" data-t="${Number(b.t)}" data-lead="1.5" title="Play this shot">▶ ${b.mph}</button>`; }, 'sep', SPEED_LABEL[k])]);
+  return `<section><h2>Estimated Shot Speed</h2><p class="lead">Miles per hour off the paddle, estimated from the video, not measured. Most are within about 5 mph. Read is how many shots had a clear enough flight; the rest are left out. Top is the least certain number: tap it to see the shot.</p>${gtable(cols, players.map((q) => ({ label: `${photo(q, 'sm')}${plink(q)}`, x: { sp: sp[q] } })), { first: '' })}</section>`;
+}
 function matchView(id) {
   const rm = DB.rm.get(id);
   if (!rm) return `<div class="band wrap empty">No match with id ${esc(id)}.</div>`;
@@ -607,12 +619,12 @@ function matchView(id) {
     const { rally: r, derived: d } = e;
     const en = r.ending || {};
     const endTxt = d.replay ? 'Replay' : `${ENDING[en.type] ?? '?'} · ${nm(en.player)}${en.missLocation ? ` · ${LOC[en.missLocation]}` : ''}`;
-    const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(TYPE_FULL[s.type]?.toLowerCase() ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), [i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '', s.netCord ? 'net cord' : ''].filter(Boolean).join(' · ')]));
+    const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(TYPE_FULL[s.type]?.toLowerCase() ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), n(s.mph > 0 ? `~${s.mph}` : ''), [i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '', s.netCord ? 'net cord' : ''].filter(Boolean).join(' · ')]));
     const issues = rm.issues.filter((x) => x.game === d.gameIndex && x.rally === d.rallyIndex).map((x) => `<p class="flag">${esc(namedMsg(x.message, m))}</p>`).join('');
     return `<details class="rally"><summary><span class="num">${d.rallyIndex + 1}</span><span>G${d.gameIndex + 1} ${esc(d.scoreCall)}</span><span>${nm(d.server)}</span><span class="n hide-s">${r.shots?.length ?? 0}</span><span class="hide-s">${endTxt}</span><span>${r.review?.flagged ? '<span class="flag" title="Flagged for review">!</span>' : ''}</span></summary>
       <div class="shots"><p>${d.replay ? 'Replay (do-over): no point, and the same serve is taken again. Not counted in any stat.' : `${endTxt}. Rally won by ${teamNames(m, d.winnerTeam)} (last good shot ${r.lastGoodShot}).`}</p>${r.wrongSides ? `<p>${teamNames(m, r.wrongSides)} took each other's sides before this serve, as if a point had been scored. No extra point is counted.</p>` : ''}${issues}
       <button class="jump" data-t="${Number(r.tStart) || 0}">Jump to ${mt(Math.max(0, (Number(r.tStart) || 0) - 1))} in the video</button> <a class="jump" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix this rally</a>
-      ${table(['#', 'Time', 'Hitter', 'Shot', 'Wing', 'Side', ''].map((h, i) => (i < 2 ? N(h) : h)), shots)}</div></details>`;
+      ${table(['#', 'Time', 'Hitter', 'Shot', 'Wing', 'Side', 'Est. mph', ''].map((h, i) => (i < 2 || i === 6 ? N(h) : h)), shots)}</div></details>`;
   };
 
   return `<div class="band board"><div class="wrap">
@@ -642,6 +654,7 @@ function matchView(id) {
           ...players.map((q) => ({ label: `${photo(q, 'sm')}${plink(q)}`, x: { prog: pr.players[q], who: q, mid: m.id } }))];
         return `<h3>Serving</h3>${gtable(progCols('serve'), rows, { first: '' })}<h3>Returning</h3>${gtable(progCols('return'), rows, { first: '' })}`;
       })()}</section>
+    ${speedSection(rm, g, players)}
     <section><h2>How Rallies Were Won</h2><p class="lead">Rallies won by each team, by the last good shot. Shot 1 is an ace and shot 3 is the 3rd shot.</p>
       <div class="grid2"><div><h3>${teamNames(m, L)}</h3>${lgsBars(L)}</div><div><h3>${teamNames(m, R)}</h3>${lgsBars(R)}</div></div></section>
     <section><h2>Rallies</h2><p class="lead">${rallies.length} rallies. Open one for its shots, issues and a jump to the video.</p>
@@ -827,6 +840,7 @@ const LOCH = { net: 'Net', short: 'Short', wide_left: 'WL', wide_right: 'WR', lo
 const THIRD_TYPES = [['drive', 'Drive'], ['drop', 'Drop'], ['lob', 'Lob'], ['all', 'Total']];
 // Hover help for column headers (title attribute). Keys are the header text.
 const TIP = {
+  Read: 'Shots whose flight was clear enough to estimate a speed, of all shots of this kind', Avg: 'Average estimated speed off the paddle, mph', Top: 'Fastest estimated speed off the paddle, mph. Tap to see the shot',
   '#': 'Count of these shots', 'W': 'Winner: this shot was the last good one and a clean winner', 'Opp E': 'Opponent error: this shot was the last good one and the opponent then erred',
   'E': 'Error: the rally was lost on this shot or a violation', 'E %': 'Errors as a share of #', 'Ult W': 'Ultimately won: the team went on to win the rally',
   'Ult W %': 'Share of rallies the team went on to win', 'Ult L': 'Ultimately lost: the team went on to lose the rally', 'Aces': 'Serves that were the last good shot (W + Opp E), including return errors',
@@ -1255,7 +1269,7 @@ function playsBody(items, curMid) {
     const m = it.rm.match; const r = it.entry.rally; const d = it.entry.derived; const e = r.ending || {};
     const s = it.shot > 0 ? r.shots?.[it.shot - 1] : null;
     const cv = it.shot >= 2 && s ? contactOf(s, it.shot) : null;
-    const what = it.shot > 0 ? [`Shot ${it.shot}`, s?.hitter ? firstName(s.hitter) : '', s?.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s?.type ? TYPE_FULL[s.type] : '', s?.courtSide ? (s.courtSide === 'left' ? 'LC' : 'RC') : '', cv === 'volley' ? 'Volley' : ''].filter(Boolean).join(' · ') : `${r.shots?.length ?? 0} shots`;
+    const what = it.shot > 0 ? [`Shot ${it.shot}`, s?.hitter ? firstName(s.hitter) : '', s?.wing ? (s.wing === 'forehand' ? 'FH' : 'BH') : '', s?.type ? TYPE_FULL[s.type] : '', s?.courtSide ? (s.courtSide === 'left' ? 'LC' : 'RC') : '', cv === 'volley' ? 'Volley' : '', mph(s)].filter(Boolean).join(' · ') : `${r.shots?.length ?? 0} shots`;
     const t = Number((it.shot > 0 ? s?.t : null) ?? r.tStart ?? 0);
     const lead = it.shot > 0 ? 1.5 : 1;
     const novid = DB.backend?.kind === 'drive' && !hasVid(m) ? ' <span class="dim">· no video</span>' : '';
@@ -1611,8 +1625,9 @@ function reviewAct(btn) {
     const fromVideo = vt != null && a.t != null && vt > a.t && (b?.t == null || vt < b.t) && vt - a.t < 5;
     const t = fromVideo ? +vt.toFixed(2) : a.t != null ? +(b?.t != null ? (a.t + b.t) / 2 : a.t + 1).toFixed(2) : null;
     x.shots.splice(i + 1, 0, { n: i + 2, t, tFrom: fromVideo ? 'video' : 'guess', added: true, hitter: null, type: null, wing: null, courtSide: a.courtSide });
+    delete a.mph; // its speed was read from a flight to the wrong next hit
     fixTeams(i + 1);
-  } else if (act === 'del') { x.shots.splice(i, 1); fixTeams(i); }
+  } else if (act === 'del') { x.shots.splice(i, 1); if (i) delete x.shots[i - 1].mph; fixTeams(i); }
   else if (act === 'lgs') {
     x.lastGoodShot = Number(v);
     if (x.lastGoodShot === 0) x.ending = { type: 'serve_fault', player: d.server, missLocation: x.ending?.missLocation ?? null };

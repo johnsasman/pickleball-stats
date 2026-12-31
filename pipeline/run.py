@@ -480,6 +480,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Hit types: read the ball's flight after {n_f} shots", logf)
                 except Exception as e:  # keep the types from the rhythm of the sounds
                     log(f"  reading the ball's flights failed ({type(e).__name__}: {e}); hit types from the sounds alone", logf)
+                try:  # estimated speed off the paddle, only where the flight is clear
+                    from . import speed
+                    from .hits import wrists
+                    if locals().get("cam"):
+                        n_s = speed.read(clips, [q["t"] for q in pops], ball.window, va.H, cam, wrists(pops))
+                        log(f"Estimated speed: {n_s} of {sum(len(c['pops']) for c in clips)} shots", logf)
+                except Exception as e:  # a match without speeds is still a match
+                    log(f"  estimating shot speeds failed ({type(e).__name__}: {e}); none shown", logf)
             find_landings(clips, va, vis_src, root, logf, ball)
             if ball is not None:
                 try:  # winner or error: what the ball did after the last hit
