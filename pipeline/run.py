@@ -24,7 +24,7 @@ import sys
 import tempfile
 import time
 
-from . import __version__
+from . import __version__, share
 from .audio import PopParams, detect_pops, extract_audio, load_wav, params_dict as audio_params
 from .infer import InferParams, infer_match, params_dict as infer_params
 from .rallies import ActivityParams, RallyParams, segment, segment_by_rhythm, segment_by_sight, segment_with_activity
@@ -236,6 +236,55 @@ def visual_timeline(pops: list[dict], va, video: str, ball, ball_frames: list[di
         return None
 
 
+class Background:
+    """Runs a function in a thread; result() waits for it and raises what it raised."""
+
+    def __init__(self, fn, *a):
+        import threading
+        self.error = None
+
+        def run():
+            try:
+                fn(*a)
+            except BaseException as e:
+                self.error = e
+        self.t = threading.Thread(target=run)
+        self.t.start()
+
+    def done(self):
+        return not self.t.is_alive()
+
+    def result(self):
+        self.t.join()
+        if self.error:
+            raise self.error
+
+
+def read_together(desk, va, video: str, weights: str, pops: list[dict], ready, watch, logf):
+    """Read the ball and the players of the whole video together with the helpers on the desk, for the steps after it.
+    ready() and watch(): something to do here in between, as soon as it is ready. Returns (ball reader, Share), or
+    (None, None) when the video can't be shared: every step then reads for itself, as on one card."""
+    from ballnet.reader import BallReader
+    from .serve import load_serve_model, pose_frames
+    from .sight import sound_windows, top_cut
+    from .timeline import BALL_STRIDE, load_timeline_model, scan_marks
+    say = lambda m: log(m, logf)
+    try:
+        ball = BallReader(video, weights, top_cut(va.H), log=say)
+        frames = set(pose_frames(pops, ball.fps)) if load_serve_model() else set()
+        if frames and load_timeline_model() and load_serve_model(vis=True):
+            frames |= set(pose_frames(scan_marks(video), ball.fps, (0.0,)))
+        shared = share.Share(desk, ball, va, say)
+        say(f"Reading the ball and the players together with other graphics cards (players in {len(frames)} pictures)...")
+        if shared.everything(sound_windows(pops), BALL_STRIDE if load_timeline_model() else 0, frames,
+                             [p["t"] - 0.1 for p in pops], (ready, watch)):
+            return ball, shared
+    except Exception as e:
+        say(f"  could not share the reading ({type(e).__name__}: {e})")
+        desk.close()
+    return None, None
+
+
 def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> dict:
     mid = setup["id"]
     for d in ("Data/matches", "Data/video", "Data/logs", "Processed"):
@@ -247,10 +296,13 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
     players10 = []  # the players 10 times a second, when the visual timeline runs
     vis_probs = None  # the visual timeline: chance a point is on every 0.1 s, when it runs
     log(f"Match {mid}: {os.path.basename(video)}", logf)
-    with tempfile.TemporaryDirectory() as work:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:  # the copy may still be running after a failure
         proxy = os.path.join(work, f"{mid}.mp4")
+        desk = None if args.no_vision or analyzer_factory else share.open_desk(lambda m: log(m, logf))
         log("Making the 720p playback copy (the slowest step on long videos)...", logf)
-        make_proxy(video, proxy)
+        copying = Background(make_proxy, video, proxy)
+        if desk is None:
+            copying.result()
         wav = extract_audio(video, os.path.join(work, "audio.wav"))
         x, sr = load_wav(wav)
         pp, rp = PopParams(), RallyParams()
@@ -272,6 +324,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             logf.close()
             raise RuntimeError("No paddle sounds found. Check that the video has sound; nothing was written and the video stays in the Inbox.")
         timeline, dropped = [], []
+        shared = None  # the reading shared with other graphics cards, when there are helpers
         if not args.no_vision:
             from .vision import VideoAnalyzer
             # Players are read from the full-resolution original (from a fence behind one baseline the far players
@@ -299,20 +352,28 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                     + (f", corners moved {rep['moved']} px" if rep.get("moved") else "") + (f" ({rep['refineError']})" if rep.get("refineError") else ""), logf)
             elif not court:
                 log("No court corners in the setup: picking players by size (less reliable). Tap the corners on the setup screen next time.", logf)
-            # Rally boundaries: sounds alone run rallies together (bounces, other courts), so also watch whether the
-            # players are in ready stance through the whole video.
-            if hasattr(va, "activity"):
-                log("Watching the players through the whole video to find where rallies start and end...", logf)
-                timeline = va.activity(progress=lambda f: log(f"  {round(100 * f)}% watched", logf))
             from .sight import annotate, ball_ready, top_cut
             ball = None  # the ball in this video, shared by every step below: the detector reads each frame once
             weights, why = ball_ready(va, vis_src, root) if split is not None else (None, "")
+            # Rally boundaries: sounds alone run rallies together (bounces, other courts), so also watch whether the
+            # players are in ready stance through the whole video.
+            def watch():
+                if hasattr(va, "activity"):
+                    copying.result()
+                    log("Watching the players through the whole video to find where rallies start and end...", logf)
+                    timeline[:] = va.activity(progress=lambda f: log(f"  {round(100 * f)}% watched", logf))
+            if desk is not None and weights and va.video_path == vis_src:
+                ball, shared = read_together(desk, va, vis_src, weights, pops, copying.done, watch, logf)
+            elif desk is not None:
+                desk.close()
+            if not timeline:
+                watch()
             if weights:  # sounds between points are as loud as hits: check each one with the ball detector and the players
                 log(f"Checking each of the {len(pops)} paddle sounds on video: does a ball cross the net, are the players in serve formation?", logf)
                 try:
                     from ballnet.reader import BallReader
                     from .timeline import BALL_STRIDE, load_timeline_model
-                    ball = BallReader(vis_src, weights, top_cut(va.H), log=lambda m: log(m, logf))
+                    ball = ball or BallReader(vis_src, weights, top_cut(va.H), log=lambda m: log(m, logf))
                     # the visual timeline wants every 3rd frame of the whole video: read those in the same pass
                     ball_frames = annotate(pops, va, ball, BALL_STRIDE if load_timeline_model() else 0, log=lambda m: log(m, logf))
                     clips, dropped = segment_by_sight(pops, rp=rp)
@@ -403,6 +464,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 log(f"  serve set-up check failed ({type(e).__name__}: {e}); skipping it", logf)
                         if cam and ball_frames:
                             t_look, n_read, s_read = time.time(), ball.net_frames, ball.seconds
+                            if shared:  # its first look after each rally, all at once
+                                shared.windows([(c["pops"][-1]["t"], c["pops"][-1]["t"] + flight.LOOK + flight.LEAD) for c in clips])
+                                shared.close()
                             clips, n_r, n_h, n_c = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), ball.window, playing.load_model())
                             log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits), {n_c} had hits after the ball was dead; "
                                 f"read {ball.net_frames - n_read} more frames in {round(ball.seconds - s_read)} s, took {round(time.time() - t_look)} s in all", logf)
@@ -659,6 +723,8 @@ def main(argv=None):
     ap.add_argument("--root", default="/content/drive/MyDrive/Pickleball")
     ap.add_argument("--dry-run", action="store_true", help="process but don't write match files or move videos")
     ap.add_argument("--limit", type=int, default=0, help="process at most this many matches")
+    ap.add_argument("--match", help="process only this match (the others are processed side by side, each in its own job)")
+    ap.add_argument("--only-match", action="store_true", help="with --match: leave the shared work (deleted matches, learning, re-scores) to another job")
     ap.add_argument("--no-vision", action="store_true", help="audio only (much less accurate; for testing)")
     ap.add_argument("--no-speech", action="store_true", help="don't listen for spoken score calls")
     ap.add_argument("--no-rescore", action="store_true", help="skip re-scoring matches marked in review")
@@ -666,8 +732,11 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not os.path.isdir(args.root):
         sys.exit(f"Can't find {args.root}. Open the web app once and connect Google Drive so it creates the folders.")
-    tidy = [] if args.dry_run else tidy_deleted(args.root)
+    tidy = [] if args.dry_run or args.only_match else tidy_deleted(args.root)
     pairs, notes = find_work(args.root)
+    waiting = {s["id"] for s, _ in pairs}
+    if args.match is not None:
+        pairs = [p for p in pairs if p[0]["id"] == args.match]
     notes = tidy + notes
     for n in notes:
         log(n)
@@ -676,7 +745,7 @@ def main(argv=None):
     if not getattr(args, "no_learn", False):
         from . import learn
         try:
-            args.model = learn.update(args.root) if not args.dry_run else (lambda ms: ms and {"settings": learn.fit(ms)[0]})(learn.labelled_matches(args.root))
+            args.model = learn.update(args.root) if not (args.dry_run or args.only_match) else (lambda ms: ms and {"settings": learn.fit(ms)[0]})(learn.labelled_matches(args.root))
             if args.model and args.model.get("report"):
                 for line in learn.describe(args.model):
                     log(line)
@@ -684,7 +753,9 @@ def main(argv=None):
             log(f"Skipped learning from corrections: {type(e).__name__}: {e}")
             args.model = None
     failed = 0
-    for mid, corr in ([] if getattr(args, "no_rescore", False) else find_rescores(args.root)):
+    for mid, corr in ([] if args.no_rescore or args.only_match else find_rescores(args.root)):
+        if args.match is not None and mid in waiting:  # it is being processed from its video anyway
+            continue
         try:
             m = rescore(args.root, mid, corr, args)
             log(f"Re-scored match {mid} with the teams changing ends at {len(m.get('endSwitches') or [])} point(s); "

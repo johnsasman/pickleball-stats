@@ -161,8 +161,10 @@ taking the video from Inbox/ or Processed/, and moves that match's review correc
 The same pipeline as the Colab notebook, on Modal's paid GPUs instead of free Colab (code in `modal_app/`). Every 15
 minutes a small check looks at the Drive folder; when a match is set up with its video in the Inbox (or Process again
 or a review re-score is waiting) it starts a GPU job, which copies what it needs from Drive, runs `pipeline.run`,
-and saves the results back: match file, playback video, logs, and the original moved to `Processed/`. Each run also
-writes `Data/logs/modal-<time>.txt`. Nothing on Drive is deleted. The notebook keeps working; just don't run both on
+and saves the results back: match file, playback video, logs, and the original moved to `Processed/`. Matches that wait
+together are processed side by side, and three more GPUs help each match with the slow reading of the ball and the
+players (`pipeline/share.py`; `HELPERS` in `modal_app/app.py`, 0 = one GPU per match). Each run also writes
+`Data/logs/modal-<time>-<match>.txt`. Nothing on Drive is deleted. The notebook keeps working; just don't run both on
 the same match at the same time.
 
 Cost: billed per second of processing (an L4 GPU, about $0.74 an hour, or the next free type: A10G, T4 or L40S; the Starter plan includes $30 a month). The 15-minute
@@ -191,6 +193,10 @@ One-time setup:
 The `lab` function runs a command on the GPU against the `pickleball-lab` volume (test videos and answer keys; it can
 copy files from Drive and writes results only under `Pickleball/Lab/`), so experiments don't need Colab: Run workflow with what = lab and a command. Tests: `python -m unittest
 modal_app.tests.test_drive_sync` (the Drive copy and save-back against a fake Drive).
+
+Before a change to the reading goes live: Run workflow on its branch with what = trial and command = `M0001 100`. That
+processes the first 100 seconds of the match on one GPU and with helpers, says whether everything came out the same, and
+saves nothing.
 
 ## Search
 
