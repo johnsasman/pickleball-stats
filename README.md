@@ -66,6 +66,8 @@ The shot fields take these values:
 - `type`: `drive`, `drop` or `lob` from shot 3 on; `kdrive` (kitchen drive), `kdrop` (kitchen drop), `dink`, `speedup`, `counter`,
   `reset` or `smash` (shown as Overhand) from shot 4 on; or null. `pipeline/shottype.py` has the definitions.
 - `wing`: `forehand`, `backhand`, or null.
+- `contact`: `volley` or `bounce` (hit after the ball bounced), from shot 4 on when the ball's flight could be read. Without
+  it, shots 2 and 3 count as `bounce`.
 - `courtSide`: `left`, `right`, or null. This is the hitter's half at contact, seen from their own baseline.
 
 The ending fields take these values:

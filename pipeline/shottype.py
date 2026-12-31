@@ -15,12 +15,13 @@
   dink     any other slow hit
 
 A slow ball from the back, or at opponents who are back, that lands deep is a drive (or kitchen drive): it does not
-fit a drop. When the two opponents stand differently, the one who plays the ball counts. A 3rd shot is always a drive,
+fit a drop. "Slow" allows for the arc: a ball that is hit upward and comes down short is slow even at 20 mph (_slow).
+When the two opponents stand differently, the one who plays the ball counts. A 3rd shot is always a drive,
 drop or lob, because the 3rd Shots page splits them that way.
 
 read() saves what the ball did after each hit, obs["shots"][k]["flight"], from a 3D flight (flight.fit) between the
-hit and the next one; name() turns it into types. The cut-offs were set on one marked game (17 hits John typed in
-IMG_4804, before these definitions) and the spread of speeds over 8 games, so they are a start, not a measured result.
+hit and the next one; name() turns it into types. The cut-offs come from 114 hits John typed in 8 games (Dec 31 2026).
+The flight also says whether the ball bounced before the next hit, which makes that hit a volley or not ("bounced").
 """
 from __future__ import annotations
 
@@ -37,13 +38,14 @@ NEAR = 4.5          # feet behind the kitchen line that still count as near it (
 KITCHEN, NET = 7.0, 22.0
 FAST_TYPES = ("speedup", "counter", "kdrive", "drive", "smash")  # a slow hit at the kitchen right after one is a reset
 CUT = 15.0          # a player whose feet are cut off at the bottom of the picture is back at the baseline
-FAST_NEAR = 17.0    # mph on the way to landing, from near the kitchen: this fast is a speed-up, counter or kitchen drive
-FAST_BACK = 20.0    # the same from further back: a drive
-SHORT = 8.5         # a drop comes down within this many feet of the other kitchen line
-FLAT = 5.0          # degrees: a drop leaves the paddle rising more than this
-SOFT = 14.0         # mph: this slow is a drop however it left
-LOB_TOP, LOB_MAX = 10.0, 18.0  # feet up, and mph at most
-OVER_FAST, OVER_RISE, OVER_HEAD = 28.0, 3.0, -0.1  # an overhand: this fast (mph), hit no more upward than this (degrees),
+FAST_NEAR = 17.0    # without a flight, mph between the two players from near the kitchen: this fast is a fast hit
+FAST_BACK = 20.0    # the same from further back
+FAST, ARC = 18.5, 0.3  # with a flight: slow is under FAST mph, after taking off ARC mph for each degree it was hit upward,
+DEEP = 5.5          # and down within this many feet past the other kitchen line
+SOFT_NEAR = 12.0    # mph: slow wherever it lands, from near the kitchen
+SOFT_BACK, SHORT = 15.0, 8.5  # from further back: this slow is a drop up to this many feet past the kitchen line
+LOB_TOP, LOB_MAX, LOB_DEEP = 10.0, 18.0, 7.0  # a lob: feet up, mph at most, and feet past the kitchen line (a high drop is short)
+OVER_FAST, OVER_RISE, OVER_HEAD = 36.0, 3.0, -0.1  # an overhand: this fast (mph), hit no more upward than this (degrees),
                     # and the wrist about as high as the nose or higher (player heights; the paddle is above the wrist)
 BAD_FIT, BAD_LAST = 3.0, 6.0  # a flight that fits worse than this (cost per frame) is not used; the last ball of a rally
                     # often hits the net or bounces twice, which no clean flight fits, so it gets more room
@@ -116,6 +118,8 @@ def read(clips: list[dict], sounds: list[float], frames, H, cam: dict, reach: di
             up = _over_head(c["pops"][k], _slot(shots[k], side[k]))
             if up is not None:
                 m["overHead"] = up
+            if "mph" in m and k + 1 < len(ts) and ts[k + 1] - ts[k] <= LONGEST:
+                m["bounced"] = bool(f["bounce"])
             if m:
                 shots[k]["flight"] = m
             n_read += "mph" in m
@@ -163,21 +167,25 @@ def _name(shots, k, before, teams) -> str | None:
         if there is None or not 0.2 < nxt["t"] - s["t"] < LONGEST:
             return None
         mph = (me + there + 2 * KITCHEN) / (nxt["t"] - s["t"]) * FT_S
-    if f.get("top", 0) >= LOB_TOP and mph <= LOB_MAX and deep > -KITCHEN:
+    if f.get("top", 0) >= LOB_TOP and mph <= LOB_MAX and deep >= LOB_DEEP:
         return "lob"
     if k > 2 and f.get("overHead", -1) > OVER_HEAD and mph >= OVER_FAST and f.get("rise", 90) <= OVER_RISE:
         return "smash"
     near = me <= NEAR
-    fast = mph >= (FAST_NEAR if near else FAST_BACK)
-    # a drop leaves with an arc and comes down near the other kitchen; without a flight, go by speed alone
-    drop = not fast and (deep is None or (deep <= SHORT and (f["rise"] > FLAT or mph < SOFT)))
+    slow = mph < (FAST_NEAR if near else FAST_BACK) if deep is None else _slow(mph, deep, f["rise"], near)
     if not near or k == 2:
-        return "drop" if drop else "drive"
+        return "drop" if slow else "drive"
     if not _met(shots, k, teams):
-        return "kdrop" if drop else "kdrive"
-    if fast:
+        return "kdrop" if slow else "kdrive"
+    if not slow:
         return "counter" if before in ("speedup", "counter") else "speedup"
     return "reset" if before in FAST_TYPES else "dink"
+
+
+def _slow(mph, deep, rise, near) -> bool:
+    if mph < SOFT_NEAR if near else (mph < SOFT_BACK and deep <= SHORT):
+        return True
+    return deep <= DEEP and mph - ARC * rise < FAST
 
 
 def _met(shots, k, teams) -> bool:
