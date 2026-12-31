@@ -79,3 +79,12 @@ export function shotCategory(shot, n) {
   if (shot.type === 'lob') return 'lob';
   return ['drive', 'drop', ...KITCHEN_SHOT_TYPES, ...LATER_SHOT_TYPES, ...KITCHEN_LINE_TYPES].includes(shot.type) ? shot.type : 'other';
 }
+
+// A shot that clipped the net's tape: "out" when it was the miss that ended the rally, else "in" (it was played on or
+// won the point). i is the shot's place in rally.shots. null for a shot with no net cord.
+export const netCordOf = (rally, i) => {
+  const s = rally.shots?.[i];
+  if (!s?.netCord) return null;
+  const e = rally.ending || {};
+  return MISS_ENDINGS.has(e.type) && i === rally.lastGoodShot && (e.player == null || e.player === s.hitter) ? 'out' : 'in';
+};

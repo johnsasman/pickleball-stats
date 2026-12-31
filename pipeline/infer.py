@@ -609,6 +609,10 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     }
     decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
     place_miss(rally, obs.get("miss"), W, last_team, miss_model())
+    out = rally["ending"].get("missLocation") in ("wide_left", "wide_right", "long")
+    for sh, so in zip(shots, sobs):  # it touched the net's tape and made it over: played on, won the point or went out
+        if so.get("tape") and winner != "replay" and (sh["n"] < n or n <= rally["lastGoodShot"] or out):
+            sh["netCord"] = True
     return rally
 
 
