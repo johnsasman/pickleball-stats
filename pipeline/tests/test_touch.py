@@ -54,3 +54,31 @@ def test_the_saved_check_reads_27_inputs():
     m = touch.load_model()
     p = chances(m, np.zeros((2, 27)))
     assert p.shape[0] == 2 and 0 <= p[0, 0] <= 1
+
+
+def twice(monkeypatch, sides, ts, says):
+    """says: {(sounds before it, time): chance}, 0 when not given."""
+    now = {}
+    def after(before, following, *a):
+        t = following["pops"][0]["t"] - 1.0
+        now["p"] = says.get((len(before["pops"]), round(t, 2)), 0.0)
+        return [(t - 0.06, [0.0], 0.0)]
+    monkeypatch.setattr(touch, "after", after)
+    monkeypatch.setattr(touch, "chances", lambda model, X: np.array([[now["p"], 0, 0]] * len(X)))
+    c = {"pops": [{"t": t, "side": s} for t, s in zip(ts, sides)]}
+    out, gone = touch.one_hit([c], c["pops"], ROWS, None, np.eye(3), [], {})
+    return [q["t"] for q in out[0]["pops"]], gone
+
+
+@pytest.mark.parametrize("sides, ts, says, gone", [
+    ("ABAAB", [0, 1, 2, 2.5, 3.5], {(2, 2): 0.9}, [2.5]),              # a hit, then a bounce
+    ("ABAAB", [0, 1, 2, 2.5, 3.5], {(2, 2.5): 0.9}, [2]),              # a bounce, then the hit
+    ("ABAAB", [0, 1, 2, 2.5, 3.5], {(2, 2): 0.9, (3, 2.5): 0.4}, []),  # the second may be the other team's hit
+    ("ABAAB", [0, 1, 2, 3.2, 4.5], {(2, 2): 0.9}, []),                 # time enough for a hit in between
+    ("ABAAAB", [0, 1, 1.7, 2.8, 3.0, 4.2], {}, [3.0, 1.7]),            # nobody at the ball: the best placed one stays
+    ("AABA", [0, 0.5, 1.5, 2.5], {(1, 0.5): 0.1}, [0.5]),              # the serve always stays
+    ("ABAA", [0, 1, 2, 2.5], {}, []),                                  # the last hit is the rally's end
+    ("ABAB", [0, 1, 1.5, 2.5], {}, [])])
+def test_one_hit_is_not_counted_twice(monkeypatch, sides, ts, says, gone):
+    left, out = twice(monkeypatch, sides, ts, says)
+    assert sorted(out) == sorted(gone) and left == [t for t in ts if t not in gone]

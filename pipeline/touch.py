@@ -22,6 +22,9 @@ STILL_ON = -0.1    # and the point looked still on (playing.py) up to at most th
 NEAR = 0.09        # seconds between a moment and its quiet sound
 LOUD = -9.0        # dB from the usual paddle sound: louder ones count as this loud, so soft and hard hits look alike
 SLOTS = ("A:left", "A:right", "B:left", "B:right")
+TWICE = 1.0        # the same team can't hit again this soon (1 of 179 gaps in John's tags is shorter)
+UNSEEN = 1.5       # the same, when the ball is at nobody's hand at either sound
+NO_REPLY = 0.15    # below this chance a sound is not the other team's hit
 GONE = -9.0        # an input that can't be read
 
 
@@ -122,6 +125,40 @@ def after(clip: dict, following: dict | None, pops: list[dict], rows: np.ndarray
     ms = moments(path, t0, H, *body, rows, usual, last, g[-1].get("side") == "A", stop)
     end = playing.end(*playing.alive(check, path, t0, H, last - 0.5, stop)) if check else None
     return [(t, x, 0.0 if end is None else end - t) for t, x in ms]
+
+
+def one_hit(clips: list[dict], pops: list[dict], sounds: list, frames, H, pose: list[dict], model: dict) -> tuple[list[dict], list[float]]:
+    """Two hits by the same team with hardly any time between them, in the middle of a rally, are one hit and a bounce or
+    another court's sound: keeps the one where the ball is at a hand (or, if neither is, the one that sits best between
+    the other team's hits). A sound that could be the other team's hit stays. Returns (clips, the times taken out)."""
+    rows = np.array(sorted(r[:4] for r in sounds), float).reshape(-1, 4)
+    body, out, gone = players(pose), [], []
+
+    def chance(before: list[dict], q: dict) -> float:
+        ms = after({"pops": before}, {"pops": [{"t": q["t"] + 1.0}]}, pops, rows, frames, H, body, None)
+        ms = [m[1] for m in ms if abs(m[0] + SOUND_LAG - q["t"]) <= 0.12]
+        return float(chances(model, np.array(ms))[:, 0].max()) if ms else 0.0
+
+    for c in clips:
+        g, k = list(c["pops"]), 1
+        while k < len(g) - 1:  # never the last hit: that is the rally's end
+            a, b = g[k - 1], g[k]
+            gap = b["t"] - a["t"]
+            if not a.get("side") or a["side"] != b.get("side") or gap >= UNSEEN or chance(g[:k], b) >= NO_REPLY:
+                k += 1
+                continue
+            pa, pb = (1.0, 0.0) if k == 1 else (chance(g[:k - 1], a), chance(g[:k - 1], b))  # the serve stays
+            if max(pa, pb) < NO_REPLY:
+                nxt = next((q["t"] for q in g[k + 1:] if q.get("side") != b["side"]), g[k + 1]["t"])
+                mid = (g[k - 2]["t"] + nxt) / 2
+                pa, pb = -abs(a["t"] - mid), -abs(b["t"] - mid)
+            elif gap >= TWICE:
+                k += 1
+                continue
+            gone.append(g.pop(k if pa >= pb else k - 1)["t"])
+            k = max(1, k - 1)
+        out.append({**c, "pops": g} if len(g) < len(c["pops"]) else c)
+    return out, gone
 
 
 def load_model() -> dict | None:
