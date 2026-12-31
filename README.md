@@ -37,6 +37,9 @@ These files are what the video pipeline produces and what review edits.
 { id, name, nicknames, hand, dateAdded, active }
 ```
 
+A duplicate merged into another player (Admin › Players › Merge) stays in the file with `mergedInto: <kept id>` and is
+hidden. Its id is swapped for the kept one whenever matches are read (`engine/players.js`), so match files don't change.
+
 **One file per match:**
 
 ```

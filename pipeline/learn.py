@@ -45,6 +45,30 @@ def _blend(default, fit, n, k):
     return round((n * fit + k * default) / (n + k), 3)
 
 
+def _merge_players(root: str):
+    """A function that rewrites merged duplicate players' ids to the player who was kept (see engine/players.js), so a
+    fix saved after a merge isn't counted as a wrong hitter against the file written before it."""
+    players = _read(os.path.join(root, "App", "players.json"), []) or []
+    to = {p["id"]: p["mergedInto"] for p in players if isinstance(p, dict) and p.get("mergedInto")}
+
+    def final(pid):
+        seen = set()
+        while pid in to and pid not in seen:
+            seen.add(pid)
+            pid = to[pid]
+        return pid
+
+    def walk(x):
+        if isinstance(x, str):
+            return final(x)
+        if isinstance(x, list):
+            return [walk(v) for v in x]
+        if isinstance(x, dict):
+            return {final(k): walk(v) for k, v in x.items()}
+        return x
+    return walk if to else (lambda x: x)
+
+
 def labelled_matches(root: str) -> list[dict]:
     """[{id, original, corrected, debug}] for every corrected match that may be learned from."""
     out = []
@@ -52,6 +76,7 @@ def labelled_matches(root: str) -> list[dict]:
     gone = set(_read(os.path.join(root, "App", "deleted.json"), []) or [])
     if not os.path.isdir(cdir):
         return out
+    merged = _merge_players(root)
     for f in sorted(os.listdir(cdir)):
         if not f.endswith(".json"):
             continue
@@ -61,7 +86,7 @@ def labelled_matches(root: str) -> list[dict]:
         if not corrected or not original or mid in gone or corrected.get("learn") is False:
             continue
         debug = _read(os.path.join(root, "Data", "logs", f"{mid}.debug.json"), {}) or {}
-        out.append({"id": mid, "original": original, "corrected": corrected, "debug": debug})
+        out.append({"id": mid, "original": merged(original), "corrected": merged(corrected), "debug": debug})
     return out
 
 
