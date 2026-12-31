@@ -37,6 +37,16 @@ class Definitions(unittest.TestCase):
         self.assertEqual(types(shot(3, "a1", 30, 12, back=("a1",)), shot(4, "b1", 10))[1:], ["drive", "reset"])
         self.assertEqual(types(shot(3, "a1", 40, 10, -5, 7.0, overHead=0.2), shot(4, "b1", 10))[1:], ["smash", "reset"])
 
+    def test_an_arc_that_comes_down_short_is_slow(self):  # John's tags: soft balls reach 20 mph, hard ones fly flat or deep
+        self.assertEqual(types(shot(3, "a1", 21, 2, 25))[1], "dink")
+        self.assertEqual(types(shot(3, "a1", 21, 2, 0))[1], "speedup")
+        self.assertEqual(types(shot(3, "a1", 21, 2, 25, back=("a1",)))[1], "drop")
+        self.assertEqual(types(shot(3, "a1", 15, 8, 30, back=("b1", "b2")))[1], "kdrive")
+
+    def test_high_drop_is_not_a_lob_and_kitchen_drive_is_not_an_overhand(self):
+        self.assertEqual(types(shot(3, "a1", 13, 1, 46, 10.9, back=("a1",)))[1], "drop")
+        self.assertEqual(types(shot(3, "a1", 30, 6, -6, 6.0, overHead=0.0, back=("b1", "b2")))[1], "kdrive")
+
     def test_kitchen_drop_and_drive(self):
         back = ("b1", "b2")
         self.assertEqual(types(shot(3, "a1", 12, 1, back=back))[1], "kdrop")
@@ -78,3 +88,17 @@ class Measured(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Bounced(unittest.TestCase):
+    def test_the_flight_before_a_hit_makes_it_a_volley_or_not(self):
+        from pipeline.infer import InferParams, build_rally
+        ts = [0.0, 1.2, 2.5, 3.6, 4.6, 5.7]
+        shots = [{"speeds": {}, "wings": {}} for _ in ts]
+        shots[2]["flight"], shots[3]["flight"], shots[1]["flight"] = {"mph": 15, "deep": 0, "rise": 30, "top": 5, "bounced": True}, \
+            {"mph": 25, "deep": 9, "rise": 5, "top": 4, "bounced": False}, None
+        snap = {"servingTeam": "A", "receivingTeam": "B", "server": "a1", "serverNumber": 2, "serverSide": "right", "returner": "b1",
+                "serverPartner": "a2", "score": (0, 0), "right": {"A": "a1", "B": "b1"}}
+        r = build_rally({"tStart": 0, "tEnd": 7, "pops": [{"t": t} for t in ts], "obs": {"shots": shots}}, snap, "receivers", TEAMS, InferParams(), 0.9)
+        got = [s.get("contact") for s in r["shots"]]
+        self.assertEqual(got[:5], [None, None, None, "bounce", "volley"])
