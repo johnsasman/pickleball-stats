@@ -7,7 +7,8 @@ fixed beforehand, his hit times): bounce or volley right on 37 of 37 shots, land
 extend() uses it where a rally was cut short: starting from the rally's last hits it follows the ball for as long as
 each stretch is one clean flight to the other side that the next moment (a sound, or the ball turning back) sends back.
 It never goes past the moment the ball is dead (dead(): it bounced twice, or lies at the net), and drops the hits a
-rally has after one: players hitting the ball back once the point is over.
+rally has after one: players hitting the ball back once the point is over. Where the ball's movement says the point was
+still on long after the last hit found (playing.py), flights that fit badly or were not seen may carry it on too.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from . import playing
 from .court import to_court
 from .hits import MISSING, chances, features, wrists
 from .serve import _load
@@ -33,6 +35,8 @@ TAIL = 3             # the rally's last hits the chain may start from
 MIN_SHOT, MAX_SHOT = 0.35, 2.6
 BEND = 4.0           # a turn in the picture this sharp (pixels a frame, for a player's size nearby) is a moment to check
 UNSEEN = 2.0         # two hits in a row by one side, for a hit between them that was missed, need this much more
+PLAYED_ON = 3.0      # seconds the ball has to be in play after the last hit found to look for more hits without sound
+UNFIT = 1.5          # a flight that fits badly, or was not seen, needs this much more evidence
 SILENT = 0.7         # a hit nobody heard needs this much more evidence
 STEP = 8.0           # seconds of video looked at after a rally's last hit (4 finds fewer hits)
 LEAD = 1.2           # and this much more, to see the ball leave the last moment
@@ -359,6 +363,23 @@ def dead(path: dict, t0: float, H, lands: list[tuple], a: float, b: float) -> bo
     return False
 
 
+def played_on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, model: dict, check: dict, stop: float, died,
+              lands: list[tuple], last: float) -> list[tuple] | None:
+    """The hits of a rally whose ball was still in play PLAYED_ON seconds after its last hit found (last), however soft:
+    [(time, side)], or None when the ball was not or no later hit makes sense."""
+    ts, sure = playing.alive(check, path, t0, H, g[-TAIL:][0] - SOUND_LAG, stop - SOUND_LAG)
+    to = playing.end(ts, sure)
+    if to is None or to + SOUND_LAG - last < PLAYED_ON:
+        return None
+    total, at = np.r_[0, np.cumsum(sure)] * playing.STEP, np.r_[ts, ts[-1] + playing.STEP]
+    upto = lambda t: float(np.interp(t - SOUND_LAG, at, total)) - max(t - SOUND_LAG - at[-1], 0)
+    twice_down = [p[0] + SOUND_LAG for p, q in zip(lands, lands[1:]) if 0.2 < q[0] - p[0] < 1.3 and (p[2] > 22) == (q[2] > 22)]
+    ends = {t: next(q[0] + SOUND_LAG for q in lands if q[0] + SOUND_LAG > t) for t in twice_down}  # two bounces on one side
+    over = lru_cache(None)(lambda a, b: died(a, b) or any(a + 0.12 < p and q < b - 0.1 for p, q in ends.items()))
+    more = on(g, pops, path, t0, H, cam, model, stop, over, lambda a, b: upto(b) - upto(a))
+    return more if more and last + 0.3 < more[-1][0] <= to + SOUND_LAG else None
+
+
 def load_model() -> dict | None:
     """Two checks, "sound" and "silent": the chances that a moment is not a hit, a near-side hit, a far-side hit."""
     return _load("goes_on_check.json")
@@ -374,10 +395,12 @@ def around(g: list[float], pops: list[dict], frames: list[dict], H, stop: float)
     return (path, t0) if len(path) >= 40 else None
 
 
-def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, model: dict, stop: float, died) -> list[tuple] | None:
+def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, model: dict, stop: float, died,
+       still=None) -> list[tuple] | None:
     """The hits after a rally's last one, up to second stop: the chain of flights that adds up best, weighing how well
     each flight fits and how much the moment it ends at looks like a hit by the other side. g: the rally's hits;
-    died(a, b): whether the ball died between two moments. [(time, side)] or None."""
+    died(a, b): whether the ball died between two moments; still(a, b): how much of the time between them the ball was
+    still in play, for a rally that went on after the hits that fit. [(time, side)] or None."""
     last, first = g[-1], g[-TAIL:][0]
     ms = moments([q for q in pops if first - .001 <= q["t"] <= stop], path, t0, H, first, stop)
     S, V = inputs(ms, path, t0, H)
@@ -413,13 +436,19 @@ def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, mo
     @lru_cache(None)
     def best(i, s):
         b = (0.0, ())
+        play = lambda j: still(ts[i], ts[j]) if still else 0.0
         looks = lambda j, e: float(np.log(max(P[j][1 + e], .03) / max(P[j][0], .03))) - (SILENT if silent[j] else 0)
         for j in range(i + 1, len(ts)):
             if ts[j] > last + 0.25 and MAX_SHOT / 2 <= ts[j] - ts[i] < MAX_SHOT + 1 and not silent[j] and looks(j, s) > 0:
                 z = best(j, s)
-                v = z[0] + looks(j, s) - UNSEEN
+                v = z[0] + looks(j, s) + play(j) - UNSEEN
                 if v > b[0] and not died(ts[i], ts[j]):
                     b = (v, ((round((ts[i] + ts[j]) / 2, 3), 1 - s), (ts[j], s)) + z[1])
+            if still and ts[j] > last + 0.25 and 0.3 < ts[j] - ts[i] < MAX_SHOT + 0.6:
+                z = best(j, 1 - s)
+                v = z[0] + looks(j, 1 - s) + play(j) - UNFIT
+                if v > b[0] and not died(ts[i], ts[j]):
+                    b = (v, ((ts[j], 1 - s),) + z[1])
             if ts[j] <= last + 0.25 or not 0.3 < ts[j] - ts[i] < MAX_SHOT:
                 continue
             f = flight(ts[i], ts[j])
@@ -430,7 +459,7 @@ def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, mo
             if (speed > 0) != (s == 0) or not over or cost > 3 or share < 0.35 or not -8 < q[0] < 28 or q[2] > 12 or gone or died(ts[i], ts[j]):
                 continue
             z = best(j, 1 - s)
-            v = z[0] + looks(j, 1 - s) - float(np.log1p(cost))
+            v = z[0] + looks(j, 1 - s) + play(j) - float(np.log1p(cost))
             if v > b[0]:
                 b = (v, ((ts[j], 1 - s),) + z[1])
         return b
@@ -447,10 +476,10 @@ def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, mo
 
 
 def extend(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict, rp, model: dict | None = None,
-           look=None) -> tuple[list[dict], int, int, int]:
+           look=None, check: dict | None = None) -> tuple[list[dict], int, int, int]:
     """Rallies that go on after their last hit get the later hits, and lose the hits after the ball died. look(a, b)
     returns the ball detector's frames of any stretch: what was not read yet after each rally is read, LOOK seconds and,
-    unless the ball died in them, STEP seconds at a time for as long as it goes on.
+    unless the ball died in them, STEP seconds at a time for as long as it goes on. check: playing.py's model.
     Returns (clips, rallies extended, hits added, rallies cut back)."""
     ps = sorted(pops, key=lambda q: q["t"])
     frames = sorted(frames, key=lambda f: f["t"])
@@ -490,6 +519,8 @@ def extend(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict
             if not found or stop >= limit or found[-1][0] < stop - MAX_SHOT or died(last, stop):
                 break
             stops = stops or [stop + STEP]
+        if over is None and check and model and way and stop > last:
+            found = played_on(ts, ps, *way, H, cam, model, check, stop, died, lands, max(last, found[-1][0] if found else last)) or found
         if over is not None:
             n_cut += 1
             new = [q for q in g if q["t"] <= over]

@@ -142,6 +142,30 @@ class Flight(unittest.TestCase):
                 got = flight.on(hits[:2], pops, path, 5.0, court_map(), CAM, {"sound": None, "silent": None}, hits[3] + 1, lambda a, b: False)
             self.assertEqual(got and got[-1][0], ends)
 
+    def test_ball_in_play_carries_a_rally_on_past_flights_that_do_not_fit(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        path = {round((f["t"] - 5) * 60): (*f["c"][0][:2], True) for f in frames}
+        pops = [{"t": t, "db": -30.0, "rise": 20.0} for t in hits]
+        grid = np.arange(5.0, 9.0, 0.1)
+        for until, ends in ((8.6, hits[4]), (6.5, None)):  # still in play well after the second hit, or not
+            sure = np.where(grid < until, 1.0, -1.0)
+            with mock.patch.object(flight.playing, "alive", lambda *a: (grid, sure)), mock.patch.object(flight, "fit", side_effect=np.linalg.LinAlgError):
+                with mock.patch.object(flight, "chances", lambda m, r: np.array([[.3, .35, .35]])), mock.patch.object(flight, "moments", lambda q, *_: q):
+                    got = flight.played_on(hits[:2], pops, path, 5.0, court_map(), CAM, {"sound": None, "silent": None}, {}, 9.0,
+                                           lambda a, b: False, [], hits[1])
+            self.assertEqual(got and got[-1][0], ends)
+
+    def test_still_playing_check_reads_the_ball(self):
+        _, frames = self.rally(self.BACK_AND_FORTH * 2)
+        spot = frames[-1]["c"][0]
+        frames += [{"t": frames[-1]["t"] + i / 60, "c": [spot]} for i in range(1, 400)]  # then it lies there
+        path = {round((f["t"] - 5) * 60): (*f["c"][0][:2], True) for f in frames}
+        ts, sure = flight.playing.alive(flight.playing.load_model(), path, 5.0, court_map(), 6.0, 99.0)
+        last = 5 + 10 * 42 / 60
+        self.assertGreater(sure[ts < last - 2].mean(), 0)
+        self.assertLess(sure[ts > last + 2].mean(), -0.3)
+        self.assertLess(abs(flight.playing.end(ts, sure) - last), 2)
+
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
         heard = [f for f in frames if f["t"] < hits[1] + 0.8]  # nothing was read after the last sound's window

@@ -377,7 +377,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"  serve check failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     try:  # rallies cut short: keep following the ball while it flies over the net and is hit back
                         import cv2
-                        from . import flight
+                        from . import flight, playing
                         cap = cv2.VideoCapture(vis_src)
                         cam = flight.camera(va.H, int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
                         cap.release()
@@ -400,7 +400,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 log(f"  serve set-up check failed ({type(e).__name__}: {e}); skipping it", logf)
                         if cam and ball_frames:
                             t_look, n_read, s_read = time.time(), ball.net_frames, ball.seconds
-                            clips, n_r, n_h, n_c = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), ball.window)
+                            clips, n_r, n_h, n_c = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), ball.window, playing.load_model())
                             log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits), {n_c} had hits after the ball was dead; "
                                 f"read {ball.net_frames - n_read} more frames in {round(ball.seconds - s_read)} s, took {round(time.time() - t_look)} s in all", logf)
                     except Exception as e:  # keep the rallies as found
