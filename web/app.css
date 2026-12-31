@@ -83,7 +83,7 @@ details.rally[open] summary{background:var(--panel)}
 .band.empty{padding:40px max(4vw,16px)}
 .longest{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;justify-content:space-between;padding:6px 14px;border-left:4px solid var(--gold);background:color-mix(in srgb,var(--gold) 16%,transparent)}
 .longest+.longest{margin-top:6px}
-.longest .jump{white-space:nowrap}
+.longest .jump,.longest .nw{white-space:nowrap}
 a.jump{display:inline-flex;align-items:center;text-decoration:none}
 .rv-btn{display:inline-block;margin-left:10px;background:var(--purple);color:#fff!important;text-decoration:none;padding:6px 14px;border-radius:8px;font-weight:600}
 .rv-nav{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}
