@@ -69,6 +69,9 @@ The shot fields take these values:
 - `contact`: `volley` or `bounce` (hit after the ball bounced), from shot 4 on when the ball's flight could be read. Without
   it, shots 2 and 3 count as `bounce`.
 - `courtSide`: `left`, `right`, or null. This is the hitter's half at contact, seen from their own baseline.
+- `spots`: where every player seen stood at the hit, `{ pid: [x, y] }` in court feet as the camera sees it (x 0 to 20 from the
+  left, y 0 to 44 from the near baseline). A third entry `"cut"` means the feet were below the picture, so the real spot is a
+  little further back. Missing when the court corners weren't marked.
 
 The ending fields take these values:
 
