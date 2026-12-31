@@ -92,3 +92,15 @@ test('the team that served first is found on matches, mid-game videos and waitin
   assert.equal(firstServingTeam({ midGame: true, firstGameStart: null, midGameStart: { servingTeam: 'B' } }), 'B');
   assert.equal(firstServingTeam({ teams: match.teams }), 'A');
 });
+
+test('a pair that takes the wrong sides keeps its server and gets no point', () => {
+  const rally = (lastGoodShot, more = {}) => ({ shots: [], lastGoodShot, ending: { type: lastGoodShot ? 'winner' : 'serve_fault', player: null }, ...more });
+  const rm = replayMatch({ ...match, games: [{ ...game, rallies: [rally(0), rally(0), rally(1, { wrongSides: 'B' }), rally(0)] }] });
+  const [, before, wrong, next] = rm.games[0].rallies.map((e) => e.derived);
+  assert.equal(before.serverSide, 'right');
+  assert.equal(wrong.server, 'b2'); // still the partner's turn
+  assert.equal(wrong.serverSide, 'right'); // from the side the rules give to b1
+  assert.equal(wrong.scoreCall, '0-0-2');
+  assert.equal(next.serverSide, 'left');
+  assert.deepEqual(rm.games[0].finalScore, { A: 0, B: 1 });
+});

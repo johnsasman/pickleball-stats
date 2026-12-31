@@ -115,6 +115,10 @@ export function replayMatch(match) {
         issues.push({ game: gi, rally: ri, severity: 'error', message: `Rally recorded after game ${gi + 1} ended` });
         return;
       }
+      if (rally.wrongSides) { // this team took each other's sides before the serve, and stayed there (no point was scored)
+        const p = state.pos[rally.wrongSides];
+        state = { ...state, pos: { ...state.pos, [rally.wrongSides]: { right: p.left, left: p.right } } };
+      }
       const snap = snapshot(state);
       if (isReplay(rally)) { // do-over: shown in the rally list, but the game state stays exactly as it was
         rallies.push({ rally, derived: { gameIndex: gi, rallyIndex: ri, ...snap, winnerSide: null, winnerTeam: null, replay: true } });
