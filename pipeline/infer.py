@@ -15,12 +15,14 @@ import math
 from dataclasses import dataclass, asdict
 from functools import lru_cache
 
-from .ending import decide, load_model
+from . import miss
+from .ending import decide, load_model, place_miss
 from .identity import apply_mapping
 from . import shottype
 from .scoring import State, apply, other, snapshot, start_record, start_state
 
 ending_model = lru_cache(maxsize=1)(load_model)
+miss_model = lru_cache(maxsize=1)(miss.load_model)
 
 
 @dataclass
@@ -200,7 +202,7 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "won", "receiver"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "miss", "won", "receiver"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
@@ -585,6 +587,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
                    "edited": False, "reviewed": False},
     }
     decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
+    place_miss(rally, obs.get("miss"), W, last_team, miss_model())
     return rally
 
 
