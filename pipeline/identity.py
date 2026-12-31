@@ -52,17 +52,35 @@ def label_looks(clips: list[dict], iters: int = 6) -> dict:
             if (obs.get("lookFrom") or {}).get(team):
                 conf *= 0.85  # looks taken after the serve (see vision.analyze_rally)
             obs.setdefault("lookConf", {})[team] = round(conf, 2)
-        _lock_sides(clips, team, m0, m1)
+        _lock_sides(clips, team, _end_refs(clips, pairs, assign, m0, m1))
         report[team] = {"sightings": len(pairs), "separation": round(sep, 1)}
     return report
 
 
-def _lock_sides(clips: list[dict], team: str, m0, m1, min_margin: float = 0.12) -> None:
+MIN_END = 5       # rallies needed at one end to learn how the partners look there
+SWAP_READS = 3    # hits read after the partners change sides, at least ...
+SWAP_SHARE = 0.8  # ... and this share of them, to the end of the rally, must show them the other way round
+
+
+def _end_refs(clips: list[dict], pairs: list, assign: dict, m0, m1) -> dict:
+    """{flipped: (look 0, look 1)}: how the partners look at each end. The same clothes read differently near the camera
+    (sun, a player partly out of the picture) and across the net, so each end gets its own averages when it has enough
+    rallies."""
+    out = {}
+    for f in (False, True):
+        g = [((r, l) if assign[i][0] == 0 else (l, r)) for i, r, l in pairs if bool(clips[i]["obs"].get("flipped")) == f]
+        out[f] = (np.median([a for a, _ in g], 0), np.median([b for _, b in g], 0)) if len(g) >= MIN_END else (m0, m1)
+    return out
+
+
+def _lock_sides(clips: list[dict], team: str, refs: dict, min_margin: float = 0.12) -> None:
     """Follow each team's left/right through every rally, so hits go to whoever is really on that side.
 
     Partners keep their sides through almost every point. The exception is planned (stacking: they switch right
-    after the serve or return) or rare (a lob chase). So the arrangement starts as it was at the serve and only flips
-    when two hits in a row clearly show the partners the other way round. Each shot gets
+    after the serve or return) or rare (a lob chase). So the arrangement stays as it was at the serve unless nearly all
+    the readable hits from some point to the end of the rally show the partners the other way round, and most hits
+    before it did not (Dec 30: two hits
+    in a row used to be enough, and on 6 marked games all 7 changes it made were wrong). Each shot gets
     obs["shots"][k]["swapped"][team] = True when the partners stand opposite to how they stood at the serve.
     """
     for c in clips:
@@ -71,6 +89,7 @@ def _lock_sides(clips: list[dict], team: str, m0, m1, min_margin: float = 0.12) 
         serve_rl = (obs.get("rightLook") or {}).get(team)
         if serve_rl is None or not shots:
             continue
+        m0, m1 = refs[bool(obs.get("flipped"))]
         mr, ml = (m0, m1) if serve_rl == 0 else (m1, m0)  # who was on the right / left at the serve
         reads = []
         for so in shots:
@@ -83,14 +102,14 @@ def _lock_sides(clips: list[dict], team: str, m0, m1, min_margin: float = 0.12) 
             swap = np.linalg.norm(r - ml) + np.linalg.norm(l - mr)
             margin = abs(keep - swap) / (keep + swap + 1e-6)
             reads.append(None if margin < min_margin else bool(swap < keep))
-        state = False
-        out = []
-        for k in range(len(shots)):
-            if k >= 2 and reads[k] is not None and reads[k] != state:
-                nxt = next((x for x in reads[k + 1:] if x is not None), None)
-                if nxt == reads[k]:
-                    state = reads[k]
-            out.append(state if k >= 2 else False)
+        at = None  # the first hit after a change of sides
+        for k in range(2, len(shots)):
+            rest, was = ([x for x in part if x is not None] for part in (reads[k:], reads[:k]))
+            # the hits before it must show the sides of the serve, or the look at the serve was simply misread
+            if reads[k] and sum(was) < len(was) / 2 and len(rest) >= SWAP_READS and sum(rest) >= SWAP_SHARE * len(rest):
+                at = k
+                break
+        out = [at is not None and k >= at for k in range(len(shots))]
         for so, sw in zip(shots, out):
             so.setdefault("swapped", {})[team] = sw
 
