@@ -9,3 +9,5 @@ export * from './progression.js';
 export * from './query.js';
 export * from './players.js';
 export * from './speed.js';
+export * from './close.js';
+export * from './shotmap.js';

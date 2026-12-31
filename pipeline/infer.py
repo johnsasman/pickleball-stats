@@ -572,12 +572,16 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
                       "wing": ((so or {}).get("wings") or {}).get(h), "courtSide": side})
         if (so or {}).get("mph"):
             shots[-1]["mph"] = so["mph"]  # estimated, off the paddle (speed.py)
+        if (so or {}).get("land"):
+            shots[-1]["land"] = so["land"]  # where it came down, for "Review close calls" (landing.py)
         b = ((so or {}).get("ballSide") or {}).get(h)
         if b:
             shots[-1]["ball"] = b  # for who.wings, which takes it out again
         bounced = (flew[k - 2]["flight"] or {}).get("bounced") if k >= 4 else None  # shots 2 and 3 must bounce
         if bounced is not None:
             shots[-1]["contact"] = "bounce" if bounced else "volley"
+        if flew[-1]["spots"]:  # where all four stood, for the shot map: the next hitter's spot is where this shot was played
+            shots[-1]["spots"] = {pid: [round(c[0], 1), round(c[1], 1), *c[2:]] for pid, c in flew[-1]["spots"].items()}
     if depths and any(u is not None for u in ups):
         for sh, t in zip(shots, kitchen_types(types, ups, hspeed, [q["t"] for q in pops], p)):
             sh["type"] = t
@@ -611,6 +615,10 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     }
     decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
     place_miss(rally, obs.get("miss"), W, last_team, miss_model())
+    out = rally["ending"].get("missLocation") in ("wide_left", "wide_right", "long")
+    for sh, so in zip(shots, sobs):  # it touched the net's tape and made it over: played on, won the point or went out
+        if so.get("tape") and winner != "replay" and (sh["n"] < n or n <= rally["lastGoodShot"] or out):
+            sh["netCord"] = True
     return rally
 
 

@@ -42,7 +42,7 @@ const issues = replayed.flatMap(validateMatch).filter((x) => x.severity === 'err
 if (issues.length) { console.error(issues); process.exit(1); }
 
 writeFileSync(join(out, 'players.json'), JSON.stringify(players, null, 2));
-for (const m of matches) writeFileSync(join(out, `${m.id}.json`), JSON.stringify(m, null, 2));
+for (const m of matches) writeFileSync(join(out, `${m.id}.json`), JSON.stringify(m));
 const stats = computeStats(replayed);
 writeFileSync(join(out, 'stats-preview.json'), JSON.stringify(stats, null, 2));
 console.log(`Wrote ${players.length} players and ${matches.length} matches to ${out}/`);
