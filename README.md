@@ -66,6 +66,8 @@ The shot fields take these values:
 - `type`: `drive`, `drop` or `lob` from shot 3 on; `kdrive` (kitchen drive), `kdrop` (kitchen drop), `dink`, `speedup`, `counter`,
   `reset` or `smash` (shown as Overhand) from shot 4 on; or null. `pipeline/shottype.py` has the definitions.
 - `wing`: `forehand`, `backhand`, or null.
+- `contact`: `volley` or `bounce` (hit after the ball bounced), from shot 4 on when the ball's flight could be read. Without
+  it, shots 2 and 3 count as `bounce`.
 - `courtSide`: `left`, `right`, or null. This is the hitter's half at contact, seen from their own baseline.
 
 The ending fields take these values:
@@ -124,7 +126,9 @@ What it can and can't tell, before tuning on real video:
   readings (serving team right 90% of the time, server 75%, positions 85%), about 92% of rally winners are right and
   fewer than 2% are wrong without being flagged for review. These numbers come from our own simulation, not real video.
 - Winner vs. error is decided by which team hit last. Forced vs. unforced is not detected: every error starts as
-  unforced, and miss locations start blank, until you change them in review.
+  unforced until you change it in review.
+- Miss locations come from the ball after the last hit (`pipeline/miss.py`), left and right from the hitter's point of
+  view. They stay blank when the ball could not be followed. Net and short are the pair most often mixed up.
 - Hit types come from the ball's speed, height and landing spot and where the players stand (`pipeline/shottype.py`).
   When the ball could not be followed they come from timing between pops. The thresholds are guesses.
 - Kitchen and two-bounce violations are not detected.

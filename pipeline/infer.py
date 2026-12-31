@@ -15,12 +15,14 @@ import math
 from dataclasses import dataclass, asdict
 from functools import lru_cache
 
-from .ending import decide, load_model
+from . import miss, who
+from .ending import decide, load_model, place_miss
 from .identity import apply_mapping
 from . import shottype
 from .scoring import State, apply, other, snapshot, start_record, start_state
 
 ending_model = lru_cache(maxsize=1)(load_model)
+miss_model = lru_cache(maxsize=1)(miss.load_model)
 
 
 @dataclass
@@ -214,11 +216,11 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "won", "receiver"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "miss", "won", "receiver"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
-        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped", "ballDist", "court") if k in so}} for so in o["shots"]]
+        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped", "ballDist", "ballSide", "court") if k in so}} for so in o["shots"]]
     if o.get("hitSide"):
         o["hitSide"] = [_SW.get(x, x) for x in o["hitSide"]]
     o["flipped"] = not o.get("flipped", False)
@@ -549,7 +551,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         if so:
             sw = so.get("swapped")
             so = {**so, "speeds": _to_players(so.get("speeds"), snap, teams, sw), "wings": _to_players(so.get("wings"), snap, teams, sw),
-                  "ballDist": _to_players(so.get("ballDist"), snap, teams, sw), "court": _to_players(so.get("court"), snap, teams, sw),
+                  "ballDist": _to_players(so.get("ballDist"), snap, teams, sw), "ballSide": _to_players(so.get("ballSide"), snap, teams, sw), "court": _to_players(so.get("court"), snap, teams, sw),
                   "sides": _to_players(so.get("sides"), snap, teams, sw) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams, sw).items()}}
         if k == 1:
             h, c = snap["server"], 0.95
@@ -568,6 +570,12 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         flew.append({"t": pops[k - 1]["t"], "hitter": h, "spots": (so or {}).get("court") or {}, "flight": (so or {}).get("flight")})
         shots.append({"n": k, "t": pops[k - 1]["t"], "hitter": h, "type": types[k - 1],
                       "wing": ((so or {}).get("wings") or {}).get(h), "courtSide": side})
+        b = ((so or {}).get("ballSide") or {}).get(h)
+        if b:
+            shots[-1]["ball"] = b  # for who.wings, which takes it out again
+        bounced = (flew[k - 2]["flight"] or {}).get("bounced") if k >= 4 else None  # shots 2 and 3 must bounce
+        if bounced is not None:
+            shots[-1]["contact"] = "bounce" if bounced else "volley"
     if depths and any(u is not None for u in ups):
         for sh, t in zip(shots, kitchen_types(types, ups, hspeed, [q["t"] for q in pops], p)):
             sh["type"] = t
@@ -600,6 +608,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
                    "edited": False, "reviewed": False},
     }
     decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
+    place_miss(rally, obs.get("miss"), W, last_team, miss_model())
     return rally
 
 
@@ -701,6 +710,7 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
         games[-1]["rallies"].append(build_rally(clip, snap, e["winner"], teams, p, conf, d))
     if not games[-1]["rallies"] and len(games) > 1:
         games.pop()
+    who.wings([r for g in games for r in g["rallies"]])
     match = {k: setup[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey", "switchEnds") if k in setup}
     # what the setup said, so "Process again" in the app can rebuild it
     match["setup"] = {k: setup[k] for k in ("firstGameStart", "midGame", "midGameStart", "court") if k in setup}
