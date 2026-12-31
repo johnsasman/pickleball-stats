@@ -4,7 +4,7 @@ import { generateMatch, replayMatch, computeStats, playerPages, typesForShot } f
 
 const teams = { A: ['P1', 'P2'], B: ['P3', 'P4'] };
 // Add review-only tags (body bags with who was hit) so their counts and plays are checked too.
-const tagBB = (m) => { let k = 0; for (const g of m.games) for (const r of g.rallies) { k += 1; const e = r.ending || {}; if (k % 4 === 0 && e.type === 'winner') { e.bodyBag = true; e.bodyBagHit = (teams.A.includes(e.player) ? teams.B : teams.A)[k % 8 ? 0 : 1]; } } return m; };
+const tagBB = (m) => { let k = 0; for (const g of m.games) for (const r of g.rallies) { k += 1; const e = r.ending || {}; if (k % 3 === 0) for (const i of [1, r.lastGoodShot]) if (r.shots[i]) r.shots[i].netCord = true; if (k % 4 === 0 && e.type === 'winner') { e.bodyBag = true; e.bodyBagHit = (teams.A.includes(e.player) ? teams.B : teams.A)[k % 8 ? 0 : 1]; } } return m; };
 const rms = Array.from({ length: 20 }, (_, i) => replayMatch(tagBB(generateMatch({ seed: i + 1, id: `M${i}`, teams }))));
 
 test('player pages agree with the stats engine', () => {
@@ -21,6 +21,8 @@ test('player pages agree with the stats engine', () => {
     assert.ok(x.returning.e >= s.return.returnErrors);
     assert.equal(x.winners, s.endings.winners);
     assert.equal(x.bodyBags, s.endings.bodyBags);
+    assert.equal(x.netIn, s.endings.netCordsIn);
+    assert.equal(x.netOut, s.endings.netCordsOut);
     assert.equal(x.bba, s.endings.bodyBagsAgainst);
     assert.equal(x.errors, s.endings.errorTotal);
     assert.equal(x.speedup.rallies, s.speedup.rallies);

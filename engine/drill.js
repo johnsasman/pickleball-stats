@@ -1,6 +1,6 @@
 // Drill-down: the rallies or shots behind each number on the match page.
 // Each key mirrors a counter in stats.js (a test checks the list lengths equal the stat numbers).
-import { MISS_ENDINGS, SELF_INFLICTED } from './constants.js';
+import { MISS_ENDINGS, SELF_INFLICTED, netCordOf } from './constants.js';
 import { progressionDrill } from './progression.js';
 
 const isMiss = (e) => MISS_ENDINGS.has(e.type) && e.type !== 'serve_fault';
@@ -33,6 +33,8 @@ const ITEMS = {
   bodyBagsAgainst: (r, d, pid) => (r.ending?.type === 'winner' && r.ending.bodyBag && r.ending.bodyBagHit === pid ? [r.lastGoodShot] : []),
   atps: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'atp' && s.hitter === pid ? [i + 1] : [])),
   ernes: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.special === 'erne' && s.hitter === pid ? [i + 1] : [])),
+  netCordsIn: (r, d, pid) => (r.shots || []).flatMap((s, i) => (netCordOf(r, i) === 'in' && s.hitter === pid ? [i + 1] : [])),
+  netCordsOut: (r, d, pid) => (r.shots || []).flatMap((s, i) => (netCordOf(r, i) === 'out' && s.hitter === pid ? [i + 1] : [])),
   dinkRallies: (r, d, pid) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) ? [0] : []),
   dinks: (r, d, pid) => (r.shots || []).flatMap((s, i) => (s.type === 'dink' && s.hitter === pid ? [i + 1] : [])),
   dinkWins: (r, d, pid, T) => ((r.shots || []).some((s) => s.type === 'dink' && s.hitter === pid) && T[d.winnerTeam]?.includes(pid) ? [0] : []),

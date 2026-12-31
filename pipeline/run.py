@@ -480,6 +480,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Hit types: read the ball's flight after {n_f} shots", logf)
                 except Exception as e:  # keep the types from the rhythm of the sounds
                     log(f"  reading the ball's flights failed ({type(e).__name__}: {e}); hit types from the sounds alone", logf)
+                try:  # net cords: the ball turned and slowed at the net's tape
+                    from . import netcord
+                    from .hits import wrists
+                    if locals().get("cam"):
+                        n_t = netcord.read(clips, [q["t"] for q in pops], ball.window, va.H, cam, wrists(pops))
+                        log(f"Net cords: {n_t} shots touched the net's tape", logf)
+                except Exception as e:  # none marked
+                    log(f"  looking for net cords failed ({type(e).__name__}: {e}); none marked", logf)
             find_landings(clips, va, vis_src, root, logf, ball)
             if ball is not None:
                 try:  # winner or error: what the ball did after the last hit

@@ -1,7 +1,7 @@
 // Turns replayed matches into stats per player, per pair (team), per match/game, and cumulative.
 // Every count follows the "Pickleball Stat Definitions" doc. Rates carry n and a low-sample flag.
 
-import { LOW_SAMPLE_N, MISS_ENDINGS, MISS_LOCATIONS, SELF_INFLICTED, THIRD_SHOT_TYPES, shotCategory } from './constants.js';
+import { LOW_SAMPLE_N, MISS_ENDINGS, MISS_LOCATIONS, SELF_INFLICTED, THIRD_SHOT_TYPES, netCordOf, shotCategory } from './constants.js';
 
 const locCounts = () => Object.fromEntries(MISS_LOCATIONS.map((l) => [l, 0]));
 const bucket = (n, exact, overflowLabel) => (exact.includes(n) ? String(n) : overflowLabel);
@@ -46,7 +46,7 @@ export function emptyStats() {
       kitchenViolations: 0, twoBounceViolations: 0, otherViolations: 0, errorTotal: 0,
       missesByLocation: locCounts(),
       // Set-up error: the shot just before an opponent's winner or forced error (tagged in review; not in the UE total).
-      setupErrors: 0, bodyBags: 0, bodyBagsAgainst: 0, ernes: 0, atps: 0,
+      setupErrors: 0, bodyBags: 0, bodyBagsAgainst: 0, ernes: 0, atps: 0, netCordsIn: 0, netCordsOut: 0,
     },
     // Every shot, broken down by category x (all | forehand | backhand | unknownWing | left | right | unknownSide).
     shots: { total: 0, byCategory: {} },
@@ -184,8 +184,10 @@ function addRally(get, rally, d, teamsOfMatch) {
   if (e.setupError && e.type === 'winner' && N >= 2 && shots[N - 2]?.hitter != null) get(shots[N - 2].hitter).endings.setupErrors += 1;
   if (e.type === 'winner' && e.bodyBag && e.player != null) get(e.player).endings.bodyBags += 1;
   if (e.type === 'winner' && e.bodyBag && e.bodyBagHit != null) get(e.bodyBagHit).endings.bodyBagsAgainst += 1; // the player who was hit
-  for (const s of shots) {
+  for (const [i, s] of shots.entries()) {
     if (s.hitter == null) continue;
+    const cord = netCordOf(rally, i);
+    if (cord) get(s.hitter).endings[cord === 'in' ? 'netCordsIn' : 'netCordsOut'] += 1;
     if (s.special === 'erne') get(s.hitter).endings.ernes += 1;
     if (s.special === 'atp') get(s.hitter).endings.atps += 1;
   }

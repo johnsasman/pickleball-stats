@@ -13,7 +13,7 @@
 // Shot filters: { wing, side } keep only shots hit that way. Results (W-L, points, rallies) ignore them.
 // "Ends After" counts every rally, won or lost, by its last good shot.
 
-import { LOSING_ENDINGS, MISS_ENDINGS, VIOLATIONS, contactOf } from './constants.js';
+import { LOSING_ENDINGS, MISS_ENDINGS, VIOLATIONS, contactOf, netCordOf } from './constants.js';
 import { addHit, emptyProgression, progressionHits } from './progression.js';
 
 const LOCS = ['net', 'short', 'wide_left', 'wide_right', 'long'];
@@ -28,7 +28,7 @@ function blank() {
   return {
     matches: new Set(), games: 0, matchWins: 0, matchLosses: 0, gameWins: 0, gameLosses: 0, pf: 0, pa: 0,
     ralliesWon: 0, ralliesLost: 0, serveRallies: { won: 0, lost: 0 }, returnRallies: { won: 0, lost: 0 },
-    lsWins: 0, winners: 0, bodyBags: 0, bba: 0, errors: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0,
+    lsWins: 0, winners: 0, bodyBags: 0, bba: 0, errors: 0, violations: 0, setupErrors: 0, erne: 0, atp: 0, netIn: 0, netOut: 0,
     // Rallies lost on this player, by kind (all are in errors), and where the misses went.
     endBy: { error: 0, serve_fault: 0, kitchen_violation: 0, two_bounce_violation: 0, other_violation: 0 }, eLocAll: locs(),
     serving: block([2, 7]),
@@ -109,10 +109,12 @@ export function playerPages(replayed, filters = {}, opts = {}) {
           const s = shots[N - 2];
           if (s?.hitter != null && keep(s, filters)) get(s.hitter).setupErrors += 1;
         }
-        shots.forEach((s) => {
+        shots.forEach((s, i) => {
           if (s.hitter == null || !keep(s, filters)) return;
           if (s.special === 'erne') get(s.hitter).erne += 1;
           if (s.special === 'atp') get(s.hitter).atp += 1;
+          const cord = netCordOf(r, i);
+          if (cord) get(s.hitter)[cord === 'in' ? 'netIn' : 'netOut'] += 1;
         });
 
         // Every hit, with W / Opp E / E from the hitter's side. A hit without a shot object (an error with no recorded
@@ -198,6 +200,7 @@ function addPlays(plays, path, n, { rm, entry, collect, shots, N, e, filters }) 
   else if (leaf === 'e' || parts.includes('eLoc') || parts.includes('eLocAll') || base === 'endBy' || ['errors', 'violations'].includes(leaf)) list = [errShot];
   else if (leaf === 'setupErrors') list = [N - 1];
   else if (leaf === 'erne' || leaf === 'atp') list = shots.flatMap((s, i) => (s.hitter === collect && s.special === leaf && keep(s, filters) ? [i + 1] : []));
+  else if (leaf === 'netIn' || leaf === 'netOut') list = shots.flatMap((s, i) => (s.hitter === collect && netCordOf({ shots, lastGoodShot: N, ending: e }, i) === (leaf === 'netIn' ? 'in' : 'out') && keep(s, filters) ? [i + 1] : []));
   else if (leaf === 'count') {
     const k = base === 'serving' ? 1 : base === 'returning' ? 2 : base === 'third' ? 3 : null;
     list = k ? [k] : shots.flatMap((s, i) => (i >= 2 && s.hitter === collect && (base === 'other' ? !SHOT_KINDS.includes(s.type) : s.type === base) && keep(s, filters) ? [i + 1] : []));
