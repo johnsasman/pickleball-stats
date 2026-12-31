@@ -1,5 +1,5 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
-import { gameReportPdf } from './report.js';
+import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
 import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, closeCalls, hasLandings } from './engine/index.js';
 
 {
@@ -559,6 +559,7 @@ const ROWS = [
   ['BB For / BB Against / ATP / Erne', [['bodyBags', (x) => x.endings.bodyBags], ['bodyBagsAgainst', (x) => x.endings.bodyBagsAgainst], ['atps', (x) => x.endings.atps], ['ernes', (x) => x.endings.ernes]]],
   ['Dinks: Rallies / Total / Ult W / Ult L', [['dinkRallies', (x) => x.dink.rallies], ['dinks', (x) => x.dink.count], ['dinkWins', (x) => x.dink.ralliesWon], ['dinkLosses', (x) => x.dink.rallies - x.dink.ralliesWon]]],
   ['Speed-Ups: Rallies / Total / Ult W / Ult L', [['speedUpRallies', (x) => x.speedup.rallies], ['speedUps', (x) => x.speedup.count], ['speedUpWins', (x) => x.speedup.ralliesWon], ['speedUpLosses', (x) => x.speedup.rallies - x.speedup.ralliesWon]]],
+  ['Net Cord In / Out', [['netCordsIn', (x) => x.endings.netCordsIn], ['netCordsOut', (x) => x.endings.netCordsOut]]],
 ];
 const ROW_TIP = {
   'Points Won': 'Team: points scored. Player: points won on their own serve',
@@ -572,6 +573,7 @@ const ROW_TIP = {
   'BB For / BB Against / ATP / Erne': 'Winners that hit an opponent / times hit by an opponent\'s winner / around-the-post shots / Ernes',
   'Dinks: Rallies / Total / Ult W / Ult L': 'Rallies with a dink / dinks hit / those rallies won / those rallies lost',
   'Speed-Ups: Rallies / Total / Ult W / Ult L': 'Rallies with a speed-up / speed-ups hit / those rallies won / those rallies lost',
+  'Net Cord In / Out': 'Hits that clipped the top of the net and stayed in / went out',
 };
 // ---------- game report PDF ----------
 // "Generate PDF" makes the report for the selected game (every game, one page each, when all games show).
@@ -608,6 +610,19 @@ async function shareReport() {
   const R = ui.report;
   if (!R?.file) return;
   try { await navigator.share({ files: [R.file], title: R.name }); } catch { /* the person closed the share sheet */ }
+}
+
+// The PDF's longest-rally sentence, one line per game shown, each with a button that plays that rally.
+function longestRallyBox(rm, g) {
+  const first = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name || pid;
+  const lines = rm.games.map((_, gi) => gi).filter((gi) => g == null || gi === g).map((gi) => {
+    const note = longestRallyNote(rm, gi, first);
+    if (!note) return '';
+    const t = longestRally(rm, gi).rally.tStart;
+    const play = t == null ? '' : `<button class="jump" data-t="${Number(t)}" aria-label="Play the longest rally of game ${gi + 1}">▶ Watch ${mt(Math.max(0, Number(t) - 1))}</button>`;
+    return `<div class="longest"><span>${rm.games.length > 1 ? `<b>Game ${gi + 1}:</b> ` : ''}${esc(note).replace(/\d+-\d+(-\d+)?/, '<span class="nw">$&</span>')}</span>${play}</div>`;
+  }).join('');
+  return lines && `<section class="longest-box">${lines}</section>`;
 }
 
 function matchView(id) {
@@ -676,6 +691,7 @@ function matchView(id) {
     </div>
     ${ui.drill?.matchId === m.id ? (ui.drill.key === 'close' ? closePanel(rm, g) : drillPanel(rm, g)) : ''}
     <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Points Won are the points won on their own serve. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
+    ${longestRallyBox(rm, g)}
     <section><h2>Rally Progression</h2><p class="lead">${PROG_NOTE} Click any number to see those shots, with the video.</p>
       ${(() => {
         const pr = matchProgression(rm, g == null ? null : (gi) => gi === g);
@@ -873,6 +889,7 @@ const TIP = {
   'Ult W %': 'Share of rallies the team went on to win', 'Ult L': 'Ultimately lost: the team went on to lose the rally', 'Aces': 'Serves that were the last good shot (W + Opp E), including return errors',
   'Ace %': 'Aces as a share of serves', 'G': 'Games played', 'GW': 'Games won', 'GL': 'Games lost', 'GW %': 'Share of games won', 'PF': 'Points for', 'PA': 'Points against',
   'LSW': 'Last shot winners: rallies won with this player\'s shot as the last good one (W + Opp E)', 'BB': 'Body bags: winners that hit an opponent', 'BBA': 'Body bags against: times this player was hit by an opponent\'s winner (who was hit is tagged in review)', 'Erne': 'Ernes (tagged in review)', 'ATP': 'Around the post (tagged in review)',
+  'In': 'Net cords that stayed in', 'Out': 'Net cords that went out', 'Net Cord': 'Hits that clipped the top of the net',
   'LSW/G': 'Last shot winners per game', 'W/G': 'Winners per game', 'E/G': 'Errors per game', 'W/E': 'Winners per error', 'Viol': 'Violations: kitchen, two-bounce and other (also counted in E)',
   'SUE': 'Set-up errors: the shot just before an opponent\'s winner (tagged in review, not in E)', 'Rallies': 'Rallies with at least one of these shots by the player', '% of 3rd': 'Share of this player\'s 3rd shots of this type',
   'Net': 'Errors into the net', 'Short': 'Serves that landed short of the service box, or shots that hit the ground before reaching the net', 'WL': 'Errors wide left', 'WR': 'Errors wide right', 'Long': 'Errors long',
@@ -950,7 +967,8 @@ function pageColumns(page) {
         .flatMap(([grp, wlf]) => [C('Ult W', (x) => wlf(x)[0], '', grp), C('Ult L', (x) => wlf(x)[1], '', grp), C('Ult W %', (x) => P(wlf(x)[0], wlf(x)[0] + wlf(x)[1]), 'sep', grp)])];
     case 'detail': return [C('G', (x) => x.games), C('LSW', (x) => x.lsWins, '', undefined, 'lsWins'), C('W', (x) => x.winners, '', undefined, 'winners'), C('BB', (x) => x.bodyBags, '', undefined, 'bodyBags'), C('Erne', (x) => x.erne, '', undefined, 'erne'), C('ATP', (x) => x.atp, '', undefined, 'atp'), C('LSW/G', (x) => g(x, x.lsWins)), C('W/G', (x) => g(x, x.winners), 'sep'),
       C('E', (x) => x.errors, '', undefined, 'errors'), C('E/G', (x) => g(x, x.errors)), C('W/E', (x) => ratio(x.winners, x.errors), 'sep'),
-      C('BBA', (x) => x.bba, '', undefined, 'bba'), C('Viol', (x) => x.violations, '', undefined, 'violations'), C('SUE', (x) => x.setupErrors, '', undefined, 'setupErrors')];
+      C('BBA', (x) => x.bba, '', undefined, 'bba'), C('Viol', (x) => x.violations, '', undefined, 'violations'), C('SUE', (x) => x.setupErrors, 'sep', undefined, 'setupErrors'),
+      C('In', (x) => x.netIn, '', 'Net Cord', 'netIn'), C('Out', (x) => x.netOut, '', 'Net Cord', 'netOut')];
     case 'serving': return [C('G', (x) => x.games), ...shotCols((x) => x.serving, ALL_LOCS, { aces: true }), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 1, (x) => x.serving.ends)];
     case 'returning': return [C('G', (x) => x.games), ...shotCols((x) => x.returning, RALLY_LOCS), ...endsCols(['2', '3', '4', '5', '6', '7+'], (k) => k % 2 === 0, (x) => x.returning.ends)];
     case 'third': return [C('Type', (x) => `<span class="typ">${THIRD_TYPES.find(([t]) => t === x.type)[1]}</span>`, 'lt'),
@@ -973,7 +991,7 @@ function pageColumns(page) {
 const SHOT_NOTE = 'W: this shot was the last good one, a winner. Opp E: it was the last good one and the opponent erred. E: the rally was lost on this shot. Ult W and Ult L: the team went on to win or lose the rally.';
 const PAGE_NOTES = {
   results: 'G is games. GW and GL are games won and lost. PF and PA are points for and against. Ult W and Ult L are rallies won and lost; serve and return rallies count every rally the player\'s team served or received.',
-  detail: 'LSW (last shot winners) counts rallies where this player hit the last good shot, a winner or an opponent\'s error. W is clean winners. BB is body bags. E is every rally lost on this player\'s shot or violation, including serve faults. W/E is winners per error. Viol is violations (also in E). SUE is set-up errors (the shot before an opponent\'s winner, not in E). Set-up errors, body bags, Erne and ATP are tagged in review.',
+  detail: 'LSW (last shot winners) counts rallies where this player hit the last good shot, a winner or an opponent\'s error. W is clean winners. BB is body bags. E is every rally lost on this player\'s shot or violation, including serve faults. W/E is winners per error. Viol is violations (also in E). SUE is set-up errors (the shot before an opponent\'s winner, not in E). Set-up errors, body bags, Erne and ATP are tagged in review. Net Cord counts this player\'s hits that clipped the top of the net and stayed in (In) or went out (Out).',
   serving: `${SHOT_NOTE} Aces are serves that were the last good shot (W + Opp E), so they include return errors. E is serve faults. Ends After counts every rally on this player's serve by its last good shot, won (W) or lost (L).`,
   returning: `${SHOT_NOTE} # is serves that landed in, the returns this player faced. E is return errors. Ends After counts every rally by its last good shot, won (W) or lost (L).`,
   third: `${SHOT_NOTE} Ends After counts every rally with this player's 3rd shot by its last good shot, won (W) or lost (L).`,
