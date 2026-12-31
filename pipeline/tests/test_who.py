@@ -45,6 +45,36 @@ class Who(unittest.TestCase):
         self.assertEqual(o["shots"][0]["ballDist"], {"B:left": 0.1})
 
 
+def body(x, near_hand, h=100):
+    """A player whose chest is at x, with the named hand ("L"/"R") at the ball (500, 300) and the other far off."""
+    lw, rw = ((500, 300), (900, 900)) if near_hand == "L" else ((900, 900), (500, 300))
+    return [0, 0, h, x, 200, x - 10, 250, x + 10, 250, 1, 1, 1, 1, *lw, *rw, 1, 1, 1, 1]
+
+
+class Wing(unittest.TestCase):
+    PATH = {k: (500.0, 300.0, True) for k in range(200)}
+
+    def side(self, slot, x, hand="R"):
+        return who.ball_sides({"t": 1.0, "pose": [None, None, {slot: body(x, hand)}, None, None]}, self.PATH, 0.0)[slot]
+
+    def test_side_of_the_body_from_the_players_own_view(self):
+        self.assertEqual(self.side("A:left", 470), [0.3, "R"])
+        self.assertEqual(self.side("B:left", 470), [-0.3, "R"])  # the far side faces the camera
+
+    def test_no_reading_without_ball_or_shoulders(self):
+        self.assertEqual(who.ball_sides({"t": 9.0, "pose": [None, None, {"A:left": body(470, "R")}, None, None]}, self.PATH, 0.0), {})
+        self.assertEqual(who.ball_sides({"t": 1.0, "pose": [None, None, {"A:left": player(500, 300)}, None, None]}, self.PATH, 0.0), {})
+
+    def test_right_and_left_handed(self):
+        s = lambda p, b=None, w=None: {"hitter": p, "wing": w, **({"ball": b} if b else {})}
+        shots = [s("r", [0.3, "R"]), s("r", [-0.3, "R"]), s("l", [-0.3, "L"]), s("l", [0.3, "L"]), s("r", None, "backhand")]
+        touch = s("r", [0.3, "R"])
+        who.wings([{"shots": shots, "ending": {"type": "winner", "touch": touch}}])
+        self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand", "forehand", "backhand", "backhand"])
+        self.assertEqual(touch, {"hitter": "r", "wing": "forehand"})
+        self.assertFalse(any("ball" in x for x in shots))
+
+
 class Sides(unittest.TestCase):
     P, Q = [20.0] * 6, [80.0] * 6
 

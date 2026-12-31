@@ -14,12 +14,16 @@ from __future__ import annotations
 import math
 
 from .hits import WRISTS, wrists
+from .serve import KP
 from .track import SOUND_LAG, ball_path
 
 FRAMES = 5      # the ball's closest approach is looked for this many frames either side of the hit
 LEAD = 0.3      # seconds of ball path before a rally's first hit and after its last (already read for other steps)
 TAIL = 0.4
 L_WR, R_WR, KP_MIN = 9, 10, 0.3
+SHOULDERS = tuple(3 + 2 * KP.index(j) for j in (5, 6))
+FAR = 0.6       # player heights: a ball further than this from both wrists says nothing about the wing
+CROSSED = -0.04  # the ball this far (player heights) past the middle of the body, away from the hitting hand: a backhand
 
 
 def hands(q: dict, va=None) -> dict:
@@ -47,6 +51,41 @@ def distances(q: dict, path: dict, t0: float, va=None) -> dict:
     return {s: round(min(math.dist(w, b) for w in ws for b in ball) / h, 3) for s, (ws, h) in hands(q, va).items()}
 
 
+def ball_sides(q: dict, path: dict, t0: float) -> dict:
+    """{slot: [how far the ball is to the right of the player's chest, in player heights, "L"|"R": the hand nearer to it]}
+    at a hit. Right is the player's own: the far side faces the camera."""
+    i = int(round((q["t"] - SOUND_LAG - t0) * 60))
+    j = min((j for j in range(i - 6, i + 7) if j in path), key=lambda j: abs(j - i), default=None)
+    if j is None:
+        return {}
+    ball, best, fr = path[j][:2], {}, q.get("pose") or []
+    for n in (2, 3):
+        for slot, a in ((fr[n] or {}) if len(fr) > n else {}).items():
+            if min(a[s] for s in SHOULDERS) <= 0:
+                continue
+            h = max(a[2], 1)
+            d, hand = min((math.dist(ball, a[w:w + 2]) / h, x) for w, x in zip(WRISTS, "LR") if a[w] > 0) if any(a[w] > 0 for w in WRISTS) else (9, "")
+            if d <= FAR and d < best.get(slot, (9,))[0]:
+                right = (ball[0] - sum(a[s] for s in SHOULDERS) / 2) / h
+                best[slot] = (d, [round(right if slot[0] == "A" else -right, 3), hand])
+    return {s: v[1] for s, v in best.items()}
+
+
+def wings(rallies: list[dict]) -> None:
+    """Forehand or backhand from the side of the body the ball was on, once per match: a player whose left hand is the
+    one nearer the ball on most hits is left-handed. Hits without a reading keep the wrist's (vision.wing_of)."""
+    shots = [s for r in rallies for s in r["shots"] + [r["ending"].get("touch")] if s]  # touch: the loser's last, kept aside
+    left: dict = {}
+    for s in shots:
+        if s.get("ball") and s["hitter"]:
+            left.setdefault(s["hitter"], []).append(s["ball"][1] == "L")
+    for s in shots:
+        b = s.pop("ball", None)
+        if b and s["hitter"]:
+            lefty = 2 * sum(left[s["hitter"]]) > len(left[s["hitter"]])
+            s["wing"] = "forehand" if (-b[0] if lefty else b[0]) > CROSSED else "backhand"
+
+
 def closest(clips: list[dict], pops: list[dict], frames, H, va=None) -> int:
     """Fill in ballDist on every clip's shots. frames(a, b) gives the ball detector's frames of a stretch.
     Returns the number of shots that got one."""
@@ -60,4 +99,7 @@ def closest(clips: list[dict], pops: list[dict], frames, H, va=None) -> int:
             if d:
                 so["ballDist"] = d
                 n += 1
+            b = ball_sides(q, path, t0) if path else {}
+            if b:
+                so["ballSide"] = b
     return n
