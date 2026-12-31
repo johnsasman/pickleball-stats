@@ -1,6 +1,6 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
-import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, closeCalls, hasLandings } from './engine/index.js';
+import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -541,6 +541,76 @@ function showBounce(b) {
   const box = v.getBoundingClientRect();
   if (!ui.bigVid && (box.top < 0 || box.bottom > window.innerHeight)) v.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
+// ---------- Shot map: where one player's shots landed or were hit by the opponent, on the player page and the match page ----------
+const MAP_LABEL = { all: 'All shots', serve: 'Serves', return: 'Returns', third: '3rd shots', drive: 'Drives', drop: 'Drops', kdrive: 'Kitchen drives', kdrop: 'Kitchen drops', dink: 'Dinks', speedup: 'Speed-ups', counter: 'Counters', lob: 'Lobs', smash: 'Overhands', reset: 'Resets' };
+const MAP_HOW = [['back', 'Returned'], ['won', 'Not returned'], ['miss', 'Missed']];
+const MAP_HOW_TIP = { back: 'The opponent got it back in play', won: 'A winner, or the opponent missed it', miss: 'This shot was the error that lost the rally' };
+ui.smap = { kind: 'all', game: '', pid: null, sel: null };
+const mapKey = (q) => `${q.rm.match.id}|${q.entry.derived.gameIndex}|${q.entry.derived.rallyIndex}|${q.shot}`;
+function mapMark(q, r, attrs, inner = '') {
+  const S = 20; const x = (q.x + 4) * S; const y = (30 - Math.min(q.y, 29.6)) * S;
+  return q.mark === 'land' ? `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}" ${attrs}>${inner}</circle>`
+    : `<path d="M${x.toFixed(1)} ${(y - r * 1.35).toFixed(1)}l${r * 1.35} ${r * 1.35}l${-r * 1.35} ${r * 1.35}l${-r * 1.35} ${-r * 1.35}z" ${attrs}>${inner}</path>`;
+}
+// rms: the matches to count. keep(rm, gameIndex): the games. pick: the filters the page adds in front (players or games).
+function shotMapBox(pid, rms, keep, pick) {
+  const F = ui.smap;
+  let S = shotMap(rms, pid, { kind: F.kind, keep });
+  const kind = F.kind !== 'all' && !S.counts[F.kind] ? 'all' : F.kind; // none of that type in these games
+  if (kind !== F.kind) S = shotMap(rms, pid, { kind, keep });
+  const old = rms.filter((rm) => !hasSpots(rm)).length;
+  const dots = S.dots.map((q) => ({ ...q, x: Math.max(-3.6, Math.min(23.6, q.x)) }));
+  const K = 20; const X = (ft) => (ft + 4) * K; const Y = (ft) => (30 - ft) * K;
+  const line = (x1, y1, x2, y2, c = 'ln') => `<line class="${c}" x1="${X(x1)}" y1="${Y(y1)}" x2="${X(x2)}" y2="${Y(y2)}"/>`;
+  const say = (q) => { const d = q.entry.derived; return `${firstName(pid)}, shot ${q.shot}: ${q.mark === 'land' ? 'landed here' : 'opponent hit it here'}, ${MAP_HOW.find(([k]) => k === q.how)[1].toLowerCase()} (${fmtDay(q.rm.match.date)} G${d.gameIndex + 1} ${esc(d.scoreCall)})`; };
+  const order = { back: 0, miss: 1, won: 2 };
+  const svg = `<svg class="smap" viewBox="0 0 560 630" role="group" aria-label="Shot map, opponents' side of the court with the net at the bottom">
+    <rect class="crt" x="${X(0)}" y="${Y(22)}" width="${20 * K}" height="${22 * K}"/><rect class="kit" x="${X(0)}" y="${Y(7)}" width="${20 * K}" height="${7 * K}"/>
+    ${line(0, 0, 0, 22)}${line(20, 0, 20, 22)}${line(0, 22, 20, 22)}${line(0, 7, 20, 7)}${line(10, 7, 10, 22)}${line(-1, 0, 21, 0, 'net')}
+    <text x="${X(10)}" y="${Y(0) + 22}" text-anchor="middle">Net</text><text x="${X(-0.3)}" y="${Y(3.3)}" text-anchor="end">Kitchen</text><text x="${X(10)}" y="${Y(28.8)}" text-anchor="middle">Behind the baseline</text>
+    ${dots.sort((a, b) => order[a.how] - order[b.how]).map((q) => `${mapMark(q, dots.length > 400 ? 5 : dots.length > 150 ? 6 : 7, `class="mk ${q.how}${F.sel === mapKey(q) ? ' sel' : ''}" data-smk="${esc(mapKey(q))}" tabindex="0" role="button" aria-label="${say(q)}"`, `<title>${say(q)}. Click to watch it.</title>`)}`).join('')}</svg>`;
+  const count = (f) => dots.filter(f).length;
+  const rows = [...MAP_ZONES, [null, 'On the map']].map(([z, label]) => { const inZ = (q) => z == null || mapZone(q) === z; return tr([z ? label : `<b>${label}</b>`, n(count(inZ)), ...MAP_HOW.map(([h]) => n(count((q) => inZ(q) && q.how === h)))]); });
+  const left = [S.net ? `${S.net} went into the net` : '', S.unplaced ? `${S.unplaced} the app couldn't place` : ''].filter(Boolean).join(' and ');
+  const open = F.sel && !ui.drill && !ui.search ? ( // one video panel at a time
+    F.sel === 'all' ? S.dots : S.dots.filter((q) => mapKey(q) === F.sel)) : [];
+  const key = (cls, mark, label, tip = '') => `<span title="${esc(tip)}"><svg width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true">${mark === 'hit' ? '<path d="M0 -8l8 8l-8 8l-8 -8z"' : '<circle r="6.5"'} class="mk ${cls}"/></svg>${label}</span>`;
+  const body = !S.dots.length
+    ? `<p class="empty">${!S.total ? 'No shots in these games.' : old === rms.length ? 'These games were processed before the app saved where shots land. Use Process again on the match page to get them on the map.' : `None of these ${S.total} shots could be placed on the court.`}</p>`
+    : `<div class="smap-g"><div>${svg}</div><div>
+      <div class="smap-k">${key('ink', 'land', 'Landed here')}${key('ink', 'hit', 'Opponent hit it here')}</div>
+      <div class="smap-k">${MAP_HOW.map(([h, l]) => key(h, 'land', l, MAP_HOW_TIP[h])).join('')}</div>
+      ${table(['Where', N('#'), ...MAP_HOW.map(([, l]) => N(l))], rows)}
+      <p class="dim">${S.dots.length} of ${S.total} shots are on the map.${left ? ` Left off: ${left}.` : ''}${old ? ` ${old} of these ${rms.length} matches were processed before the app saved spots and need Process again.` : ''}</p>
+      <p class="dim">Every shot travels up the picture, so left and right are the hitter's. Landing spots are usually good to about a foot. Opponent spots are where their feet were, so the ball can be a step or so away. Read it for patterns, not for line calls.</p>
+      <p><button class="jump" data-smk="all">▶ Watch ${S.dots.length === 1 ? 'it' : `all ${S.dots.length}`}</button></p></div></div>`;
+  const kinds = ['all', ...MAP_KINDS].filter((k) => k === 'all' || S.counts[k]);
+  return `<div class="filters">${pick}<label>Hit type<select data-sm="kind">${kinds.map((k) => `<option value="${k}"${k === kind ? ' selected' : ''}>${MAP_LABEL[k]} (${S.counts[k]})</option>`).join('')}</select></label></div>
+    ${body}${open.length ? `<section class="drill" data-panel="map"><div class="drill-h"><h2>${F.sel === 'all' ? MAP_LABEL[kind] : 'Shot'} · ${nm(pid)} <span class="dim">(${open.length})</span></h2><span class="drill-b">${open.length > 1 ? playAllBtn() : ''}<button class="mini" data-smk="">Close</button></span></div>${playsBody(open, F.cur).html}</section>` : ''}`;
+}
+function openMapShot(k) {
+  ui.search = null; ui.drill = null; ui.pdrill = null; ui.clip = null;
+  ui.smap.sel = k || null; ui.smap.cur = null; ui.playAll = k === 'all';
+  route();
+  const first = k && document.querySelector('[data-panel="map"] .jump[data-end]');
+  if (!first) return;
+  document.querySelector('[data-panel="map"]').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  doJump(first);
+}
+function playerMap(pid, ms) {
+  const F = ui.smap;
+  const rms = ms.map((m) => DB.rm.get(m.id)).filter(Boolean);
+  const games = [...rms].sort((a, b) => `${b.match.date}${b.match.startTime ?? ''}`.localeCompare(`${a.match.date}${a.match.startTime ?? ''}`))
+    .flatMap((rm) => rm.games.map((_, gi) => ({ v: `${rm.match.id}|${gi}`, l: `${fmtShort(rm.match.date)}${rm.games.length > 1 ? ` G${gi + 1}` : ''} vs ${rm.match.teams[other(teamOf(rm.match, pid))].map(firstName).join(' & ')}` })));
+  const g = games.some((x) => x.v === F.game) ? F.game : '';
+  const pick = `<label>Game<select data-sm="game"><option value="">All games (${games.length})</option>${games.map((x) => `<option value="${esc(x.v)}"${x.v === g ? ' selected' : ''}>${x.l}</option>`).join('')}</select></label>`;
+  return shotMapBox(pid, g ? rms.filter((rm) => g.startsWith(`${rm.match.id}|`)) : rms, g ? (rm, gi) => `${rm.match.id}|${gi}` === g : null, pick);
+}
+function matchMap(rm, g, players) {
+  const pid = players.includes(ui.smap.pid) ? ui.smap.pid : players.includes(DB.owner) ? DB.owner : players[0];
+  const pick = `<label>Player<select data-sm="pid">${players.map((q) => `<option value="${esc(q)}"${q === pid ? ' selected' : ''}>${nm(q)}</option>`).join('')}</select></label>`;
+  return shotMapBox(pid, [rm], g == null ? null : (_rm, gi) => gi === g, pick);
+}
 // The same rows for a team and for a player. Each number opens the list of rallies or shots behind it (drill keys in engine/drill.js).
 // Team "Points Won" is points scored; a player's is points won on their own serve.
 const ROWS = [
@@ -687,10 +757,11 @@ function matchView(id) {
     ${searchPanel(`match-${m.id}`, { rms: [rm, ...DB.matches.filter((x) => x.id !== m.id).map((x) => DB.rm.get(x.id)).filter(Boolean)], me: DB.owner, meName: DB.players.get(DB.owner)?.firstName ?? (DB.players.get(DB.owner)?.name ?? '').split(' ')[0], currentMatchId: m.id, currentGame: g, defaultScope: g == null ? { kind: 'match' } : { kind: 'game', game: g } })}
     <div class="grid2">
       <section><h2>Teams</h2>${statTable(teamCols, true)}</section>
-      <section><h2>Video</h2>${ui.drill?.matchId === m.id || ui.search?.page === `match-${m.id}` ? '<div class="video">The video is playing in the list panel.</div>' : vid}</section>
+      <section><h2>Video</h2>${ui.drill?.matchId === m.id || ui.smap.sel || ui.search?.page === `match-${m.id}` ? '<div class="video">The video is playing in the list panel.</div>' : vid}</section>
     </div>
     ${ui.drill?.matchId === m.id ? (ui.drill.key === 'close' ? closePanel(rm, g) : drillPanel(rm, g)) : ''}
     <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Points Won are the points won on their own serve. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
+    <section data-sec="map"><h2>Shot Map</h2>${matchMap(rm, g, players)}</section>
     ${longestRallyBox(rm, g)}
     <section><h2>Rally Progression</h2><p class="lead">${PROG_NOTE} Click any number to see those shots, with the video.</p>
       ${(() => {
@@ -1360,9 +1431,10 @@ function playerGamesTable(pid, ms) {
 
 function playerView(pid) {
   const html = playerViewInner(pid);
-  if (ui.playerTab !== 'games' || !html.includes('<!--tabbody-->')) return html;
+  if (!['games', 'map'].includes(ui.playerTab) || !html.includes('<!--tabbody-->')) return html;
   // Games/Matches tab: same header and filters, then the list of games instead of the stats.
   const ms = playerMatches(pid, ui.playerFilter);
+  if (ui.playerTab === 'map') return `${html.slice(0, html.indexOf('<!--tabbody-->'))}${playerMap(pid, ms)}</div></div>`;
   return `${html.slice(0, html.indexOf('<!--tabbody-->'))}<p class="lead">Every game, newest first. Click a row for the match page.</p>${playerGamesTable(pid, ms)}</div></div>`;
 }
 function playerViewInner(pid) {
@@ -1390,7 +1462,7 @@ function playerViewInner(pid) {
     <div class="teams" style="grid-template-columns:auto"><div class="team"><span class="res">${x.wins}–${x.losses} in games (GW–GL)</span></div></div></div></div>
   <div class="band"><div class="wrap">
     <div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}<label>Setting<select data-pf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>
-    <div class="seg" role="group" aria-label="Player page"><button data-ptab="stats" aria-pressed="${(ui.playerTab ?? 'stats') === 'stats'}">Stats</button><button data-ptab="games" aria-pressed="${ui.playerTab === 'games'}">Games/Matches</button></div>
+    <div class="seg" role="group" aria-label="Player page"><button data-ptab="stats" aria-pressed="${(ui.playerTab ?? 'stats') === 'stats'}">Stats</button><button data-ptab="games" aria-pressed="${ui.playerTab === 'games'}">Games/Matches</button><button data-ptab="map" aria-pressed="${ui.playerTab === 'map'}">Shot Map</button></div>
     <!--tabbody-->
     ${playerResults(pid, ms)}
     <div class="tiles">
@@ -2341,7 +2413,7 @@ function route() {
 }
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#review-')) ui.review = null;
-  ui.game = null; ui.ovEdit = null; ui.bigVid = false; ui.search = null; ui.clip = null; ui.playAll = false; ui.zoom = { z: 1, tx: 0, ty: 0 }; ui.mag = false; ui.magAt = null;
+  ui.game = null; ui.smap = { ...ui.smap, game: '', pid: null, sel: null }; ui.ovEdit = null; ui.bigVid = false; ui.search = null; ui.clip = null; ui.playAll = false; ui.zoom = { z: 1, tx: 0, ty: 0 }; ui.mag = false; ui.magAt = null;
   ui.playerFilter = { partner: '', opponent: '', setting: '' };
   route();
   window.scrollTo(0, 0);
@@ -2425,7 +2497,9 @@ view.addEventListener('click', (ev) => {
   }
   if (ev.target.dataset.pdrillclose) { ui.pdrill = null; ui.clip = null; route(); return; }
   const pt0 = ev.target.closest('[data-ptab]');
-  if (pt0) { ui.playerTab = pt0.dataset.ptab; route(); return; }
+  if (pt0) { ui.playerTab = pt0.dataset.ptab; ui.smap.sel = null; ui.clip = null; ui.playAll = false; route(); return; }
+  const mk = ev.target.closest('[data-smk]');
+  if (mk) { openMapShot(mk.dataset.smk); return; }
   const pp = ev.target.closest('[data-pp]');
   if (pp) { ui.pp[pp.dataset.pp] = pp.dataset.v; route(); return; }
   const pt = ev.target.closest('[data-ptype]');
@@ -2444,7 +2518,7 @@ view.addEventListener('click', (ev) => {
   const ra = ev.target.closest('.review [data-act], .tools [data-act]');
   if (ra && ui.review) { reviewAct(ra); return; }
   const g = ev.target.closest('[data-game]');
-  if (g) { ui.game = g.dataset.game === '' ? null : Number(g.dataset.game); route(); return; }
+  if (g) { ui.smap.sel = null; ui.game = g.dataset.game === '' ? null : Number(g.dataset.game); route(); return; }
   const rp = ev.target.closest('[data-report]');
   if (rp) {
     const act = rp.dataset.report;
@@ -2481,7 +2555,7 @@ function doJump(j, mode) {
     const list = [...document.querySelectorAll('.drill .jump[data-end]')];
     const idx = list.indexOf(j);
     ui.clip = idx >= 0 && j.dataset.end ? { idx, end: Number(j.dataset.end), n: list.length } : null;
-    const PS = j.closest('[data-panel="search"]') ? ui.search : ui.pdrill;
+    const PS = j.closest('[data-panel="search"]') ? ui.search : j.closest('[data-panel="map"]') ? ui.smap : ui.pdrill;
     if (j.dataset.mid && PS) {
       const firstMid = j.closest('.drill')?.querySelector('.jump[data-mid]')?.dataset.mid;
       if (j.dataset.mid !== (PS.cur ?? firstMid)) { PS.cur = j.dataset.mid; route(); }
@@ -2657,7 +2731,7 @@ document.addEventListener('keydown', (ev) => {
   else if (ev.key === '.') vstep(v, 'ff');
   else if (ev.key === ' ' && onPage) { ev.preventDefault(); if (v.paused) v.play().catch(() => {}); else v.pause(); }
 });
-view.addEventListener('keydown', (ev) => { const r = ev.target.closest?.('tr.go'); if (r && ev.key === 'Enter') location.hash = r.dataset.href; });
+view.addEventListener('keydown', (ev) => { const r = ev.target.closest?.('tr.go'); if (r && ev.key === 'Enter') location.hash = r.dataset.href; const mk = ev.target.closest?.('.smap [data-smk]'); if (mk && ev.key === 'Enter') openMapShot(mk.dataset.smk); });
 view.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.dataset.ap && t.type !== 'file' && ui.adminP) ui.adminP.form[t.dataset.ap] = t.value;
@@ -2692,6 +2766,7 @@ view.addEventListener('change', (ev) => {
     if (t.dataset.mf === 'player') { ui.matchFilter.partner = ''; ui.matchFilter.opponent = ''; }
     route();
   }
+  if (t.dataset.sm) { ui.smap[t.dataset.sm] = t.value; ui.smap.sel = null; ui.clip = null; ui.playAll = false; route(); return; }
   if (t.dataset.pf) { ui.playerFilter[t.dataset.pf] = t.value; route(); }
   if (t.dataset.ps && t.dataset.ps !== 'q') { ui.ps[t.dataset.ps] = t.value; route(); }
 });
