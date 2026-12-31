@@ -1,6 +1,6 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf } from './report.js';
-import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords } from './engine/index.js';
+import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, closeCalls, hasLandings } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -500,6 +500,47 @@ function drillPanel(rm, g) {
     <div class="drill-g"><div class="drill-list">${items.map(row).join('') || '<p class="dim">Nothing to show.</p>'}</div>
     <div class="drill-v">${videoBox(m, items.length ? Number(items[0].t ?? items[0].rally.tStart ?? 0) - (items[0].shot > 0 ? 0.5 : 0) : null, 'Video plays here once this match comes from your Google Drive. Pick an item to jump to its moment.')}</div></div></section>`;
 }
+// Close calls: every ball that landed near a line, in or out, next to the video. "Bounce" stops on the frame where it lands,
+// with the magnifier on the spot, to step frame by frame from there.
+const CLOSE_FT = [[0.5, '6 in'], [1, '1 ft'], [2, '2 ft']];
+ui.closeFt = 1;
+function closePanel(rm, g) {
+  const m = rm.match;
+  const items = closeCalls(rm, ui.closeFt, g == null ? null : (gi) => gi === g);
+  const dist = (ft) => (Math.abs(ft) < 0.96 ? `${Math.max(1, Math.round(Math.abs(ft) * 12))} in` : `${Math.abs(ft).toFixed(1)} ft`);
+  const row = (it) => {
+    const { rally: r, derived: d, land } = it; const e = r.ending || {}; const s = r.shots[it.shot - 1];
+    const t = Number(land.t); const lead = 1.5;
+    const what = `${it.shot === 1 ? 'Serve' : it.shot === 2 ? 'Return' : TYPE_FULL[s.type] ?? `Shot ${it.shot}`}${s.hitter ? ` · ${nm(s.hitter)}` : ''}`;
+    const end = it.last ? `Ended the rally: ${(ENDING[e.type] ?? '?').toLowerCase()}${e.player ? ` · ${nm(e.player)}` : ''}${e.missLocation ? ` · ${LOC[e.missLocation]}` : ''}` : 'Played on';
+    return `<div class="dr clc"><button class="jump" data-t="${t}" data-lead="${lead}" data-end="${t + 1.5}">▶ ${mt(Math.max(0, t - lead))}</button>
+      <button class="mini" data-bounce="${t}" data-u="${Number(land.u)}" data-v="${Number(land.v)}" title="Stop where the ball lands, with the magnifier on the spot">Bounce</button>
+      <span><b>${it.off > 0 ? 'Out' : 'In'} by about ${dist(it.off)}</b>, ${it.line}${land.by === 'flight' ? ' <span class="dim">(rough: the bounce wasn\'t seen)</span>' : ''}<br><span class="dim">G${d.gameIndex + 1} R${d.rallyIndex + 1} · ${esc(d.scoreCall)} · ${what} · ${end}</span></span>
+      <a class="mini" href="#review-${esc(m.id)}-g${d.gameIndex + 1}-r${d.rallyIndex + 1}">Fix</a></div>`;
+  };
+  const none = hasLandings(rm) ? 'No balls landed this close to a line.' : 'This match was processed before the app saved where balls land. Use Process again at the top of the page to get its close calls.';
+  return `<section class="drill"><div class="drill-h"><h2>Close calls <span class="dim">(${items.length})</span></h2><span class="drill-b">${items.length ? playAllBtn() : ''}<button class="mini" data-drillclose="1">Close</button></span></div>
+    <div class="clc-top"><span class="seg" role="group" aria-label="Distance from a line">${CLOSE_FT.map(([ft, l]) => `<button data-closeft="${ft}" aria-pressed="${ui.closeFt === ft}">Within ${l}</button>`).join('')}</span>
+    <p class="dim">In and out are the app's estimate, usually good to about a foot, so you make the call. It doesn't find every bounce, mainly the last ball of a rally.</p></div>
+    <div class="drill-g"><div class="drill-list">${items.map(row).join('') || `<p class="dim">${none}</p>`}</div>
+    <div class="drill-v">${videoBox(m, items.length ? Number(items[0].land.t) - 0.5 : null, 'Video plays here once this match comes from your Google Drive. Pick a ball to jump to its bounce.')}</div></div></section>`;
+}
+function showBounce(b) {
+  const v = document.getElementById('vid');
+  if (v?.tagName !== 'VIDEO') { doJump(b.closest('.dr').querySelector('.jump')); return; }
+  const at = Number(b.dataset.bounce);
+  const list = [...document.querySelectorAll('.drill .jump[data-end]')];
+  const j = b.closest('.dr').querySelector('.jump');
+  ui.clip = { idx: list.indexOf(j), end: Number(j.dataset.end), n: list.length };
+  ui.playAll = false; ui.zoom = { z: 1, tx: 0, ty: 0 };
+  ui.mag = true; ui.magAt = { u: Number(b.dataset.u), v: Number(b.dataset.v), pin: true }; // stays there until the mouse is over the video
+  v.pause();
+  if (v.readyState < 1) v.addEventListener('loadedmetadata', () => { v.currentTime = at; }, { once: true });
+  v.currentTime = at;
+  route();
+  const box = v.getBoundingClientRect();
+  if (!ui.bigVid && (box.top < 0 || box.bottom > window.innerHeight)) v.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 // The same rows for a team and for a player. Each number opens the list of rallies or shots behind it (drill keys in engine/drill.js).
 // Team "Points Won" is points scored; a player's is points won on their own serve.
 const ROWS = [
@@ -616,7 +657,7 @@ function matchView(id) {
   };
 
   return `<div class="band board"><div class="wrap">
-    <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''}</div>
+    <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''} <button class="hbtn" data-close="${esc(m.id)}" title="Watch every ball that landed near a line, in or out">Review close calls</button></div>
     <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
       <div class="team">${m.teams[L].map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, L)}${win === L ? '<br><span class="res">Won</span>' : ''}</div>
@@ -633,7 +674,7 @@ function matchView(id) {
       <section><h2>Teams</h2>${statTable(teamCols, true)}</section>
       <section><h2>Video</h2>${ui.drill?.matchId === m.id || ui.search?.page === `match-${m.id}` ? '<div class="video">The video is playing in the list panel.</div>' : vid}</section>
     </div>
-    ${ui.drill?.matchId === m.id ? drillPanel(rm, g) : ''}
+    ${ui.drill?.matchId === m.id ? (ui.drill.key === 'close' ? closePanel(rm, g) : drillPanel(rm, g)) : ''}
     <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Points Won are the points won on their own serve. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
     <section><h2>Rally Progression</h2><p class="lead">${PROG_NOTE} Click any number to see those shots, with the video.</p>
       ${(() => {
@@ -2333,6 +2374,16 @@ view.addEventListener('click', (ev) => {
     document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return;
   }
+  const cl = ev.target.closest('[data-close]');
+  if (cl) {
+    ui.search = null; ui.clip = null; ui.playAll = false; ui.drill = { matchId: cl.dataset.close, key: 'close' };
+    route();
+    document.querySelector('.drill')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  if (ev.target.dataset.closeft) { ui.closeFt = Number(ev.target.dataset.closeft); ui.clip = null; ui.playAll = false; route(); return; }
+  const bn = ev.target.closest('[data-bounce]');
+  if (bn) { showBounce(bn); return; }
   if (ev.target.dataset.drillclose) { ui.drill = null; ui.clip = null; route(); return; }
   const sb = ev.target.closest('[data-sort]');
   if (sb) {
@@ -2453,6 +2504,7 @@ for (const evn of ['timeupdate', 'seeked', 'loadedmetadata']) view.addEventListe
   if (ev.target.id !== 'vid') return;
   if (evn === 'loadedmetadata' && ev.target.playbackRate !== ui.rate) ev.target.playbackRate = ui.rate;
   if (evn === 'timeupdate') { if (ui.playAll) nextClip(ev.target); else skipDeadTime(ev.target); }
+  if (evn === 'seeked' && ui.mag) drawMag();
   syncScrub(ev.target);
   updateOverlay();
 }, true);
@@ -2504,7 +2556,7 @@ view.addEventListener('pointermove', (ev) => {
   const p = ptrs.get(ev.pointerId);
   if (ui.mag && ev.pointerType === 'mouse') {
     const over = ev.target.closest?.('.vstage');
-    if (over && !ev.target.closest('.vov')) moveMag(ev, over); else if (ui.magAt) { ui.magAt = null; drawMag(); }
+    if (over && !ev.target.closest('.vov')) moveMag(ev, over); else if (ui.magAt && !ui.magAt.pin) { ui.magAt = null; drawMag(); }
   }
   if (!p) return;
   const st = document.querySelector('.vstage'); const r = st?.getBoundingClientRect();
@@ -2527,7 +2579,7 @@ const ptrEnd = (ev) => {
     const v = document.querySelector('video#vid'); if (v) { if (v.paused) v.play().catch(() => {}); else v.pause(); }
   }
 };
-view.addEventListener('pointerleave', (ev) => { if (ui.mag && ev.pointerType === 'mouse') { ui.magAt = null; drawMag(); } });
+view.addEventListener('pointerleave', (ev) => { if (ui.mag && ev.pointerType === 'mouse' && !ui.magAt?.pin) { ui.magAt = null; drawMag(); } });
 view.addEventListener('pointerup', ptrEnd); view.addEventListener('pointercancel', ptrEnd);
 view.addEventListener('pointerdown', (ev) => {
   const box = ev.target.closest?.('[data-cc]');

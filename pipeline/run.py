@@ -480,6 +480,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Hit types: read the ball's flight after {n_f} shots", logf)
                 except Exception as e:  # keep the types from the rhythm of the sounds
                     log(f"  reading the ball's flights failed ({type(e).__name__}: {e}); hit types from the sounds alone", logf)
+                try:  # where each shot came down, for "Review close calls" in the app
+                    from . import landing
+                    from .hits import wrists
+                    if locals().get("cam"):
+                        n_l = landing.read(clips, [q["t"] for q in pops], ball.window, va.H, cam, wrists(pops))
+                        log(f"Close calls: found where {n_l} of {sum(len(c['pops']) for c in clips)} shots landed", logf)
+                except Exception as e:  # the app then has no close calls to show
+                    log(f"  finding where the shots landed failed ({type(e).__name__}: {e}); no close calls for this match", logf)
             find_landings(clips, va, vis_src, root, logf, ball)
             if ball is not None:
                 try:  # winner or error: what the ball did after the last hit
