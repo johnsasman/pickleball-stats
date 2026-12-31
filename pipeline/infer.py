@@ -194,7 +194,7 @@ def swap_obs(obs: dict | None) -> dict | None:
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
-        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped") if k in so}} for so in o["shots"]]
+        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped", "ballDist") if k in so}} for so in o["shots"]]
     if o.get("hitSide"):
         o["hitSide"] = [_SW.get(x, x) for x in o["hitSide"]]
     o["flipped"] = not o.get("flipped", False)
@@ -405,6 +405,12 @@ def _slot_names(snap, teams, swapped=None):
 def _hitter(team_pids, shot_obs):
     if not shot_obs:
         return None, 0.0
+    near = sorted((d, pid) for pid, d in (shot_obs.get("ballDist") or {}).items() if pid in team_pids)
+    if near:  # the partner whose hand the ball was at (who.py)
+        d = near[0][0]
+        if len(near) > 1:
+            return near[0][1], round(min(0.95, 0.5 + 0.5 * (near[1][0] - d) / max(near[1][0], 1e-6)), 2)
+        return near[0][1], 0.8 if d < 0.5 else 0.5
     sp = {pid: v for pid, v in shot_obs.get("speeds", {}).items() if pid in team_pids}
     if not sp:
         return None, 0.0
@@ -518,6 +524,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         if so:
             sw = so.get("swapped")
             so = {**so, "speeds": _to_players(so.get("speeds"), snap, teams, sw), "wings": _to_players(so.get("wings"), snap, teams, sw),
+                  "ballDist": _to_players(so.get("ballDist"), snap, teams, sw),
                   "sides": _to_players(so.get("sides"), snap, teams, sw) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams, sw).items()}}
         if k == 1:
             h, c = snap["server"], 0.95

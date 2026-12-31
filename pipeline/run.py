@@ -435,6 +435,13 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                     c["obs"]["hitSide"] = [swing_side(q.get("pose")) for q in c["pops"]]
                 if (i + 1) % 10 == 0 or i + 1 == len(clips):
                     log(f"  video checked for {i + 1}/{len(clips)} clips", logf)
+            if ball is not None:
+                try:  # which partner hit each shot: the one whose hand the ball was at
+                    from . import who
+                    n_w = who.closest(clips, pops, ball.window, va.H, va)
+                    log(f"Which partner hit it: read from the ball and both players' hands on {n_w} of {sum(len(c['pops']) for c in clips)} shots", logf)
+                except Exception as e:  # keep the wrist-speed reading
+                    log(f"  reading which partner hit it failed ({type(e).__name__}: {e}); using the faster wrist", logf)
             find_landings(clips, va, vis_src, root, logf, ball)
             if ball is not None and ball.times:
                 log(f"Ball detector in all: {ball.net_frames} frames read in {round(ball.seconds)} s; {ball.reused} frames reused between steps", logf)
