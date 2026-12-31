@@ -424,6 +424,8 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             from . import touch
                             tmodel = touch.load_model()
                             if tmodel and players10:
+                                clips, twice = touch.one_hit(clips, pops, every, ball.window, va.H, players10, tmodel)
+                                log(f"Took out {len(twice)} sounds that counted one hit twice" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in twice) if twice else ""), logf)
                                 clips, new = touch.add_last(clips, pops, every, ball.window, va.H, players10, tmodel, playing.load_model(), rp.tail_sec, gone)
                                 log(f"Added {len(new)} soft last touches" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in new) if new else ""), logf)
                         except Exception as e:  # keep the last hits as found
