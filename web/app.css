@@ -222,6 +222,8 @@ th.n .sortb{align-items:flex-end}
 @media(max-width:700px){.dr{grid-template-columns:auto auto minmax(0,1fr) auto}.dr>span:nth-of-type(3){display:none}}
 .dr.pd,.drill-g .dr.pd{grid-template-columns:auto auto minmax(0,1fr) auto}
 .dr.pd .num{white-space:nowrap}
+.dr.clc,.drill-g .dr.clc{grid-template-columns:auto auto minmax(0,1fr) auto}
+.clc-top{margin-top:10px}.clc-top .seg{margin:0 0 6px}.clc-top p{margin:0;font-size:13px}
 .dr .jump{margin:0;min-height:32px;padding:3px 10px;font-size:13px}
 .dr .mini{text-decoration:none;min-height:28px;display:inline-flex;align-items:center}
 @media(max-width:900px){.drill-g{grid-template-columns:1fr}.drill-v{order:-1;position:static}}
