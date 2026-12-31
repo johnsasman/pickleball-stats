@@ -1,6 +1,7 @@
 """Shots as 3D flights (pipeline/flight.py): camera, bounce and landing spot, and carrying on a rally that was cut short."""
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 
@@ -117,6 +118,29 @@ class Flight(unittest.TestCase):
         for ball, ends in ((P[:b2], False), (np.vstack([P[:b2 + 1], up]), True)):
             path = {i: (*p, True) for i, p in enumerate(see(ball))}
             self.assertEqual(flight.dead(path, 5.0, H, flight.bounces(path, 5.0, H), 5.0 + SOUND_LAG, 5.0 + len(ball) / 60 + SOUND_LAG), ends)
+
+    def test_hidden_second_bounce_is_seen_from_the_flight(self):
+        P = shot((8, 2, 3), (1, 45, 14), 300)
+        b = int(np.argmax(P[:, 2] < 0.12))
+        P = shot((8, 2, 3), (1, 45, 14), 300, b)
+        b2 = b + 5 + int(np.argmax(P[b + 5:, 2] < 0))  # through the ground: the second bounce
+        for n, ends in ((b2 + 3, False), (b2 + 12, False), (b2 + 45, True)):
+            k = np.arange(1, b2 - 6)  # the ball is lost from sight before it comes down again
+            f = flight.fit(k, see(P[k]), n, CAM)
+            self.assertIsNotNone(f["bounce"])
+            self.assertEqual(flight.twice(f), ends)
+
+    def test_goes_on_past_one_hit_nobody_heard_or_saw(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH[:4])
+        a, b = hits[1] - SOUND_LAG, hits[3] - SOUND_LAG
+        frames = [f for f in frames if not a + 0.15 < f["t"] < b - 0.15]  # the ball is hidden around the third hit
+        pops = [{"t": t, "db": -30.0, "rise": 20.0} for t in (*hits[:2], hits[3])]
+        path = {round((f["t"] - 5) * 60): (*f["c"][0][:2], True) for f in frames}
+        for sure, ends in ((0.96, hits[3]), (0.3, None)):  # the later sound looks like a far-side hit, or like nothing much
+            rows = iter([[.02, .96, .02], [.02, .02, .96], [1 - sure, .01, sure - .01]])
+            with mock.patch.object(flight, "chances", lambda m, r: np.array([next(rows)])), mock.patch.object(flight, "moments", lambda q, *_: q):
+                got = flight.on(hits[:2], pops, path, 5.0, court_map(), CAM, {"sound": None, "silent": None}, hits[3] + 1, lambda a, b: False)
+            self.assertEqual(got and got[-1][0], ends)
 
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)

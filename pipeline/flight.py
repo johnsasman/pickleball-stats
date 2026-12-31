@@ -32,11 +32,13 @@ REACH = 8.0          # seconds followed after a rally's last hit
 TAIL = 3             # the rally's last hits the chain may start from
 MIN_SHOT, MAX_SHOT = 0.35, 2.6
 BEND = 4.0           # a turn in the picture this sharp (pixels a frame, for a player's size nearby) is a moment to check
+UNSEEN = 2.0         # two hits in a row by one side, for a hit between them that was missed, need this much more
 SILENT = 0.7         # a hit nobody heard needs this much more evidence
 STEP = 8.0           # seconds of video looked at after a rally's last hit (4 finds fewer hits)
 LEAD = 1.2           # and this much more, to see the ball leave the last moment
 LOOK = 3.0           # seconds looked at first: when the ball dies in them, the rest is not read
 LIE_FRAMES, LIE_PX, LIE_FT = 30, 2.0, 10.0  # a ball lying at the net: this long, this slow (pixels a frame), this close
+GONE = 0.4           # a flight that is through the ground again this long (seconds) before the next hit bounced twice
 DOWN_UP = 4.0        # a bounce turns the ball from down to up in the picture this sharply (pixels a frame, near side)
 HEARD = (0, 1, 2, 3, 4, 23, 24, 25)  # features() inputs that need a sound (loudness and the players' pose then)
 TURN_FT = 5.0        # the ball coming back this far along the court is a turn
@@ -163,6 +165,15 @@ def fit(k, xy, n: int, cam: dict, step: int = 8) -> dict:
             "bounce": (int(t2[j]), float(P[t2[j], 0]), float(P[t2[j], 1])) if j else None}
 
 
+def twice(f: dict) -> bool:
+    """Whether a flight up to the next hit (from fit()) must have bounced a second time well before it, seen or not:
+    after its bounce it comes down through the ground GONE seconds or more before the end."""
+    if not f["bounce"]:
+        return False
+    z = f["path"][f["bounce"][0] + 4:, 2]
+    return bool((z < 0).any()) and len(z) - int(np.argmax(z < 0)) - 4 >= GONE * 60
+
+
 def turns(path: dict, t0: float, H, a: float, b: float) -> list[float]:
     """Moments between a and b when the followed ball turns back along the court."""
     K = np.array(sorted(path))
@@ -213,7 +224,7 @@ def chain(tail: list[float], after: list[float], seen: list[tuple], cam: dict) -
             if not MIN_SHOT < ts[j] - ts[i] < MAX_SHOT:
                 continue
             f = flight(ts[i], ts[j])
-            if f is None or f["cost"] > FIT:
+            if f is None or f["cost"] > FIT or twice(f):
                 continue
             s, p, q = int(f["speed"] <= 0), f["path"][0], f["path"][round((ts[j] - ts[i]) * 60)]
             if end(s, p[1]) and (q[1] > 21 if s == 0 else q[1] < 23) and -8 < q[0] < 28 and -1 < q[2] < 11:
@@ -388,7 +399,7 @@ def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, mo
             f = fit(k, [z[1:] for z in s], n, cam)
         except np.linalg.LinAlgError:
             return None
-        return f["cost"], f["speed"], f["path"][0], f["path"][min(round((b - a) * 60), n - 1)], len(s) / ((b - a) * 60)
+        return f["cost"], f["speed"], f["path"][0], f["path"][min(round((b - a) * 60), n - 1)], len(s) / ((b - a) * 60), twice(f)
 
     mine = [i for i, t in enumerate(ts) if round(t, 3) in own]
     if not mine:
@@ -402,20 +413,26 @@ def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, mo
     @lru_cache(None)
     def best(i, s):
         b = (0.0, ())
+        looks = lambda j, e: float(np.log(max(P[j][1 + e], .03) / max(P[j][0], .03))) - (SILENT if silent[j] else 0)
         for j in range(i + 1, len(ts)):
+            if ts[j] > last + 0.25 and MAX_SHOT / 2 <= ts[j] - ts[i] < MAX_SHOT + 1 and not silent[j] and looks(j, s) > 0:
+                z = best(j, s)
+                v = z[0] + looks(j, s) - UNSEEN
+                if v > b[0] and not died(ts[i], ts[j]):
+                    b = (v, ((round((ts[i] + ts[j]) / 2, 3), 1 - s), (ts[j], s)) + z[1])
             if ts[j] <= last + 0.25 or not 0.3 < ts[j] - ts[i] < MAX_SHOT:
                 continue
             f = flight(ts[i], ts[j])
             if f is None:
                 continue
-            cost, speed, p, q, share = f
+            cost, speed, p, q, share, gone = f
             over = (p[1] < 24 and q[1] > 20) if speed > 0 else (p[1] > 20 and q[1] < 24)
-            if (speed > 0) != (s == 0) or not over or cost > 3 or share < 0.35 or not -8 < q[0] < 28 or q[2] > 12 or died(ts[i], ts[j]):
+            if (speed > 0) != (s == 0) or not over or cost > 3 or share < 0.35 or not -8 < q[0] < 28 or q[2] > 12 or gone or died(ts[i], ts[j]):
                 continue
             z = best(j, 1 - s)
-            v = z[0] + float(np.log(max(P[j][2 - s], .03) / max(P[j][0], .03)) - np.log1p(cost)) - (SILENT if silent[j] else 0)
+            v = z[0] + looks(j, 1 - s) - float(np.log1p(cost))
             if v > b[0]:
-                b = (v, ((j, 1 - s),) + z[1])
+                b = (v, ((ts[j], 1 - s),) + z[1])
         return b
 
     top, found = 0.0, None
@@ -425,7 +442,7 @@ def on(g: list[float], pops: list[dict], path: dict, t0: float, H, cam: dict, mo
             v, c = best(i, s)
             v -= 1.5 * n + (0 if s == side else 2)
             if v > top:
-                top, found = v, [(ts[i], "AB"[s])] + [(ts[j], "AB"[e]) for j, e in c]
+                top, found = v, [(ts[i], "AB"[s])] + [(t, "AB"[e]) for t, e in c]
     return found
 
 
