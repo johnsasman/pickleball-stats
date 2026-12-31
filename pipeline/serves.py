@@ -409,11 +409,34 @@ def place_missed(match: dict, pops: list[dict], serve_p: dict) -> int:
             if not cand:
                 continue
             q = max(cand, key=lambda q: serve_p.get(q["t"], 0.0))
-            r["shots"][0]["t"] = q["t"]
+            r["shots"][0]["t"], r["placed"] = q["t"], True
             r["tStart"], r["tEnd"] = round(max(0.0, q["t"] - 1.5), 2), round(q["t"] + 1.5, 2)
             used.add(round(q["t"], 3))
             n += 1
     return n
+
+
+def wrong_sides(match: dict) -> list[float]:
+    """A made-up point for the servers that place_missed found no serve for: nobody played it. The serving pair took the
+    sides (and may have called the score) of a point they didn't win (John, Dec 31: IMG_4792 4:24). Takes the point out
+    and marks the next rally "wrongSides": that team, so the players keep their real places from there on. A final score
+    entered in the setup wins over this. Returns the video times of the serves marked."""
+    if (match.get("answerKey") or {}).get("scores"):
+        return []
+    out = []
+    for g in match.get("games", []):
+        keep, team = [], None
+        for r, d in zip(g["rallies"], g["rallies"][1:] + [None]):
+            if team:
+                r["wrongSides"], team = team, None
+                r["review"]["flagged"] = True
+                out.append(round(r["shots"][0]["t"] - 0.06, 2))
+            elif r.get("note") and not r.get("placed") and r["lastGoodShot"] == 1 and keep and d and not d.get("note") and d.get("shots"):
+                team = next(t for t in "AB" if r["shots"][0]["hitter"] in match["teams"][t])
+                continue
+            keep.append(r)
+        g["rallies"] = keep
+    return out
 
 
 ALL_BACK = 15.0  # feet from the net: John (Dec 30): with all four players back and nobody near the kitchen, a lone hit

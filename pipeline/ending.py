@@ -14,12 +14,14 @@ from __future__ import annotations
 import numpy as np
 
 from .court import to_court
-from .flight import bounces
+from .flight import SEEN, bounces
 from .hits import chances
 from .serve import _load
 from .track import SOUND_LAG, ball_path
 
 BEFORE, AFTER = 1.0, 3.0   # seconds of the ball read around the last hit
+DROP_FT = 5.0              # a low point of the ball this far past the net, toward the camera, is a ball that went over
+LANDED_IN = 0.85           # ... and inside the lines the team that hit it won (11 of 12 marked points; 30 of 112 in all)
 SPANS = ((0, 0.5), (0.5, 1), (1, 1.5), (1.5, 2.2), (2.2, 3))
 
 
@@ -36,6 +38,20 @@ def ball_after(path: dict, t0: float, H, last: float, near: bool) -> list[float]
         z = [y for t, y in far if lo <= t < hi]
         row += [float(np.median(z)), max(z), min(z)] if z else [-50.0] * 3
     return [round(float(v), 2) for v in row]
+
+
+def landed_in(path: dict, t0: float, H, last: float) -> bool:
+    """Whether a last hit (sound time) from the far side came down inside the near court. A ball in the air looks farther
+    away than it is, so a low point that looks well on the near side is surely over the net, even after
+    clipping it. The ball has to be really seen on most of the way there."""
+    ks = [k for k in sorted(path) if t0 + k / 60 > last - SOUND_LAG + 0.1]
+    y = np.array([path[k][1] for k in ks])
+    for i in range(6, len(ks) - 5):
+        if t0 + ks[i] / 60 > last - SOUND_LAG + 0.2 and y[i] >= y[i - 5:i + 6].max() and y[i] - min(y[max(0, i - 12)], y[min(len(y) - 1, i + 12)]) > 6:
+            x, d = to_court(H, path[ks[i]][0], path[ks[i]][1])
+            if d < 22 - DROP_FT:  # the first one counts
+                return bool(d > 0 and -1 < x < 21 and np.mean([path[k][2] for k in ks[:i + 1]]) >= SEEN)
+    return False
 
 
 def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None = None) -> int:
@@ -58,6 +74,8 @@ def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None =
         if model:
             times = [q["t"] for q in c["pops"]]
             p = np.clip(chances(model, np.array([inputs(after[t], times) for t in "AB"]))[:, 0], 0.03, 0.97)
+            if landed_in(path, t0, H, last):
+                p[1] = max(p[1], LANDED_IN)
             c["obs"]["won"] = {t: round(float(v), 3) for t, v in zip("AB", p)}
         n += 1
     return n

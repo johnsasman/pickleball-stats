@@ -500,10 +500,16 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             log(f"Telling partners apart by appearance: {label_looks(clips)}", logf)
         match, summary = infer_match(clips, setup, ip)
         try:
-            from .serves import place_missed
-            n_pl = place_missed(match, pops, locals().get("serve_p") or {})
+            from .serves import place_missed, wrong_sides
+            serve_p = locals().get("serve_p") or {}
+            n_pl = place_missed(match, pops, serve_p)
             if n_pl:
                 log(f"Placed {n_pl} rallies the audio missed at the likeliest serve sound before them", logf)
+            off = wrong_sides(match) if serve_p else []  # without serve chances nothing says a point wasn't played
+            if off:
+                summary["missedRallies"] -= len(off)
+                summary["rallies"] -= len(off)
+                log("Served from the wrong side, no extra point counted: " + ", ".join(f"{t:.2f}" for t in off), logf)
         except Exception as e:
             log(f"  placing missed rallies failed ({type(e).__name__}: {e})", logf)
         match["video"] = {**(setup.get("video") or {}), "fileName": os.path.basename(video), "playback": f"{mid}.mp4", "fps": video_fps(proxy)}
