@@ -1311,11 +1311,11 @@ function playerViewInner(pid) {
   const mates = new Set(); const opps = new Set();
   for (const m of all) { const t = teamOf(m, pid); m.teams[t].forEach((q) => q !== pid && mates.add(q)); m.teams[other(t)].forEach((q) => opps.add(q)); }
   const sel = (key, label, ids) => `<label>${label}<select data-pf="${key}"><option value="">Any</option>${[...ids].map((q) => `<option value="${esc(q)}"${f[key] === q ? ' selected' : ''}>${nm(q)}</option>`).join('')}</select></label>`;
-  const splitRows = (ids, key) => [...ids].map((q) => {
-    const y = summary(pid, playerMatches(pid, { [key]: q }));
-    return { q, y };
-  }).sort((a, b) => b.y.games - a.y.games).map(({ q, y }) => tr([plink(q), n(y.games), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.servingRallyWinRate)), n(pct(y.s.rates.receivingRallyWinRate)), n(per(y.s.endings.errorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
-  const splitHead = ['', N('G'), N('GW-GL'), N('Rallies Won %'), N('Pts Won On Serve %'), N('Return Rallies Won %'), N('E/G'), N('W/G')];
+  // Same columns as Overall Results, one row per partner or opponent: most games first, then most wins, then name.
+  const splitTable = (ids, key) => gtable(pageColumns('results'), [...ids].map((q) => ({
+    q, x: playerPages(playerMatches(pid, { [key]: q }).map((m) => DB.rm.get(m.id)).filter(Boolean))[pid] ?? emptyPage(),
+  })).sort((a, b) => b.x.games - a.x.games || b.x.gameWins - a.x.gameWins || nm(a.q).localeCompare(nm(b.q)))
+    .map(({ q, x }) => ({ label: plink(q), x })), { first: 'Player' });
   if (!s) return `<div class="band board"><div class="wrap"><h1>${nm(pid)}</h1></div></div><div class="band wrap"><div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}</div><p class="empty">No matches fit these filters.</p></div>`;
   const tb = s.thirdShot.byType;
   const locMax = Math.max(1, ...MISS_LOCATIONS.map((l) => s.endings.missesByLocation[l]));
@@ -1335,8 +1335,8 @@ function playerViewInner(pid) {
       <div class="tile"><div class="num">${per(s.endings.errorTotal, x.games)}</div><div class="lab">E/G</div></div>
       <div class="tile"><div class="num">${per(s.endings.winners, x.games)}</div><div class="lab">W/G</div></div>
     </div>
-    <section><h2>With Each Partner</h2>${table(splitHead, splitRows(mates, 'partner'), 'stack')}</section>
-    <section><h2>Against Each Opponent</h2>${table(splitHead, splitRows(opps, 'opponent'), 'stack')}</section>
+    <section data-sec="partners"><h2>With Each Partner</h2>${splitTable(mates, 'partner')}</section>
+    <section data-sec="opponents"><h2>Against Each Opponent</h2>${splitTable(opps, 'opponent')}</section>
     <section><h2>Search ${nm(pid)}'s Plays</h2>${searchBox(`player-${pid}`, `"My" and "me" mean ${DB.players.get(pid)?.firstName ?? nm(pid)} here. Searches all games that fit the filters above unless you say "this game" (the latest).`)}
     ${searchPanel(`player-${pid}`, { rms: [...ms].sort((a, b) => `${b.date}${b.startTime ?? ''}`.localeCompare(`${a.date}${a.startTime ?? ''}`)).map((x) => DB.rm.get(x.id)).filter(Boolean), me: pid, meName: DB.players.get(pid)?.firstName ?? null, currentMatchId: null, currentGame: null, defaultScope: { kind: 'all' } })}</section>
     ${playerStatSections(pid, ms)}
