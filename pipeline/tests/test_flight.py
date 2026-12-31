@@ -166,6 +166,17 @@ class Flight(unittest.TestCase):
         self.assertLess(sure[ts > last + 2].mean(), -0.3)
         self.assertLess(abs(flight.playing.end(ts, sure) - last), 2)
 
+    def test_puts_back_a_hit_between_two_of_one_side(self):
+        far = [((8, 14, 3), (2, 18, 20), 72), ((9, 31, 3), (1, -18, 20), 72)]  # a soft shot over and one back
+        hits, frames = self.rally([*far, self.BACK_AND_FORTH[2]])
+        pops = [{"t": t, "db": -30.0, "rise": 20.0, "side": "A"} for t in (hits[0], hits[2])]
+        clips, n = flight.between([{"pops": pops}], pops, frames, court_map(), CAM)
+        self.assertEqual((n, [p["side"] for p in clips[0]["pops"]]), (1, ["A", "B", "A"]))
+        self.assertLess(abs(clips[0]["pops"][1]["t"] - hits[1]), 0.2)
+        hits, frames = self.rally([((8, 2, 3), (1, 30, 26), 96), self.BACK_AND_FORTH[1]])  # one lob: nobody hit it on the way
+        pops = [{**p, "t": t} for p, t in zip(pops, hits)]
+        self.assertEqual(flight.between([{"pops": pops}], pops, frames, court_map(), CAM)[1], 0)
+
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
         heard = [f for f in frames if f["t"] < hits[1] + 0.8]  # nothing was read after the last sound's window
