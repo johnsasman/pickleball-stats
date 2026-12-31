@@ -429,9 +429,12 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             logf.close()
             raise RuntimeError("No rallies found in the sounds. Nothing was written and the video stays in the Inbox.")
         if not args.no_vision:
-            from .serve import swing_side
+            from .serve import receiver, swing_side
             for i, c in enumerate(clips):
                 c["obs"] = va.analyze_rally(c)
+                deep = receiver(c["pops"][0].get("pose")) if c["obs"] and c["pops"] else None
+                if deep:
+                    c["obs"]["receiver"] = deep
                 if all(q.get("side") for q in c["pops"]):  # who hit each shot, from the followed ball
                     c["obs"]["hitSide"], c["obs"]["hitSideFrom"] = [q["side"] for q in c["pops"]], "ball"
                 elif any(q.get("pose") for q in c["pops"]):
