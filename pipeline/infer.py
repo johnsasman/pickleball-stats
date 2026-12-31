@@ -126,12 +126,13 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
 
 
 def landing_lp(obs: dict | None, snap: dict, n_pops: int, winner: str, p: InferParams) -> float:
-    """Log-probability of the rally's winner given where the last shot ended (0.5 each way without a reading)."""
-    land = (obs or {}).get("landing")
-    if not land or winner not in ("servers", "receivers") or n_pops < 1:
+    """Log-probability of the rally's winner given what the ball did after the last hit (ending.py), or else where that
+    shot landed (0.5 each way without a reading)."""
+    land, won = (obs or {}).get("landing"), (obs or {}).get("won")
+    if not (land or won) or winner not in ("servers", "receivers") or n_pops < 1:
         return _log(0.5)
     last_team = shot_teams(obs, snap, n_pops, p)[-1]
-    q = {"in": p.q_land_in, "out": p.q_land_out, "none": p.q_land_none}.get((land.get(last_team) or {}).get("result"))
+    q = won.get(last_team) if won else {"in": p.q_land_in, "out": p.q_land_out, "none": p.q_land_none}.get((land.get(last_team) or {}).get("result"))
     if q is None:
         return _log(0.5)
     last_won = (winner == "servers") == (last_team == snap["servingTeam"])
@@ -194,7 +195,7 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf", "landing", "after"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "won"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):

@@ -5,6 +5,9 @@ hit went to, which fails when the loser got a paddle on a great shot (a forced w
 loser's last touch. Here the ball after the last hit is read: how far it got, where and when it bounced. The check
 (models/ending_check.json, tools/train_ending.py) is learned from John's marked points; decide() changes how the point
 ended, never who won it.
+
+The same reading also says how likely the team that hit last won the point (models/last_won_check.json). The scoring
+weighs that against who serves next (infer.landing_lp).
 """
 from __future__ import annotations
 
@@ -37,8 +40,9 @@ def ball_after(path: dict, t0: float, H, last: float, near: bool) -> list[float]
 
 def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None = None) -> int:
     """Saves clip["obs"]["after"] = {"A"|"B": the ball after the last hit, if that team hit it}.
+    Also clip["obs"]["won"] = {"A"|"B": the chance that team won the point if it hit last}.
     frames(a, b) gives the ball detector's frames of a stretch. Returns how many rallies could be read."""
-    n = 0
+    n, model = 0, _load("last_won_check.json")
     for i, c in enumerate(clips):
         if not c.get("pops"):
             continue
@@ -48,15 +52,21 @@ def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None =
         path, t0 = ball_path(fr, H, sounds, last - BEFORE, stop, reach) if len(fr) >= 20 else ({}, 0)
         if len(path) < 40:
             continue
-        c["obs"] = {**(c.get("obs") or {}), "after": {"A": [1.0, *ball_after(path, t0, H, last, True)],  # team A is on the camera
-                                                     "B": [0.0, *ball_after(path, t0, H, last, False)]}}  # side (swapped later)
+        after = {"A": [1.0, *ball_after(path, t0, H, last, True)],  # team A is on the camera side (swapped later)
+                 "B": [0.0, *ball_after(path, t0, H, last, False)]}
+        c["obs"] = {**(c.get("obs") or {}), "after": after}
+        if model:
+            times = [q["t"] for q in c["pops"]]
+            p = np.clip(chances(model, np.array([inputs(after[t], times) for t in "AB"]))[:, 0], 0.03, 0.97)
+            c["obs"]["won"] = {t: round(float(v), 3) for t, v in zip("AB", p)}
         n += 1
     return n
 
 
-def inputs(after: list[float], times: list[float], by_winner: bool) -> list[float]:
-    """The check's inputs: the side of the last hit and the ball after it, and what the app knows of the rally."""
-    return [*after, times[-1] - times[-2] if len(times) > 1 else 9.0, len(times), float(by_winner)]
+def inputs(after: list[float], times: list[float], *more: float) -> list[float]:
+    """A check's inputs: the side of the last hit and the ball after it, and the rally's last gap and number of hits.
+    The winner-or-error check also gets whether the last recorded hit is by the team that won."""
+    return [*after, times[-1] - times[-2] if len(times) > 1 else 9.0, len(times), *map(float, more)]
 
 
 def load_model() -> dict | None:

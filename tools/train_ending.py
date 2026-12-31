@@ -1,7 +1,8 @@
-"""Train the winner-or-error check (pipeline/models/ending_check.json).
+"""Train a check on the ball after the last hit (pipeline/ending.py): winner or error (models/ending_check.json), or did
+the team that hit last win the point (models/last_won_check.json).
 
 usage: python tools/train_ending.py OUT.json INPUTS.json
-INPUTS.json: {game: [[inputs from pipeline.ending.inputs, 1 if John marked a winner else 0], ...]}.
+INPUTS.json: {game: [[inputs from pipeline.ending.inputs, 1 if John marked a winner (or: the last hitter's team won) else 0], ...]}.
 Prints how many are right with each game held out first. Needs scikit-learn (training only).
 """
 import json
@@ -27,6 +28,6 @@ if __name__ == "__main__":
     F = json.load(open(sys.argv[2]))
     for g in sorted(F):
         p = fit([r for h in F if h != g for r in F[h]]).predict(np.array([x for x, _ in F[g]], float))
-        print(g, "held out:", int(sum(p == [y for _, y in F[g]])), "of", len(p), "right; as the app had it:", sum(int(x[-1]) == y for x, y in F[g]))
+        print(g, "held out:", int(sum(p == [y for _, y in F[g]])), "of", len(p), "right")
     json.dump(train([r for g in sorted(F) for r in F[g]]), open(sys.argv[1], "w"), separators=(",", ":"))
     print("saved", sys.argv[1])
