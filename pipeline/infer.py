@@ -36,6 +36,7 @@ class InferParams:
     q_right: float = 0.80         # how often it gets who stands on the right
     q_server_side: float = 0.6   # how far to trust which side the server seems to stand on (0.85 until Dec 26: it made up unseen points; 0.6: winners 206 vs 204 offline)
     q_receiver: float = 0.9      # the same from who of the receivers is deep at the serve (serve.receiver)
+    q_served: float = 0.9        # the same from whose hand the ball was at when it was served (225 right, 4 wrong of 245; replaces q_server_side)
     beam: int = 1500
     drop_min_gap: float = 1.25    # shot 3 to shot 4 longer than this: drop
     drive_max_gap: float = 0.90   # shorter than this: drive
@@ -65,6 +66,17 @@ def _log(x):
     return math.log(max(x, 1e-9))
 
 
+def served_from(obs: dict | None) -> dict:
+    """{team: the side ("right" / "left") of its player whose hand the ball was closer to at the serve}, from who.py."""
+    first = ((obs or {}).get("shots") or [None])[0] or {}
+    out = {}
+    for t in "AB":
+        d = sorted((v, k.split(":")[1]) for k, v in (first.get("ballDist") or {}).items() if k.startswith(t + ":") and v is not None)
+        if len(d) == 2:
+            out[t] = d[0][1]
+    return out
+
+
 def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float:
     """Log-likelihood ratio of the video's reading of a rally's serve, given the true serve situation."""
     if not obs:
@@ -74,8 +86,10 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
     if t:
         q = min(max(obs.get("servingTeamConf", 0.7), 0.5), 0.97)
         lr += _log(q / 0.5) if t == snap["servingTeam"] else _log((1 - q) / 0.5)
-    side = obs.get("serverSide")
-    if side:
+    side, hand = obs.get("serverSide"), (obs["served"] if "served" in obs else served_from(obs)).get(snap["servingTeam"])
+    if hand:
+        lr += _log(p.q_served / 0.5) if hand == snap["serverSide"] else _log((1 - p.q_served) / 0.5)
+    elif side:
         lr += _log(p.q_server_side / 0.5) if side == snap["serverSide"] else _log((1 - p.q_server_side) / 0.5)
     deep = (obs.get("receiver") or {}).get(snap["receivingTeam"])  # the receiver stands diagonally across from the server
     if deep:
@@ -306,6 +320,7 @@ def decode_scored(clips: list[dict], setup: dict, p: InferParams | None = None) 
     for clip in clips:
         obs = clip.get("obs")
         obs_sw = swap_obs(obs) if rule else None  # how the reading looks if the teams have changed ends
+        obs, obs_sw = ({**o, "served": served_from(o)} if o else o for o in (obs, obs_sw))
         new = {}
         seen = bool(obs and (obs.get("servingTeam") or obs.get("server") or obs.get("serverSide") or obs.get("call")))
         # A clip where the video saw no serve set-up is as likely noise as a rally.
