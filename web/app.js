@@ -1,10 +1,10 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { gameReportPdf } from './report.js';
-import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS } from './engine/index.js';
+import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
-const DB = { owner: null, players: new Map(), matches: [], pending: [], courts: [], rm: new Map(), sample: false, backend: null, error: null };
+const DB = { owner: null, players: new Map(), merged: [], matches: [], pending: [], courts: [], rm: new Map(), sample: false, backend: null, error: null };
 const ui = { game: null, playerFilter: { partner: '', opponent: '', setting: '' }, matchFilter: {} };
 
 // ---------- helpers ----------
@@ -59,16 +59,21 @@ function seedCourts() {
   }
   return [...seen.values()];
 }
+// Every player record, as saved to the player file.
+const playerFile = () => [...DB.players.values(), ...DB.merged];
+const playerIds = () => playerFile().map((p) => p.id);
 async function load() {
   DB.error = null;
   DB.backend = driveAuth.hasToken() ? driveBackend() : sampleBackend();
   const d = await DB.backend.loadAll();
-  DB.owner = d.owner;
   DB.sample = d.sample;
-  DB.players = new Map(d.players.map((p) => [p.id, withNames(p)]));
-  DB.pending = d.pending;
+  DB.players = new Map(d.players.filter((p) => !p.mergedInto).map((p) => [p.id, withNames(p)]));
+  DB.merged = d.players.filter((p) => p.mergedInto); // duplicates merged into someone else: hidden, but their ids still count
+  const map = mergeMap(DB.merged);
+  DB.owner = map.get(d.owner) ?? d.owner;
+  DB.pending = d.pending.map((m) => applyMerges(m, map));
   DB.inbox = d.inbox ?? [];
-  DB.matches = d.matches.sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
+  DB.matches = d.matches.map((m) => applyMerges(m, map)).sort((a, b) => (`${a.date} ${a.startTime ?? ''}` < `${b.date} ${b.startTime ?? ''}` ? 1 : -1));
   DB.courts = d.courts ?? seedCourts();
   DB.deleted = d.deleted ?? [];
   DB.model = d.model ?? null;
@@ -121,11 +126,11 @@ async function saveOwner() {
   if (!id) {
     const name = document.getElementById('ownerName').value.trim();
     if (!name) return;
-    const ids = [...DB.players.keys()];
+    const ids = playerIds();
     const max = Math.max(0, ...ids.map((x) => Number(String(x).slice(1)) || 0));
     id = `P${String(max + 1).padStart(4, '0')}`;
     DB.players.set(id, { id, name, nicknames: [], hand: document.getElementById('ownerHand').value, dateAdded: todayIso(), active: true });
-    await DB.backend.savePlayers([...DB.players.values()]);
+    await DB.backend.savePlayers(playerFile());
   }
   DB.owner = id;
   await DB.backend.saveConfig({ ownerId: id });
@@ -661,6 +666,77 @@ function deleteMatch(id) {
   persist(DB.backend.saveDeleted(DB.deleted));
   if (wasPending) persist(DB.backend.savePending(DB.pending));
   location.hash = '#matches';
+  route();
+}
+// Why a player can't be deleted, or null when they can. Matches, played or waiting for processing, hold player ids,
+// so removing someone who is in one would break its stats.
+function playerInUse(pid) {
+  if (DB.matches.some((m) => teamOf(m, pid))) return 'match';
+  if (DB.pending.some((m) => teamOf(m, pid))) return 'pending';
+  return pid === DB.owner ? 'owner' : null;
+}
+function deletePlayer(pid) {
+  ui.confirmDel = null;
+  const p = DB.players.get(pid);
+  if (!p || playerInUse(pid)) { route(); return; }
+  const merged = DB.merged;
+  const map = mergeMap(merged);
+  DB.players.delete(pid);
+  DB.merged = merged.filter((q) => map.get(q.id) !== pid); // duplicates merged into them go too
+  replaceInForms(pid, '');
+  persist(DB.backend.savePlayers(playerFile()), () => { DB.players.set(pid, p); DB.merged = merged; }); // not saved: put them back
+  route();
+}
+// A player is gone from the list: swap them for `to` ('' for nobody) in a half-filled match form and the filters.
+function replaceInForms(pid, to) {
+  const S = ui.setup;
+  if (S) {
+    const use = [...S.slots.A, ...S.slots.B].includes(to) ? '' : to;
+    for (const t of ['A', 'B']) S.slots[t] = S.slots[t].map((q) => (q === pid ? use : q));
+    if (S.firstServer === pid) S.firstServer = use;
+    if (S.receiverRight === pid) S.receiverRight = use;
+    if (use && S.shirts[pid]) S.shirts[use] = S.shirts[pid];
+    delete S.shirts[pid];
+    S.dupes = (S.dupes ?? []).filter((q) => q.id !== pid);
+  }
+  const A = ui.adminP;
+  if (A) {
+    if (A.editing === pid) A.editing = null;
+    if (A.merge?.from === pid) A.merge = null;
+    else if (A.merge?.to === pid) A.merge.to = '';
+    A.dupes = A.dupes.filter((q) => q.id !== pid);
+  }
+  for (const f of [ui.matchFilter, ui.playerFilter]) for (const k of ['player', 'partner', 'opponent']) if (f[k] === pid) f[k] = to;
+}
+// Move a duplicate's matches to the player who is kept. Only the player file is written (see engine/players.js), and
+// nothing changes on screen until that save has worked.
+async function mergePlayers(from, to) {
+  const A = ui.adminP;
+  if (A.merge.busy || matchesWithBoth([...DB.matches, ...DB.pending], from, to).length) return;
+  const fromName = DB.players.get(from).name;
+  const moved = DB.matches.filter((m) => teamOf(m, from)).length;
+  A.merge.busy = true;
+  route();
+  try {
+    const next = mergeRecords(playerFile(), from, to);
+    await DB.backend.savePlayers(next);
+    DB.players = new Map(next.filter((p) => !p.mergedInto).map((p) => [p.id, p]));
+    DB.merged = next.filter((p) => p.mergedInto);
+  } catch (e) {
+    A.merge.busy = false;
+    DB.error = `Not merged: ${e.message}`;
+    route();
+    return;
+  }
+  const map = mergeMap(DB.merged);
+  DB.owner = map.get(DB.owner) ?? DB.owner;
+  DB.pending = DB.pending.map((m) => applyMerges(m, map));
+  DB.matches = DB.matches.map((m) => (teamOf(m, from) ? applyMerges(m, map) : m));
+  for (const m of DB.matches) if (teamOf(m, to)) { const rm = replayMatch(m); rm.issues = validateMatch(rm); DB.rm.set(m.id, rm); }
+  replaceInForms(from, to);
+  Object.assign(ui, { review: null, drill: null, pdrill: null, search: null, clip: null }); // these hold the old ids
+  A.merge = null;
+  A.note = `Merged ${fromName} into ${DB.players.get(to).name}. ${moved} match${moved === 1 ? '' : 'es'} moved.`;
   route();
 }
 
@@ -1592,7 +1668,8 @@ function reviewAct(btn) {
       .catch(() => { document.getElementById('copyNote').textContent = ' This browser blocked copying.'; });
     return;
   } else if (act === 'discard') {
-    DB.backend.dropCorrection(m.id).then((fresh) => {
+    DB.backend.dropCorrection(m.id).then((raw) => {
+      const fresh = applyMerges(raw, mergeMap(DB.merged));
       DB.matches[DB.matches.findIndex((q) => q.id === m.id)] = fresh;
       refresh(fresh);
       ui.review = null;
@@ -1899,9 +1976,9 @@ function addPlayer(force) {
   if (!firstName) { S.dupes = []; S.errors = ['Give the new player a first name.']; return; }
   S.dupes = force ? [] : similarPlayers(`${firstName} ${lastName}`.trim());
   if (S.dupes.length) return;
-  const p = withNames({ id: nextId('P', DB.players.keys()), firstName, lastName, nicknames: S.newP.nicknames.split(',').map((x) => x.trim()).filter(Boolean), hand: S.newP.hand, dateAdded: todayIso(), active: true });
+  const p = withNames({ id: nextId('P', playerIds()), firstName, lastName, nicknames: S.newP.nicknames.split(',').map((x) => x.trim()).filter(Boolean), hand: S.newP.hand, dateAdded: todayIso(), active: true });
   DB.players.set(p.id, p);
-  persist(DB.backend.savePlayers([...DB.players.values()]));
+  persist(DB.backend.savePlayers(playerFile()));
   usePlayer(p.id);
 }
 function usePlayer(pid) {
@@ -2016,6 +2093,21 @@ function learningSection() {
     <h3 style="margin-top:18px">Settings</h3><p class="lead">Each setting moves from its default only as far as the evidence supports.</p>${table(['Setting', N('Default'), N('Now')], set)}</section>`;
 }
 
+// Pick who the duplicate really is, see what will move, then merge.
+function mergeForm(A) {
+  const G = A.merge;
+  const p = G && DB.players.get(G.from);
+  if (!p) return '';
+  const all = [...DB.matches, ...DB.pending];
+  const others = [...DB.players.values()].filter((q) => q.id !== p.id).sort((a, b) => a.name.localeCompare(b.name));
+  const k = DB.matches.filter((m) => teamOf(m, p.id)).length;
+  const w = DB.pending.filter((m) => teamOf(m, p.id) && !DB.matches.some((x) => x.id === m.id)).length;
+  const what = [k ? `${k} match${k === 1 ? '' : 'es'}` : '', w ? `${w} waiting for processing` : ''].filter(Boolean).join(' and ');
+  return `<section class="newp" id="mergeBox"><h3>Merge ${esc(p.name)} into another player</h3>
+    <div class="row"><label class="wide">Player to keep<select data-mergeto="1"${G.busy ? ' disabled' : ''}><option value="">Choose</option>${others.map((q) => { const both = matchesWithBoth(all, p.id, q.id).length > 0; return `<option value="${esc(q.id)}"${G.to === q.id ? ' selected' : ''}${both ? ' disabled' : ''}>${esc(q.name)}${both ? ' (in a match together)' : ''}</option>`; }).join('')}</select></label></div>
+    ${G.to ? `<p>${what ? `${what} will move from ${esc(p.name)} to <b>${nm(G.to)}</b>, with all their stats.` : `${esc(p.name)} has no matches to move.`} ${esc(p.name)} then leaves the player list. The app can't undo a merge.</p>` : ''}
+    <p><button class="primary" data-aa="domerge"${G.to && !G.busy ? '' : ' disabled'}>${G.busy ? 'Merging…' : 'Merge players'}</button> <button class="mini" data-aa="cancelmerge"${G.busy ? ' disabled' : ''}>Cancel</button></p></section>`;
+}
 function adminPlayersView() {
   const A = (ui.adminP ??= { editing: null, form: blankPlayerForm(), dupes: [], errors: [] });
   const count = (pid) => DB.matches.filter((m) => teamOf(m, pid)).length;
@@ -2035,8 +2127,10 @@ function adminPlayersView() {
     ${A.errors.map((e) => `<p class="flag">${esc(e)}</p>`).join('')}
     <p><button class="primary" data-aa="save">Save player</button> <button class="mini" data-aa="cancel">Cancel</button></p></section>` : '<p><button class="primary" data-aa="new">Add a player</button></p>';
   return `<div class="band board"><div class="wrap"><h1>Players</h1></div></div><div class="band"><div class="wrap">${adminTabs('admin-players')}${form}
+    ${A.note ? `<p class="flag" role="status">${esc(A.note)}</p>` : ''}${mergeForm(A)}
+    <p class="lead">You can delete a player who isn't in any match. If someone is in the list twice, use Merge to move the duplicate's matches to the right player.</p>
     ${table(['', 'Name', 'Gender', N('Born'), 'Plays', N('Matches'), ''], list.map((p) => tr([photo(p.id), `${plink(p.id)}${p.nicknames?.length ? `<br><span class="dim">${esc(p.nicknames.join(', '))}</span>` : ''}`,
-      esc(GENDERS.find(([v]) => v === (p.gender ?? ''))?.[1] ?? ''), n(esc(p.birthYear ?? '')), esc(p.hand === 'left' ? 'Left' : 'Right'), n(count(p.id)), `<button class="mini" data-aa="edit" data-v="${esc(p.id)}">Edit</button>`])), 'stack')}
+      esc(GENDERS.find(([v]) => v === (p.gender ?? ''))?.[1] ?? ''), n(esc(p.birthYear ?? '')), esc(p.hand === 'left' ? 'Left' : 'Right'), n(count(p.id)), `<button class="mini" data-aa="edit" data-v="${esc(p.id)}">Edit</button> ${DB.players.size > 1 ? `<button class="mini" data-aa="merge" data-v="${esc(p.id)}">Merge</button> ` : ''}${{ match: '', pending: '<span class="dim">In a match waiting for processing</span>', owner: '<span class="dim">You</span>' }[playerInUse(p.id)] ?? delControl(p.id, 'player')}`])), 'stack')}
   </div></div>`;
 }
 
@@ -2060,6 +2154,12 @@ function shrinkImage(file) {
 function adminPlayerAct(b) {
   const A = ui.adminP;
   const a = b.dataset.aa;
+  A.note = '';
+  ui.confirmDel = null;
+  if (a === 'domerge') { mergePlayers(A.merge.from, A.merge.to); return; }
+  if (A.merge?.busy) return;
+  if (a !== 'merge') A.merge = null;
+  if (a === 'merge') { A.merge = { from: b.dataset.v, to: '' }; A.editing = null; route(); document.getElementById('mergeBox')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
   if (a === 'new') { A.editing = 'new'; A.form = blankPlayerForm(); A.dupes = []; A.errors = []; }
   else if (a === 'edit') {
     const p = DB.players.get(b.dataset.v);
@@ -2077,13 +2177,13 @@ function adminPlayerAct(b) {
     const fields = { firstName: F.firstName.trim(), lastName: F.lastName.trim(), nicknames: F.nicknames.split(',').map((x) => x.trim()).filter(Boolean), gender: F.gender || null, birthYear: by, hand: F.hand, photo: F.photo };
     if (A.editing === 'new') {
       if (a === 'save') { A.dupes = similarPlayers(`${fields.firstName} ${fields.lastName}`.trim()); if (A.dupes.length) { route(); return; } }
-      const p = withNames({ id: nextId('P', DB.players.keys()), ...fields, dateAdded: todayIso(), active: true });
+      const p = withNames({ id: nextId('P', playerIds()), ...fields, dateAdded: todayIso(), active: true });
       DB.players.set(p.id, p);
     } else {
       DB.players.set(A.editing, withNames({ ...DB.players.get(A.editing), ...fields }));
     }
     A.editing = null; A.dupes = [];
-    persist(DB.backend.savePlayers([...DB.players.values()]));
+    persist(DB.backend.savePlayers(playerFile()));
   }
   route();
 }
@@ -2217,7 +2317,7 @@ view.addEventListener('click', (ev) => {
   if (ev.target.dataset.clearmf) { ui.matchFilter = {}; route(); return; }
   if (ev.target.dataset.del) { ev.stopPropagation(); ui.confirmDel = ev.target.dataset.del; route(); return; }
   if (ev.target.dataset.delno) { ui.confirmDel = null; route(); return; }
-  if (ev.target.dataset.delyes) { deleteMatch(ev.target.dataset.delyes); return; }
+  if (ev.target.dataset.delyes) { const id = ev.target.dataset.delyes; if (DB.players.has(id)) deletePlayer(id); else deleteMatch(id); return; }
   const dn = ev.target.closest('[data-drill]');
   if (dn) {
     const id = dn.dataset.mid;
@@ -2512,6 +2612,7 @@ view.addEventListener('change', (ev) => {
     shrinkImage(t.files[0]).then((url) => { ui.adminP.form.photo = url; route(); }).catch((e) => { ui.adminP.errors = [e.message]; route(); });
     return;
   }
+  if (t.dataset.mergeto && ui.adminP?.merge) { ui.adminP.merge.to = t.value; route(); return; }
   if (t.dataset.mf) {
     ui.matchFilter[t.dataset.mf] = t.value;
     if (t.dataset.mf === 'player') { ui.matchFilter.partner = ''; ui.matchFilter.opponent = ''; }

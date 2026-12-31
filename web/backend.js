@@ -25,7 +25,8 @@ export function sampleBackend() {
     kind: 'sample',
     async loadAll() {
       const idx = await get('data/index.json');
-      const players = await get('data/players.json');
+      const cut = local.get('pbs-players-deleted', []);
+      const players = (await get('data/players.json')).filter((p) => !cut.includes(p.id));
       for (const p of local.get('pbs-players-added', [])) { const i = players.findIndex((q) => q.id === p.id); if (i >= 0) players[i] = p; else players.push(p); }
       const deleted = local.get('pbs-deleted', []);
       const matches = (await Promise.all(idx.matches.filter((id) => !deleted.includes(id)).map((id) => get(`data/${id}.json`)))).map((m) => local.get(`pbs-match-${m.id}`, null) ?? m);
@@ -34,6 +35,9 @@ export function sampleBackend() {
     async savePlayers(players) {
       // Sample mode keeps every player record (including edits to the sample players) in this browser.
       if (!local.set('pbs-players-added', players)) throw new Error('This browser would not save. A photo may be too large.');
+      // Sample players come with the site, so note the deleted ones or they would return on the next load.
+      const kept = new Set(players.map((p) => p.id));
+      local.set('pbs-players-deleted', (await get('data/players.json')).map((p) => p.id).filter((id) => !kept.has(id)));
     },
     async savePending(pending) { if (!local.set('pbs-pending', pending)) throw new Error('This browser would not save.'); },
     async saveCourts(courts) { if (!local.set('pbs-courts', courts)) throw new Error('This browser would not save.'); },
