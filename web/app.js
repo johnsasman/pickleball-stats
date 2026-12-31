@@ -1,5 +1,5 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
-import { gameReportPdf } from './report.js';
+import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
 import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords } from './engine/index.js';
 
 {
@@ -569,6 +569,19 @@ async function shareReport() {
   try { await navigator.share({ files: [R.file], title: R.name }); } catch { /* the person closed the share sheet */ }
 }
 
+// The PDF's longest-rally sentence, one line per game shown, each with a button that plays that rally.
+function longestRallyBox(rm, g) {
+  const first = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name || pid;
+  const lines = rm.games.map((_, gi) => gi).filter((gi) => g == null || gi === g).map((gi) => {
+    const note = longestRallyNote(rm, gi, first);
+    if (!note) return '';
+    const t = longestRally(rm, gi).rally.tStart;
+    const play = t == null ? '' : `<button class="jump" data-t="${Number(t)}" aria-label="Play the longest rally of game ${gi + 1}">▶ Watch ${mt(Math.max(0, Number(t) - 1))}</button>`;
+    return `<div class="longest"><span>${rm.games.length > 1 ? `<b>Game ${gi + 1}:</b> ` : ''}${esc(note).replace(/\d+-\d+(-\d+)?/, '<span class="nw">$&</span>')}</span>${play}</div>`;
+  }).join('');
+  return lines && `<section class="longest-box">${lines}</section>`;
+}
+
 function matchView(id) {
   const rm = DB.rm.get(id);
   if (!rm) return `<div class="band wrap empty">No match with id ${esc(id)}.</div>`;
@@ -635,6 +648,7 @@ function matchView(id) {
     </div>
     ${ui.drill?.matchId === m.id ? drillPanel(rm, g) : ''}
     <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Points Won are the points won on their own serve. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
+    ${longestRallyBox(rm, g)}
     <section><h2>Rally Progression</h2><p class="lead">${PROG_NOTE} Click any number to see those shots, with the video.</p>
       ${(() => {
         const pr = matchProgression(rm, g == null ? null : (gi) => gi === g);

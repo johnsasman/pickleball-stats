@@ -50,16 +50,21 @@ async function imageFor(dataUrl) {
   } catch { return null; }
 }
 
-/** The "longest rally" sentence for one game, counted to the last good shot. Null when the game has no rallies. */
-export function longestRallyNote(rm, gi, first) {
+/** One game's longest rally, counted to the last good shot (the first one when tied). Null when the game has no rallies. */
+export function longestRally(rm, gi) {
   const rallies = (rm.games[gi]?.rallies || []).filter((e) => !e.derived.replay);
   if (!rallies.length) return null;
-  const best = rallies.reduce((a, e) => (e.rally.lastGoodShot > a.rally.lastGoodShot ? e : a));
+  return rallies.reduce((a, e) => (e.rally.lastGoodShot > a.rally.lastGoodShot ? e : a));
+}
+/** The "longest rally" sentence for one game, on the match page and the PDF. */
+export function longestRallyNote(rm, gi, first) {
+  const best = longestRally(rm, gi);
+  if (!best) return null;
   const { rally: r, derived: d } = best;
   const e = r.ending || {};
   const how = `${e.player ? `${first(e.player)} ` : ''}${ENDING_NAME[e.type] ?? 'finish'}`;
   const won = rm.match.teams[d.winnerTeam].map(first).join('/');
-  return `Longest rally was ${r.lastGoodShot} hit${r.lastGoodShot === 1 ? '' : 's'} at ${d.scoreCall}, finished with a ${how}, ${won} won.`;
+  return `Longest rally was ${r.lastGoodShot} hit${r.lastGoodShot === 1 ? '' : 's'} at ${d.scoreCall}, finished with ${/^[aeio]/i.test(how) ? 'an' : 'a'} ${how}, ${won} won.`;
 }
 
 // Rallies each team won, by last good shot (same buckets as the match page chart).
