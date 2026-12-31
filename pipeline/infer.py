@@ -570,6 +570,8 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         flew.append({"t": pops[k - 1]["t"], "hitter": h, "spots": (so or {}).get("court") or {}, "flight": (so or {}).get("flight")})
         shots.append({"n": k, "t": pops[k - 1]["t"], "hitter": h, "type": types[k - 1],
                       "wing": ((so or {}).get("wings") or {}).get(h), "courtSide": side})
+        if flew[-1]["spots"]:  # where all four stood, for the shot map: the next hitter's spot is where this shot was played
+            shots[-1]["spots"] = {pid: [round(c[0], 1), round(c[1], 1), *c[2:]] for pid, c in flew[-1]["spots"].items()}
         b = ((so or {}).get("ballSide") or {}).get(h)
         if b:
             shots[-1]["ball"] = b  # for who.wings, which takes it out again
