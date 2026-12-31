@@ -104,6 +104,15 @@ The app asks Google for two permissions:
 
 The OAuth Client ID is in `web/config.js`.
 
+## Match weather
+
+The match setup fills in temperature, conditions, wind and gusts (`web/weather.js`) once the date, start time and court
+are set, for outdoor courts. The place is the video's GPS position when the file has one, else the court's city and
+state. iPhone Safari removes the position from a video picked on the phone, so those use the city. The numbers are
+[Open-Meteo](https://open-meteo.com/) (free for non-commercial use) model values for the area at the hour nearest the
+start, not readings from the court. Typed values are never replaced. A match file keeps `temperatureF` and
+`weather: { windMph, gustMph, conditions, auto }`, where `auto` lists the values a lookup filled in.
+
 ## Video processing (Colab notebook)
 
 [Open the notebook in Colab](https://colab.research.google.com/github/johnsasman/pickleball-stats/blob/main/colab/Process_matches.ipynb),
