@@ -44,6 +44,9 @@ class InferParams:
     q_land_in: float = 0.85
     q_land_out: float = 0.15
     q_land_none: float = 0.30
+    # Move a change of ends one rally either way when the serves fit that clearly better (log-likelihood gain).
+    switch_shift: bool = True
+    switch_shift_gain: float = 2.0
     # Who hit each shot from each sound's ball direction plus back and forth (shot_teams; Dec 25).
     use_hit_side: bool = True
     q_ball_side: float = 0.95  # the same when the side comes from following the ball (hits.py), and its same-side-twice chance
@@ -726,6 +729,15 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
         if again == flips:
             break
         flips = again
+    if not times and p.switch_shift:
+        better = shift_switches(clips, orig, flips, fixed, p, [i for i, a in enumerate(actions) if a["kind"] != "junk"])
+        if better is not None:
+            flips = better
+            for c, o, f in zip(clips, orig, flips):
+                c["obs"] = swap_obs(o) if f else (dict(o) if o else o)
+            if has_looks:
+                label_looks(clips)
+            match, summary, actions = _infer_plain(clips, fixed, p)
     match["switchEnds"] = setup.get("switchEnds")
     real = [i for i, a in enumerate(actions) if a["kind"] != "junk"]
     # the first rally at the new ends, for each change (times match the rallies' tStart in the match file)
@@ -734,6 +746,38 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
         match["endSwitchesFrom"] = "review"
     summary["endSwitches"] = len(match["endSwitches"])
     return match, summary
+
+
+def _flip_score(clips: list[dict], orig: list, flips: list[int], fixed: dict, p: InferParams) -> float:
+    tmp = [{**c, "obs": (swap_obs(o) if f else o)} for c, o, f in zip(clips, orig, flips)]
+    return decode_scored(tmp, fixed, p)[1]
+
+
+def shift_switches(clips: list[dict], orig: list, flips: list[int], fixed: dict, p: InferParams, real: list[int]) -> list[int] | None:
+    """Teams sometimes change ends a rally later (or earlier) than the score says they should (players forget, or the
+    score is one point off). Try each change one rally either way and keep the one the serves, server sides and
+    score calls fit best, when it fits clearly better (Dec 30: IMG_4795 5:02, the far team served one more time)."""
+    base = _flip_score(clips, orig, flips, fixed, p)
+    best, out = base, None
+    for j in range(1, len(real)):
+        a, b = real[j - 1], real[j]
+        if flips[a] == flips[b]:
+            continue
+        for k, f in ((b, flips[a]), (a, flips[b])):  # move the change one rally later / earlier
+            lo = k
+            hi = (real[j + 1] if j + 1 < len(real) else len(clips)) if k == b else (real[j] )
+            if k == a:
+                lo = (real[j - 2] + 1) if j >= 2 else 0
+                hi = b
+            else:
+                lo = a + 1
+            trial = list(out or flips)
+            for i in range(lo, hi):
+                trial[i] = f
+            sc = _flip_score(clips, orig, trial, fixed, p)
+            if sc > best + p.switch_shift_gain:
+                best, out = sc, trial
+    return out
 
 
 def params_dict(p: InferParams) -> dict:

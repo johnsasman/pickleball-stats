@@ -284,6 +284,18 @@ class Serves(unittest.TestCase):
         self.assertEqual([[q["t"] for q in c["pops"]] for c in out],
                          [[15.87, 17.46, 18.93], [122.57], [759.14, 760.66, 762.12], [800.0], [808.0, 809.2], [833.0, 834.2, 835.5]])
 
+    def test_switch_shift_keeps_a_clear_switch(self):
+        from pipeline import infer
+        clips = [{"tStart": 0.0, "obs": None}, {"tStart": 10.0, "obs": None}]
+        calls = []
+        orig = infer.decode_scored
+        infer.decode_scored = lambda c, s, p=None: (calls.append(1), ([], 0.0))[1]
+        try:
+            self.assertIsNone(infer.shift_switches(clips, [None, None], [0, 1], {}, infer.InferParams(), [0, 1]))
+        finally:
+            infer.decode_scored = orig
+        self.assertEqual(len(calls), 3)  # the switch as found, one rally later, one rally earlier
+
     def test_lone_hit_with_everyone_back_is_not_a_serve(self):
         from pipeline import serves
         back = {"A:left": [3, -2], "A:right": [15, 0], "B:left": [5, 46], "B:right": [15, 47]}
