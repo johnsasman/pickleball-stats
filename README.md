@@ -124,7 +124,9 @@ What it can and can't tell, before tuning on real video:
   readings (serving team right 90% of the time, server 75%, positions 85%), about 92% of rally winners are right and
   fewer than 2% are wrong without being flagged for review. These numbers come from our own simulation, not real video.
 - Winner vs. error is decided by which team hit last. Forced vs. unforced is not detected: every error starts as
-  unforced, and miss locations start blank, until you change them in review.
+  unforced until you change it in review.
+- Miss locations come from the ball after the last hit (`pipeline/miss.py`), left and right from the hitter's point of
+  view. They stay blank when the ball could not be followed. Net and short are the pair most often mixed up.
 - Hit types come from the ball's speed, height and landing spot and where the players stand (`pipeline/shottype.py`).
   When the ball could not be followed they come from timing between pops. The thresholds are guesses.
 - Kitchen and two-bounce violations are not detected.

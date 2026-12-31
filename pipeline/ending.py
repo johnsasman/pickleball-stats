@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import miss
 from .court import to_court
 from .flight import SEEN, bounces
 from .hits import chances
@@ -56,7 +57,8 @@ def landed_in(path: dict, t0: float, H, last: float) -> bool:
 
 def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None = None) -> int:
     """Saves clip["obs"]["after"] = {"A"|"B": the ball after the last hit, if that team hit it}.
-    Also clip["obs"]["won"] = {"A"|"B": the chance that team won the point if it hit last}.
+    Also clip["obs"]["won"] = {"A"|"B": the chance that team won the point if it hit last}, and clip["obs"]["miss"] =
+    {"A"|"B": what miss.py needs to say where the ball went, if that team missed}.
     frames(a, b) gives the ball detector's frames of a stretch. Returns how many rallies could be read."""
     n, model = 0, _load("last_won_check.json")
     for i, c in enumerate(clips):
@@ -70,7 +72,8 @@ def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None =
             continue
         after = {"A": [1.0, *ball_after(path, t0, H, last, True)],  # team A is on the camera side (swapped later)
                  "B": [0.0, *ball_after(path, t0, H, last, False)]}
-        c["obs"] = {**(c.get("obs") or {}), "after": after}
+        c["obs"] = {**(c.get("obs") or {}), "after": after,
+                    "miss": {t: miss.read(path, t0, H, last, t == "A") for t in "AB"}}  # if that team missed: where it went
         if model:
             times = [q["t"] for q in c["pops"]]
             p = np.clip(chances(model, np.array([inputs(after[t], times) for t in "AB"]))[:, 0], 0.03, 0.97)
@@ -108,3 +111,15 @@ def decide(rally: dict, after: list[float] | None, by_winner: bool, model: dict 
         rally["ending"] = {"type": "error", "player": None, "missLocation": None}
         rally["review"]["flagged"] = True
     return True
+
+
+def place_miss(rally: dict, reads: dict | None, W: str, last_team: str, model: dict | None) -> None:
+    """Fill in where the miss went (in place): on an error or a serve fault, and aside on a winner the loser touched, where
+    the review screen looks if John changes it to an error. W: the team that won."""
+    e, loser = rally["ending"], "B" if W == "A" else "A"
+    if e["type"] not in ("error", "serve_fault") and not e.get("forced"):
+        return
+    n = len(rally["shots"]) + bool(e.get("touch"))
+    k = miss.place((reads or {}).get(loser), e["type"] == "serve_fault", last_team == loser, n, model)
+    if k:
+        e["touchMiss" if e.get("forced") else "missLocation"] = k
