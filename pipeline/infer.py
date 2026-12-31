@@ -32,6 +32,7 @@ class InferParams:
     q_server_id: float = 0.75     # how often the video names the right server, when it names one
     q_right: float = 0.80         # how often it gets who stands on the right
     q_server_side: float = 0.6   # how far to trust which side the server seems to stand on (0.85 until Dec 26: it made up unseen points; 0.6: winners 206 vs 204 offline)
+    q_receiver: float = 0.9      # the same from who of the receivers is deep at the serve (serve.receiver)
     beam: int = 1500
     drop_min_gap: float = 1.25    # shot 3 to shot 4 longer than this: drop
     drive_max_gap: float = 0.90   # shorter than this: drive
@@ -73,6 +74,9 @@ def emission(obs: dict | None, snap: dict, teams: dict, p: InferParams) -> float
     side = obs.get("serverSide")
     if side:
         lr += _log(p.q_server_side / 0.5) if side == snap["serverSide"] else _log((1 - p.q_server_side) / 0.5)
+    deep = (obs.get("receiver") or {}).get(snap["receivingTeam"])  # the receiver stands diagonally across from the server
+    if deep:
+        lr += _log(p.q_receiver / 0.5) if deep == snap["serverSide"] else _log((1 - p.q_receiver) / 0.5)
     s = obs.get("server")
     if s:
         lr += _log(p.q_server_id / 0.25) if s == snap["server"] else _log((1 - p.q_server_id) / 3 / 0.25)
@@ -195,7 +199,7 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "won"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "won", "receiver"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
@@ -690,7 +694,8 @@ def build_match(clips: list[dict], setup: dict, actions: list[dict], p: InferPar
     return match, summary
 
 
-def _infer_plain(clips: list[dict], setup: dict, p: InferParams) -> tuple[dict, dict, list[dict]]:
+def _infer_plain(clips: list[dict], setup: dict, p: InferParams) -> tuple[dict, dict, list[dict], float]:
+    """(match, summary, the action per clip, how well it fits)."""
     teams = setup["teams"]
     if any("rightLook" in (c.get("obs") or {}) for c in clips):
         # Which "look" is which player is unknown: try all four pairings and keep the one the rules like best.
@@ -704,10 +709,10 @@ def _infer_plain(clips: list[dict], setup: dict, p: InferParams) -> tuple[dict, 
         apply_mapping(clips, teams, best[1])
         match, summary = build_match(clips, setup, best[2], p)
         summary["looks"] = best[1]
-        return match, summary, best[2]
-    actions = decode(clips, setup, p)
+        return match, summary, best[2], best[0]
+    actions, score = decode_scored(clips, setup, p)
     match, summary = build_match(clips, setup, actions, p)
-    return match, summary, actions
+    return match, summary, actions, score
 
 
 def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[dict, dict]:
@@ -723,23 +728,36 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
     orig = [_strip_looks(c.get("obs")) for c in clips]
     has_looks = any((o or {}).get("look") for o in orig)
     fixed = {k: v for k, v in setup.items() if k not in ("switchEnds", "endSwitchTimes")}
-    if times:
-        flips = forced_flips(clips, times)
-    else:
-        bare = [{**c, "obs": o} for c, o in zip(clips, orig)]
-        flips = action_flips(clips, setup, decode(bare, setup, p), rule)
-    for _ in range(3):
-        for c, o, f in zip(clips, orig, flips):
-            c["obs"] = swap_obs(o) if f else (dict(o) if o else o)
-        if has_looks:
-            label_looks(clips)
-        match, summary, actions = _infer_plain(clips, fixed, p)
-        if times:
-            break
-        again = action_flips(clips, setup, actions, rule)
-        if again == flips:
-            break
-        flips = again
+
+    def settle(readings, flips):
+        """((settled?, fit), match, summary, actions, flips, readings) of the best fit reached from these flips."""
+        best = None
+        for _ in range(3):
+            for c, o, f in zip(clips, readings, flips):
+                c["obs"] = swap_obs(o) if f else (dict(o) if o else o)
+            if has_looks:
+                label_looks(clips)
+            match, summary, actions, score = _infer_plain(clips, fixed, p)
+            again = flips if times else action_flips(clips, setup, actions, rule)
+            if best is None or (again == flips, score) > best[0]:
+                best = (again == flips, score), match, summary, actions, flips, [c["obs"] for c in clips]
+            if again == flips:
+                break
+            flips = again
+        return best
+
+    guess = lambda readings: forced_flips(clips, times) if times else action_flips(
+        clips, setup, decode([{**c, "obs": o} for c, o in zip(clips, readings)], setup, p), rule)
+    best = settle(orig, guess(orig))
+    if not times and any((o or {}).get("receiver") for o in orig):
+        # A wrong first guess can confirm itself: also start from where the readings without the receiver end up.
+        less = [{k: v for k, v in o.items() if k != "receiver"} if o else o for o in orig]
+        flips = settle(less, guess(less))[4]
+        if flips != best[4]:
+            best = max(best, settle(orig, flips), key=lambda b: b[0])
+    _, match, summary, actions, flips, obs = best
+    for c, o in zip(clips, obs):
+        c["obs"] = o
     match["switchEnds"] = setup.get("switchEnds")
     real = [i for i, a in enumerate(actions) if a["kind"] != "junk"]
     # the first rally at the new ends, for each change (times match the rallies' tStart in the match file)
