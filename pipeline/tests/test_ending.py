@@ -64,5 +64,19 @@ def test_ball_after_the_last_hit():
     assert len(ending.inputs([1.0, *near], [0.0, 1.0], True)) == 26
 
 
-def test_the_saved_check_loads():
-    assert len(ending.load_model()["trees"]) == 300
+def test_who_won_weighs_the_ball_against_the_landing():
+    from pipeline.infer import InferParams, landing_lp
+    snap, p = {"servingTeam": "A", "receivingTeam": "B"}, InferParams()
+    lean = lambda obs, n: landing_lp(obs, snap, n, "servers", p) - landing_lp(obs, snap, n, "receivers", p)
+    assert lean({"won": {"A": 0.9, "B": 0.5}}, 3) > 1 and lean({"won": {"A": 0.5, "B": 0.9}}, 2) < -1
+    landed_in = {t: {"result": "in"} for t in "AB"}
+    assert lean({"landing": landed_in}, 3) > 0 > lean({"landing": landed_in, "won": {"A": 0.2, "B": 0.5}}, 3)
+    assert lean({}, 3) == lean(None, 3) == 0
+    assert swap_obs({"won": {"A": 0.9, "B": 0.1}})["won"] == {"B": 0.9, "A": 0.1}
+
+
+def test_the_saved_checks_load():
+    from pipeline.serve import _load
+    for name, n in (("ending_check.json", 26), ("last_won_check.json", 25)):
+        trees = _load(name)["trees"]
+        assert len(trees) == 300 and max(node[0] for t in trees for node in t) < n
