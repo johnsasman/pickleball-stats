@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { replayMatch, validateMatch, computeStats, generateMatch } from '../engine/index.js';
+import { netCordOf } from '../engine/constants.js';
 
 const S = (hitter, extra = {}) => ({ hitter, ...extra });
 
@@ -169,4 +170,13 @@ test('a forced miss counts as the hitter\'s winner with no error for the player 
   assert.equal(p.a2.endings.winners, 1);
   assert.equal(p.a2.endings.lsWinners, 1);
   assert.equal(p.b2.endings.errors ?? 0, 0);
+});
+
+test('a net cord is out only when it was the miss that ended the rally', () => {
+  const shots = ['a', 'b', 'a', 'b'].map((hitter) => ({ hitter, netCord: true }));
+  const of = (lastGoodShot, ending) => shots.map((_, i) => netCordOf({ shots, lastGoodShot, ending }, i));
+  assert.deepEqual(of(3, { type: 'error', player: 'b' }), ['in', 'in', 'in', 'out']);
+  assert.deepEqual(of(4, { type: 'winner', player: 'b' }), ['in', 'in', 'in', 'in']);
+  assert.deepEqual(of(2, { type: 'error', player: 'b' }), ['in', 'in', 'in', 'in']); // the miss is someone else's
+  assert.equal(netCordOf({ shots: [{ hitter: 'a' }], lastGoodShot: 1, ending: { type: 'winner' } }, 0), null);
 });

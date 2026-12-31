@@ -381,9 +381,10 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(types[6], "speedup")
 
 
-def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9, call=0.0, stack=(), feet=False):
+def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9, call=0.0, stack=(), feet=False, hands=None):
     """Fake what the video reports for one rally: the serving team, the server's side, and wrist speeds by
-    court slot ("A:right"), with errors at the given rates. No player identities, like the real pipeline."""
+    court slot ("A:right"), with errors at the given rates. hands: a random generator for whose hand the ball was at on
+    each shot (who.py), unread or wrong as often as at the serves of the 8 marked games (16 and 4 of 245). No player identities, like the real pipeline."""
     flip = lambda t: "B" if t == "A" else "A"
     team = truth_rally["servingTeam"] if rng.random() < q_team else flip(truth_rally["servingTeam"])
     side = truth_rally["serverSide"] if rng.random() < q_side else ("left" if truth_rally["serverSide"] == "right" else "right")
@@ -403,6 +404,9 @@ def observe(truth_rally, shots, rng, q_team=0.9, q_side=0.85, q_hit=0.9, call=0.
             speeds[where[s["hitter"]]] = round(rng.uniform(0.15, 0.25) if soft and feet else rng.uniform(0.45, 0.6) if s.get("type") == "speedup" and feet else rng.uniform(0.2, 0.5), 3)
         looks = {sl: [b + rng.gauss(0, 12 if rng.random() < 0.1 else 4) for b in LOOKS[pid]] for pid, sl in where.items()}
         sobs.append({"t": s["t"], "speeds": speeds, "wings": {where[s["hitter"]]: s.get("wing")}, "seen": 4, "looks": looks})
+        if hands and hands.random() > 0.065:
+            at = where[s["hitter"]] if hands.random() > 0.017 else flipside(where[s["hitter"]])
+            sobs[-1]["ballDist"] = {at: 0.1, flipside(at): 1.8}
         if feet:  # camera-side team A: baseline low in the picture (0.95), kitchen line 0.62; far team B: 0.30 and 0.45
             prev = shots[k - 2].get("type") if k >= 2 else None
             up = k >= 4 and (s.get("type") in ("dink", "speedup") or prev in ("dink", "speedup"))
@@ -573,18 +577,19 @@ class InferenceTests(unittest.TestCase):
 
     def test_mid_game_server_entry_keeps_players_straight(self):
         # Without the server and right receiver, partners can come out swapped (nothing in the video names them).
-        # The entry anchors only the first serve, so a bad reading there can still swap a team: expect most seeds right.
+        # The entry names the server but not their side, so which partner is which hangs on the video's reading of the
+        # server's side in the first serves: whose hand the ball was at (infer.served_from). Expect most seeds right.
         good = []
         for seed in range(1, 5):
             data = node("synth", str(seed))
             m, truth = data["match"], data["truth"]
-            rng = random.Random(seed)
+            rng, hands = random.Random(seed), random.Random(1000 + seed)
             clips, true_hitters = [], {}
             for gi, (g, tg) in enumerate(zip(m["games"], truth)):
                 for ri, (r, tr) in enumerate(zip(g["rallies"], tg["rallies"])):
                     if gi == 0 and ri < 9:
                         continue
-                    clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": [{"t": s["t"]} for s in r["shots"]], "obs": observe(tr, r["shots"], rng)})
+                    clips.append({"tStart": r["tStart"], "tEnd": r["tEnd"], "pops": [{"t": s["t"]} for s in r["shots"]], "obs": observe(tr, r["shots"], rng, hands=hands)})
                     true_hitters[r["tStart"]] = [s["hitter"] for s in r["shots"]]
             from pipeline.identity import label_looks
             label_looks(clips)
