@@ -406,6 +406,15 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             clips, n_b = flight.between(clips, pops, ball_frames, va.H, cam, ball.window)
                             if n_b:
                                 log(f"Put back {n_b} hits nobody heard between two hits of the same team", logf)
+                        try:  # a rally's last "hit" that is really a yell or a sound from another court
+                            from . import strays
+                            x44, sr44 = load_wav(extract_audio(video, os.path.join(work, "audio44.wav"), 44100))
+                            clips, gone = strays.drop_last(clips, strays.read(x44, sr44), rp.tail_sec)
+                            del x44
+                            log(f"Dropped {len(gone)} stray last sounds (a yell, or a dull sound our ball didn't react to)"
+                                + (": " + ", ".join(f"{t - 0.06:.2f}" for t in gone) if gone else ""), logf)
+                        except Exception as e:
+                            log(f"  stray-sound check failed ({type(e).__name__}: {e}); keeping the last sounds", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
