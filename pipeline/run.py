@@ -446,6 +446,13 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                 except Exception as e:  # keep the wrist-speed reading
                     log(f"  reading which partner hit it failed ({type(e).__name__}: {e}); using the faster wrist", logf)
             find_landings(clips, va, vis_src, root, logf, ball)
+            if ball is not None:
+                try:  # winner or error: what the ball did after the last hit
+                    from . import ending, hits
+                    n_e = ending.read(clips, [q["t"] for q in pops], ball.window, va.H, hits.wrists(pops))
+                    log(f"Winner or error: read from the ball after the last hit in {n_e} of {len(clips)} rallies", logf)
+                except Exception as e:  # keep the endings from who hit last
+                    log(f"  reading how the points ended failed ({type(e).__name__}: {e}); going by who hit last", logf)
             if ball is not None and ball.times:
                 log(f"Ball detector in all: {ball.net_frames} frames read in {round(ball.seconds)} s; {ball.reused} frames reused between steps", logf)
         words = []

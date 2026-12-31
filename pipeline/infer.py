@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, asdict
+from functools import lru_cache
 
+from .ending import decide, load_model
 from .identity import apply_mapping
 from .scoring import State, apply, other, snapshot, start_record, start_state
+
+ending_model = lru_cache(maxsize=1)(load_model)
 
 
 @dataclass
@@ -190,7 +194,7 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf", "landing"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing", "after"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
@@ -565,11 +569,13 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         "hitters": round(hconf.get(n, 0.0) if n >= 3 else 0.95, 2),
         "shots": 0.5 if parity_bad else 0.85,
     }
-    return {
+    rally = {
         "tStart": clip["tStart"], "tEnd": clip["tEnd"], "shots": shots, "lastGoodShot": lgs, "ending": ending,
         "confidence": conf, "review": {"flagged": conf["ending"] < p.flag_ending_below or min(conf["hitters"], conf["shots"]) < p.flag_below,
                    "edited": False, "reviewed": False},
     }
+    decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
+    return rally
 
 
 def _margins(seq, teams, fmt, p: InferParams, has_key: bool, depth: int = 3) -> list[float]:
