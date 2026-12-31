@@ -212,9 +212,13 @@ function finalize(st) {
   st.return.returnsIn = st.return.returnsFaced - st.return.servesNotPutBackInPlay;
   st.rates = {
     pointWinRateOnServe: rate(st.serve.pointsWonOnServe, st.serve.servesIn),
+    // Every rally the player's team served, whoever served (Serve Rallies on the Stats pages).
+    servingRallyWinRate: rate(st.rallies.serving.won, st.rallies.serving.won + st.rallies.serving.lost),
     serveInRate: rate(st.serve.servesIn, st.serve.serves),
     returnInRate: rate(st.return.returnsIn, st.return.returnsFaced),
     returnRallyWinRate: rate(st.return.ralliesWonOnReturn, st.return.returnsFaced),
+    // Every rally the player's team received, whoever returned (Return Rallies on the Stats pages).
+    receivingRallyWinRate: rate(st.rallies.receiving.won, st.rallies.receiving.won + st.rallies.receiving.lost),
     rallyWinRate: rate(st.ralliesWon, st.ralliesPlayed),
     thirdShotPointWinRateByType: Object.fromEntries(
       Object.entries(st.thirdShot.byType).map(([t, b]) => [t, rate(b.pointsWon, b.count)]),

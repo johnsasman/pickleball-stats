@@ -952,6 +952,11 @@ function emptyPage() {
 // ---------- Player page Stats tab: every count opens the plays behind it (pdrillPanel), across all matches ----------
 const SEC_TITLE = { detail: 'Overall Detail', serving: 'Serving', returning: 'Returning', other: 'Shots', third: '3rd Shots', ended: 'Ended', wing: '', side: '' };
 const flt2obj = (flt) => Object.fromEntries((flt || '').split('&').filter(Boolean).map((kv) => kv.split('=')));
+// The Stats page's Overall: Results row for this player, from the matches that fit the page's filters.
+function playerResults(pid, ms) {
+  const pg = playerPages(ms.map((m) => DB.rm.get(m.id)).filter(Boolean))[pid];
+  return pg ? `<section data-sec="results"><h2>Overall Results</h2>${gtable(pageColumns('results'), [{ label: '', x: pg }], { first: '' })}</section>` : '';
+}
 function playerStatSections(pid, ms) {
   const rms = ms.map((m) => DB.rm.get(m.id)).filter(Boolean);
   const pg = playerPages(rms)[pid];
@@ -1233,7 +1238,7 @@ function playerViewInner(pid) {
   const splitRows = (ids, key) => [...ids].map((q) => {
     const y = summary(pid, playerMatches(pid, { [key]: q }));
     return { q, y };
-  }).sort((a, b) => b.y.games - a.y.games).map(({ q, y }) => tr([plink(q), n(y.games), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.pointWinRateOnServe)), n(pct(y.s.rates.returnRallyWinRate)), n(per(y.s.endings.errorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
+  }).sort((a, b) => b.y.games - a.y.games).map(({ q, y }) => tr([plink(q), n(y.games), n(`${y.wins}–${y.losses}`), n(pct(y.s.rates.rallyWinRate)), n(pct(y.s.rates.servingRallyWinRate)), n(pct(y.s.rates.receivingRallyWinRate)), n(per(y.s.endings.errorTotal, y.games)), n(per(y.s.endings.winners, y.games))]));
   const splitHead = ['', N('G'), N('GW-GL'), N('Rallies Won %'), N('Pts Won On Serve %'), N('Return Rallies Won %'), N('E/G'), N('W/G')];
   if (!s) return `<div class="band board"><div class="wrap"><h1>${nm(pid)}</h1></div></div><div class="band wrap"><div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}</div><p class="empty">No matches fit these filters.</p></div>`;
   const tb = s.thirdShot.byType;
@@ -1246,10 +1251,11 @@ function playerViewInner(pid) {
     <div class="filters">${sel('partner', 'Partner', mates)}${sel('opponent', 'Opponent', opps)}<label>Setting<select data-pf="setting"><option value="">Any</option><option value="outdoor"${f.setting === 'outdoor' ? ' selected' : ''}>Outdoor</option><option value="indoor"${f.setting === 'indoor' ? ' selected' : ''}>Indoor</option></select></label></div>
     <div class="seg" role="group" aria-label="Player page"><button data-ptab="stats" aria-pressed="${(ui.playerTab ?? 'stats') === 'stats'}">Stats</button><button data-ptab="games" aria-pressed="${ui.playerTab === 'games'}">Games/Matches</button></div>
     <!--tabbody-->
+    ${playerResults(pid, ms)}
     <div class="tiles">
       <div class="tile"><div class="num">${pct(s.rates.rallyWinRate)}</div><div class="lab">Rallies Won %</div></div>
-      <div class="tile"><div class="num">${pct(s.rates.pointWinRateOnServe)}</div><div class="lab">Pts Won On Serve %</div></div>
-      <div class="tile"><div class="num">${pct(s.rates.returnRallyWinRate)}</div><div class="lab">Return Rallies Won %</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.servingRallyWinRate)}</div><div class="lab">Pts Won On Serve %</div></div>
+      <div class="tile"><div class="num">${pct(s.rates.receivingRallyWinRate)}</div><div class="lab">Return Rallies Won %</div></div>
       <div class="tile"><div class="num">${per(s.endings.errorTotal, x.games)}</div><div class="lab">E/G</div></div>
       <div class="tile"><div class="num">${per(s.endings.winners, x.games)}</div><div class="lab">W/G</div></div>
     </div>
