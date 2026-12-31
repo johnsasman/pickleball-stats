@@ -730,8 +730,7 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
     fixed = {k: v for k, v in setup.items() if k not in ("switchEnds", "endSwitchTimes")}
 
     def settle(readings, flips):
-        """((settled?, fit), match, summary, actions, flips, readings) of the best fit reached from these flips."""
-        best = None
+        """((settled?, fit), match, summary, actions, the flips those give, readings) reached from these flips."""
         for _ in range(3):
             for c, o, f in zip(clips, readings, flips):
                 c["obs"] = swap_obs(o) if f else (dict(o) if o else o)
@@ -739,12 +738,11 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
                 label_looks(clips)
             match, summary, actions, score = _infer_plain(clips, fixed, p)
             again = flips if times else action_flips(clips, setup, actions, rule)
-            if best is None or (again == flips, score) > best[0]:
-                best = (again == flips, score), match, summary, actions, flips, [c["obs"] for c in clips]
+            out = (again == flips, score), match, summary, actions, again, [c["obs"] for c in clips]
             if again == flips:
                 break
             flips = again
-        return best
+        return out
 
     guess = lambda readings: forced_flips(clips, times) if times else action_flips(
         clips, setup, decode([{**c, "obs": o} for c, o in zip(clips, readings)], setup, p), rule)
