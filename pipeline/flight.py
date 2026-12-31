@@ -37,6 +37,8 @@ BEND = 4.0           # a turn in the picture this sharp (pixels a frame, for a p
 UNSEEN = 2.0         # two hits in a row by one side, for a hit between them that was missed, need this much more
 PLAYED_ON = 3.0      # seconds the ball has to be in play after the last hit found to look for more hits without sound
 UNFIT = 1.5          # a flight that fits badly, or was not seen, needs this much more evidence
+BACK = 1.4           # seconds between two hits of one side that leave room for a hit by the other
+ONE_FLIGHT, TWO_FLIGHTS = 3.0, 1.6  # one flight between them fits worse than this, and two add up to less (log1p of the costs)
 SILENT = 0.7         # a hit nobody heard needs this much more evidence
 STEP = 8.0           # seconds of video looked at after a rally's last hit (4 finds fewer hits)
 LEAD = 1.2           # and this much more, to see the ball leave the last moment
@@ -538,6 +540,53 @@ def extend(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict
         n_h += sum(q["t"] > last for q in new)
         out.append({**c, "pops": new, "tEnd": round(new[-1]["t"] + rp.tail_sec, 2)})
     return out, n_r, n_h, n_cut
+
+
+def between(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict, look=None) -> tuple[list[dict], int]:
+    """Puts back hits in the middle of rallies that nobody heard. The same side cannot hit twice in a row, so where two
+    hits by one side are BACK seconds or more apart, and no single flight explains the ball between them, but a flight
+    over the net and one back do, the other side hit the ball where the two meet. Returns (clips, hits added)."""
+    ps, frames = sorted(pops, key=lambda q: q["t"]), sorted(frames, key=lambda f: f["t"])
+    out, n_h = [], 0
+    for c in clips:
+        g, new = c["pops"], []
+        for i, (q, r) in enumerate(zip(g, g[1:])):
+            a, b, s = q["t"], r["t"], q.get("side")
+            if not s or s != r.get("side") or not BACK <= b - a <= 2 * MAX_SHOT:
+                continue
+            first = g[max(0, i - 1)]["t"]
+            if look:
+                frames = _fill(frames, first - 0.1, b + LEAD, look)
+            w = [f for f in frames if first - 0.8 <= f["t"] <= b + 1.6]
+            path, t0 = ball_path(w, H, [p["t"] for p in ps], first - 0.7, b + 1.5, wrists(ps)) if len(w) >= 20 else ({}, 0)
+            seen = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
+
+            def flight(x, y):
+                z = [v for v in seen if x - 0.03 <= v[0] <= y - 0.08]
+                if len(z) < 9:
+                    return None
+                n = round((y - x) * 60) + 3
+                try:
+                    return fit(np.clip([round((v[0] - x + SOUND_LAG) * 60) for v in z], 0, n - 1), [v[1:] for v in z], n, cam)
+                except np.linalg.LinAlgError:
+                    return None
+
+            one = flight(a, b)
+            if one is None or one["cost"] <= ONE_FLIGHT:
+                continue
+            top, at, away = TWO_FLIGHTS, None, 1 if s == "A" else -1
+            for t in np.arange(a + 0.4, b - 0.35, 0.1):
+                over = flight(a, t)
+                back = flight(t, b) if over and over["speed"] * away > 0 else None
+                if back and back["speed"] * away < 0 and (over["path"][-3][1] - 22) * away > -2:
+                    v = float(np.log1p(over["cost"]) + np.log1p(back["cost"]))
+                    if v < top:
+                        top, at = v, round(float(t), 3)
+            if at:
+                new.append({"t": at, "db": -60.0, "rise": 0.0, "silent": True, "side": "B" if s == "A" else "A"})
+        n_h += len(new)
+        out.append({**c, "pops": sorted(g + new, key=lambda q: q["t"])} if new else c)
+    return out, n_h
 
 
 def _fill(frames: list[dict], a: float, b: float, look) -> list[dict]:

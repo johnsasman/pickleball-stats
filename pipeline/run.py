@@ -403,6 +403,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             clips, n_r, n_h, n_c = flight.extend(clips, pops, ball_frames, va.H, cam, rp, flight.load_model(), ball.window, playing.load_model())
                             log(f"Followed the ball after each rally's last hit: {n_r} rallies went on ({n_h} more hits), {n_c} had hits after the ball was dead; "
                                 f"read {ball.net_frames - n_read} more frames in {round(ball.seconds - s_read)} s, took {round(time.time() - t_look)} s in all", logf)
+                            clips, n_b = flight.between(clips, pops, ball_frames, va.H, cam, ball.window)
+                            if n_b:
+                                log(f"Put back {n_b} hits nobody heard between two hits of the same team", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
