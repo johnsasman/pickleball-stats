@@ -11,7 +11,7 @@
   with the hitter and the opponents near their kitchens:
   counter  fast, right after a speed-up or another counter
   speedup  any other fast hit
-  reset    slow, right after a counter
+  reset    slow, right after a fast hit (speed-up, counter, either drive or an overhand)
   dink     any other slow hit
 
 A slow ball from the back, or at opponents who are back, that lands deep is a drive (or kitchen drive): it does not
@@ -35,6 +35,7 @@ from .track import SOUND_LAG, ball_path
 
 NEAR = 4.5          # feet behind the kitchen line that still count as near it (John: a drive is from 4-5 feet back or more)
 KITCHEN, NET = 7.0, 22.0
+FAST_TYPES = ("speedup", "counter", "kdrive", "drive", "smash")  # a slow hit at the kitchen right after one is a reset
 CUT = 15.0          # a player whose feet are cut off at the bottom of the picture is back at the baseline
 FAST_NEAR = 17.0    # mph on the way to landing, from near the kitchen: this fast is a speed-up, counter or kitchen drive
 FAST_BACK = 20.0    # the same from further back: a drive
@@ -176,7 +177,7 @@ def _name(shots, k, before, teams) -> str | None:
         return "kdrop" if drop else "kdrive"
     if fast:
         return "counter" if before in ("speedup", "counter") else "speedup"
-    return "reset" if before == "counter" else "dink"
+    return "reset" if before in FAST_TYPES else "dink"
 
 
 def _met(shots, k, teams) -> bool:
