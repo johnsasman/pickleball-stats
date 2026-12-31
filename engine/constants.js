@@ -47,7 +47,7 @@ export const MISS_LOCATIONS = ['net', 'short', 'wide_left', 'wide_right', 'long'
 // Typed shots in version 1.
 export const THIRD_SHOT_TYPES = ['drop', 'drive', 'lob'];
 export const KITCHEN_SHOT_TYPES = ['dink', 'speedup'];
-// Smash (overhead hit hard downward) and reset (soft defensive shot from a speed-up or drive into or near the kitchen),
+// Smash (overhead hit hard downward) and reset (slow hit near the kitchen right after a fast hit; John, Dec 31 2026),
 // from shot 4 on, tagged in review until ball tracking.
 export const LATER_SHOT_TYPES = ['smash', 'reset'];
 // John, Dec 31 2026. Counter: a fast hit near the kitchen, opponents near theirs, right after a speed-up or another counter.

@@ -32,8 +32,10 @@ class Definitions(unittest.TestCase):
         got = types(shot(3, "a1", 10), shot(4, "b1", 25, 9), shot(5, "a1", 25, 9), shot(6, "b2", 25, 9), shot(7, "a2", 10), shot(8, "b1", 10))
         self.assertEqual(got[1:], ["dink", "speedup", "counter", "counter", "reset", "dink"])
 
-    def test_slow_after_a_speedup_is_a_dink(self):  # John: a reset follows a counter
-        self.assertEqual(types(shot(3, "a1", 25), shot(4, "b1", 10))[1:], ["speedup", "dink"])
+    def test_slow_after_a_fast_hit_is_a_reset(self):  # John: dinks are slow balls not after a fast hit
+        self.assertEqual(types(shot(3, "a1", 25), shot(4, "b1", 10), shot(5, "a1", 10))[1:], ["speedup", "reset", "dink"])
+        self.assertEqual(types(shot(3, "a1", 30, 12, back=("a1",)), shot(4, "b1", 10))[1:], ["drive", "reset"])
+        self.assertEqual(types(shot(3, "a1", 40, 10, -5, 7.0, overHead=0.2), shot(4, "b1", 10))[1:], ["smash", "reset"])
 
     def test_kitchen_drop_and_drive(self):
         back = ("b1", "b2")

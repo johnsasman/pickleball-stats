@@ -945,7 +945,7 @@ const PAGE_NOTES = {
   kdrops: `${SHOT_NOTE} A kitchen drop is a slow hit near the kitchen, while the opponents are not near theirs, that lands near the other kitchen. Rallies, Ult W and Ult L count rallies with at least one kitchen drop by the player.`,
   lobs: `${SHOT_NOTE} Lobs anywhere in the rally, including 3rd-shot lobs. Rallies, Ult W and Ult L count rallies with at least one lob by the player.`,
   smashes: `${SHOT_NOTE} An overhand is a fast overhead hit. Rallies, Ult W and Ult L count rallies with at least one overhand by the player.`,
-  resets: `${SHOT_NOTE} A reset is a slow hit near the kitchen, with the opponents near theirs, right after a counter. Rallies, Ult W and Ult L count rallies with at least one reset by the player.`,
+  resets: `${SHOT_NOTE} A reset is a slow hit near the kitchen, with the opponents near theirs, right after a fast hit (speed-up, counter, drive or overhand). Rallies, Ult W and Ult L count rallies with at least one reset by the player.`,
 };
 function playersView() {
   const V = (ui.pp ??= { page: 'results', sub: '', wing: '', side: '', types: ['drive', 'drop', 'all'] });
