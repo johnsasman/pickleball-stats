@@ -17,6 +17,7 @@ from functools import lru_cache
 
 from .ending import decide, load_model
 from .identity import apply_mapping
+from . import shottype
 from .scoring import State, apply, other, snapshot, start_record, start_state
 
 ending_model = lru_cache(maxsize=1)(load_model)
@@ -203,7 +204,7 @@ def swap_obs(obs: dict | None) -> dict | None:
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
-        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped", "ballDist") if k in so}} for so in o["shots"]]
+        o["shots"] = [{**so, **{k: _swd(so[k]) for k in ("speeds", "wings", "looks", "feet", "sides", "swapped", "ballDist", "court") if k in so}} for so in o["shots"]]
     if o.get("hitSide"):
         o["hitSide"] = [_SW.get(x, x) for x in o["hitSide"]]
     o["flipped"] = not o.get("flipped", False)
@@ -525,7 +526,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     W = serving if winner == "servers" else receiving
     types = shot_types([q["t"] for q in pops], p)
     shots, hconf, parity_bad = [], {}, 0
-    ups, hspeed = [], []
+    ups, hspeed, flew = [], [], []
     steams = shot_teams(obs, snap, n, p)
     for k in range(1, n + 1):
         team = steams[k - 1]
@@ -533,7 +534,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         if so:
             sw = so.get("swapped")
             so = {**so, "speeds": _to_players(so.get("speeds"), snap, teams, sw), "wings": _to_players(so.get("wings"), snap, teams, sw),
-                  "ballDist": _to_players(so.get("ballDist"), snap, teams, sw),
+                  "ballDist": _to_players(so.get("ballDist"), snap, teams, sw), "court": _to_players(so.get("court"), snap, teams, sw),
                   "sides": _to_players(so.get("sides"), snap, teams, sw) or {pid: slot.split(":")[1] for slot, pid in _slot_names(snap, teams, sw).items()}}
         if k == 1:
             h, c = snap["server"], 0.95
@@ -549,11 +550,15 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         side = snap["serverSide"] if (k == 1 or (k == 2 and team == receiving)) else ((so or {}).get("sides") or {}).get(h)
         ups.append(all_up(sobs[k - 1] if k - 1 < len(sobs) else None, depths, p))
         hspeed.append(((so or {}).get("speeds") or {}).get(h))
+        flew.append({"t": pops[k - 1]["t"], "hitter": h, "spots": (so or {}).get("court") or {}, "flight": (so or {}).get("flight")})
         shots.append({"n": k, "t": pops[k - 1]["t"], "hitter": h, "type": types[k - 1],
                       "wing": ((so or {}).get("wings") or {}).get(h), "courtSide": side})
     if depths and any(u is not None for u in ups):
         for sh, t in zip(shots, kitchen_types(types, ups, hspeed, [q["t"] for q in pops], p)):
             sh["type"] = t
+    if any(f["flight"] for f in flew):  # the ball was followed: John's definitions instead of the rhythm of the sounds
+        for sh, t in zip(shots, shottype.name(flew, teams)):
+            sh["type"] = t or (sh["type"] if sh["n"] == 3 else None)
     last_team = steams[-1]
     last = shots[-1]["hitter"]
     if winner == "replay":

@@ -69,6 +69,10 @@ function simulateRally(r, snap, match, skill, hands) {
     } else if (n >= 5 && (inKitchenPhase || r() < 0.5)) {
       inKitchenPhase = true;
       if (r() < 0.16) { type = 'speedup'; [pErr, pWin] = [0.15, 0.2]; inKitchenPhase = false; } else { type = 'dink'; [pErr, pWin] = [0.06, 0.02]; }
+    } else if (n >= 5) {
+      // Out of the dinking: a counter after a speed-up or counter, else some hits from the kitchen at opponents who are back.
+      const prev = shots[n - 2]?.type;
+      type = prev === 'speedup' || prev === 'counter' ? 'counter' : [null, 'kdrop', 'kdrive'][n % 3];
     }
     push(hitter, team, type);
     if (n === 3 && r() < 0.004) return end(2, { type: 'two_bounce_violation', player: hitter });

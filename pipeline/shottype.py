@@ -1,0 +1,190 @@
+"""Hit types by John's definitions (Dec 31 2026), from how the ball flew and where all four players stood.
+
+"Near the kitchen" is within NEAR feet of one's own kitchen line. From shot 3 on (serves and returns have no type):
+
+  lob      a really high ball, hit slowly
+  smash    overhand: hit fast from above the head (the app calls it Overhand)
+  drive    fast, hitter not near the kitchen
+  drop     slow with an arc, hitter not near the kitchen, comes down near the other kitchen
+  kdrive   Kr, kitchen drive: hitter near the kitchen, opponents not, fast
+  kdrop    Kd, kitchen drop: the same but slow, and comes down near the other kitchen
+  with the hitter and the opponents near their kitchens:
+  counter  fast, right after a speed-up or another counter
+  speedup  any other fast hit
+  reset    slow, right after a counter
+  dink     any other slow hit
+
+A slow ball from the back, or at opponents who are back, that lands deep is a drive (or kitchen drive): it does not
+fit a drop. When the two opponents stand differently, the one who plays the ball counts. A 3rd shot is always a drive,
+drop or lob, because the 3rd Shots page splits them that way.
+
+read() saves what the ball did after each hit, obs["shots"][k]["flight"], from a 3D flight (flight.fit) between the
+hit and the next one; name() turns it into types. The cut-offs were set on one marked game (17 hits John typed in
+IMG_4804, before these definitions) and the spread of speeds over 8 games, so they are a start, not a measured result.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+
+import numpy as np
+
+from .flight import DRAG, fit
+from .hits import WRISTS
+from .track import SOUND_LAG, ball_path
+
+NEAR = 4.5          # feet behind the kitchen line that still count as near it (John: a drive is from 4-5 feet back or more)
+KITCHEN, NET = 7.0, 22.0
+CUT = 15.0          # a player whose feet are cut off at the bottom of the picture is back at the baseline
+FAST_NEAR = 17.0    # mph on the way to landing, from near the kitchen: this fast is a speed-up, counter or kitchen drive
+FAST_BACK = 20.0    # the same from further back: a drive
+SHORT = 8.5         # a drop comes down within this many feet of the other kitchen line
+FLAT = 5.0          # degrees: a drop leaves the paddle rising more than this
+SOFT = 14.0         # mph: this slow is a drop however it left
+LOB_TOP, LOB_MAX = 10.0, 18.0  # feet up, and mph at most
+OVER_FAST, OVER_RISE, OVER_HEAD = 28.0, 3.0, -0.1  # an overhand: this fast (mph), hit no more upward than this (degrees),
+                    # and the wrist about as high as the nose or higher (player heights; the paddle is above the wrist)
+BAD_FIT, BAD_LAST = 3.0, 6.0  # a flight that fits worse than this (cost per frame) is not used; the last ball of a rally
+                    # often hits the net or bounces twice, which no clean flight fits, so it gets more room
+LAST = 1.0          # seconds of ball read after a rally's last hit
+LONGEST = 2.6
+LEAD, NOSE = 0.3, 4
+FT_S = 0.6818       # feet per second to mph
+
+
+def _slot(so: dict, side: str | None) -> str | None:
+    """The player of that side whose hand the ball was closest to (who.py), else the faster wrist."""
+    court = [s for s in so.get("court") or {} if s[0] == side]
+    near, fast = so.get("ballDist") or {}, so.get("speeds") or {}
+    return min((s for s in court if s in near), key=near.get, default=None) or max(court, key=lambda s: fast.get(s, 0), default=None)
+
+
+def _spot(so: dict, side: str | None) -> tuple | None:
+    c = (so.get("court") or {}).get(_slot(so, side))
+    return (c[0], c[1], 2.5, 2.5 if len(c) < 3 else 5.0) if c else None
+
+
+def _over_head(q: dict, slot: str | None) -> float | None:
+    """How far the higher wrist is above the nose around the hit, in player heights."""
+    out = []
+    for i in (2, 3):
+        a = ((q.get("pose") or [None] * 5)[i] or {}).get(slot)
+        if a and a[NOSE] > 0:
+            ys = [a[j + 1] for j in WRISTS if a[j + 1] > 0]
+            if ys:
+                out.append((a[NOSE] - min(ys)) / max(a[2], 1))
+    return round(max(out), 2) if out else None
+
+
+def measure(f: dict) -> dict:
+    """mph: speed along the court to where the ball lands (or would, had nobody hit it); deep: that spot in feet past the
+    other kitchen line (below 0: in the kitchen or short of it); rise: degrees up off the paddle; top: feet."""
+    P = f["path"]
+    away = 1 if f["speed"] > 0 else -1
+    if f["bounce"]:
+        n = max(f["bounce"][0], 1)
+        end, secs, top = P[n], n / 60, P[:n + 1, 2].max()
+    else:
+        end, v, secs, top = P[-1].copy(), (P[-1] - P[-2]) * 60, len(P) / 60, P[:, 2].max()
+        while end[2] > 0 and secs < 5:
+            v = v - (DRAG * np.linalg.norm(v) * v + np.array([0, 0, 32.2])) / 60
+            end, secs = end + v / 60, secs + 1 / 60
+            top = max(top, end[2])
+    d = P[1] - P[0]
+    return {"mph": round(float(np.hypot(*(end - P[0])[:2]) / secs * FT_S), 1), "deep": round(float((end[1] - NET) * away - KITCHEN), 1),
+            "rise": round(math.degrees(math.atan2(d[2], np.hypot(d[0], d[1])))), "top": round(float(top), 1)}
+
+
+def read(clips: list[dict], sounds: list[float], frames, H, cam: dict, reach: dict | None = None) -> int:
+    """Fill in "flight" on every clip's shots from the 3rd on. frames(a, b) gives the ball detector's frames of a
+    stretch. Returns how many shots could be read."""
+    n_read = 0
+    for c in clips:
+        obs = c.get("obs") or {}
+        shots, ts = obs.get("shots") or [], [q["t"] for q in c["pops"]]
+        if len(ts) < 3 or len(shots) < len(ts):
+            continue
+        side = obs.get("hitSide") or [None] * len(ts)
+        a, b = ts[2] - LEAD, ts[-1] + LAST
+        path, t0 = ball_path(frames(a, b), H, sounds, a, b, reach)
+        seen = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
+        at = [z[0] for z in seen]
+        for k in range(2, len(ts)):
+            f = _flight(ts, k, shots, side, seen, at, cam)
+            m = measure(f) if f and f["cost"] <= (BAD_LAST if k + 1 == len(ts) else BAD_FIT) else {}
+            up = _over_head(c["pops"][k], _slot(shots[k], side[k]))
+            if up is not None:
+                m["overHead"] = up
+            if m:
+                shots[k]["flight"] = m
+            n_read += "mph" in m
+    return n_read
+
+
+def _flight(ts, k, shots, side, seen, at, cam) -> dict | None:
+    """The 3D flight from hit k to the next, held to where the two hitters stood."""
+    t, last = ts[k], k + 1 == len(ts)
+    stop = t + LAST if last else min(ts[k + 1], t + LONGEST)
+    s = seen[bisect.bisect_left(at, t - SOUND_LAG + 0.03):bisect.bisect_right(at, stop - SOUND_LAG - 0.02)]
+    if len(s) < 9:
+        return None
+    n = round((stop - t) * 60) + 3
+    to = None if last or stop < ts[k + 1] or side[k] == side[k + 1] else _spot(shots[k + 1], side[k + 1])
+    try:
+        return fit(np.clip([round((z[0] - t + SOUND_LAG) * 60) for z in s], 0, n - 1), [z[1:] for z in s], n, cam,
+                   ends=(_spot(shots[k], side[k]), to))
+    except np.linalg.LinAlgError:
+        return None
+
+
+def behind(spot) -> float | None:
+    """Feet behind one's own kitchen line (below 0: in the kitchen)."""
+    return None if not spot else CUT if len(spot) > 2 else abs(spot[1] - NET) - KITCHEN
+
+
+def name(shots: list[dict], teams: dict) -> list[str | None]:
+    """The type of each shot: {"t", "hitter", "spots": {player: [x, y]}, "flight"}. None where it can't be told."""
+    out: list[str | None] = []
+    for k, s in enumerate(shots):
+        out.append(_name(shots, k, out[-1] if out else None, teams) if k >= 2 else None)
+    return out
+
+
+def _name(shots, k, before, teams) -> str | None:
+    s, f, spots = shots[k], shots[k].get("flight") or {}, shots[k].get("spots") or {}
+    me = behind(spots.get(s["hitter"]))
+    if me is None:
+        return None
+    nxt = shots[k + 1] if k + 1 < len(shots) else None
+    mph, deep = f.get("mph"), f.get("deep")
+    if mph is None:  # no flight: the players' distance over the time the ball took
+        there = behind((nxt or {}).get("spots", {}).get(nxt["hitter"])) if nxt else None
+        if there is None or not 0.2 < nxt["t"] - s["t"] < LONGEST:
+            return None
+        mph = (me + there + 2 * KITCHEN) / (nxt["t"] - s["t"]) * FT_S
+    if f.get("top", 0) >= LOB_TOP and mph <= LOB_MAX and deep > -KITCHEN:
+        return "lob"
+    if k > 2 and f.get("overHead", -1) > OVER_HEAD and mph >= OVER_FAST and f.get("rise", 90) <= OVER_RISE:
+        return "smash"
+    near = me <= NEAR
+    fast = mph >= (FAST_NEAR if near else FAST_BACK)
+    # a drop leaves with an arc and comes down near the other kitchen; without a flight, go by speed alone
+    drop = not fast and (deep is None or (deep <= SHORT and (f["rise"] > FLAT or mph < SOFT)))
+    if not near or k == 2:
+        return "drop" if drop else "drive"
+    if not _met(shots, k, teams):
+        return "kdrop" if drop else "kdrive"
+    if fast:
+        return "counter" if before in ("speedup", "counter") else "speedup"
+    return "reset" if before == "counter" else "dink"
+
+
+def _met(shots, k, teams) -> bool:
+    """Whether the opponent the ball went to is near the kitchen (the closer one when it isn't known who that is)."""
+    s = shots[k]
+    foes = next((t for t in teams.values() if s["hitter"] not in t), [])
+    spots = s.get("spots") or {}
+    if k + 1 < len(shots) and shots[k + 1]["hitter"] in foes and spots.get(shots[k + 1]["hitter"]):
+        return behind(spots[shots[k + 1]["hitter"]]) <= NEAR
+    d = [behind(spots[p]) for p in foes if spots.get(p)]
+    return bool(d) and min(d) <= NEAR

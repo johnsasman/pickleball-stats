@@ -63,7 +63,8 @@ hidden. Its id is swapped for the kept one whenever matches are read (`engine/pl
 
 The shot fields take these values:
 
-- `type`: one of `drop`, `drive` or `lob` (shot 3 only), `dink`, `speedup`, or null.
+- `type`: `drive`, `drop` or `lob` from shot 3 on; `kdrive` (kitchen drive), `kdrop` (kitchen drop), `dink`, `speedup`, `counter`,
+  `reset` or `smash` (shown as Overhand) from shot 4 on; or null. `pipeline/shottype.py` has the definitions.
 - `wing`: `forehand`, `backhand`, or null.
 - `courtSide`: `left`, `right`, or null. This is the hitter's half at contact, seen from their own baseline.
 
@@ -124,7 +125,8 @@ What it can and can't tell, before tuning on real video:
   fewer than 2% are wrong without being flagged for review. These numbers come from our own simulation, not real video.
 - Winner vs. error is decided by which team hit last. Forced vs. unforced is not detected: every error starts as
   unforced, and miss locations start blank, until you change them in review.
-- Third-shot drop/drive/lob and dinks/speed-ups come from timing between pops. The thresholds are guesses.
+- Hit types come from the ball's speed, height and landing spot and where the players stand (`pipeline/shottype.py`).
+  When the ball could not be followed they come from timing between pops. The thresholds are guesses.
 - Kitchen and two-bounce violations are not detected.
 
 Teams changing ends. Vision calls the team nearest the camera "A" for the whole video. The match setup says when the
