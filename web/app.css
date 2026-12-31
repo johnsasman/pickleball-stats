@@ -144,6 +144,8 @@ table.stats th{vertical-align:bottom;line-height:1.5}
 table.stats td:first-child,table.stats th:first-child{position:sticky;left:0;background:var(--bg);z-index:1}
 table.wide-stats td:first-child{white-space:nowrap}
 @media(max-width:600px){table.stats td:first-child{white-space:normal;min-width:9em}}
+/* One player, no row label: give the blank first column's room to the numbers. */
+[data-sec=results] table.stats td:first-child,[data-sec=results] table.stats th:first-child{min-width:0;width:0;padding-inline:0}
 th.grp{text-align:center;border-bottom:1px solid var(--line)}
 th.lefthead{vertical-align:bottom}
 table.wide-stats th,table.wide-stats td{padding:7px 8px}

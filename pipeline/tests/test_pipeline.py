@@ -830,6 +830,20 @@ class LearnTests(unittest.TestCase):
             self.assertTrue(learn.describe(model))
 
 
+    def test_merged_player_is_not_a_wrong_hitter(self):
+        from pipeline import learn
+        with tempfile.TemporaryDirectory() as root:
+            for d in ("App/corrections", "Data/matches"):
+                os.makedirs(os.path.join(root, d))
+            for path, obj in (("App/players.json", [{"id": "P1"}, {"id": "P2", "mergedInto": "P3"}, {"id": "P3", "mergedInto": "P1"}]),
+                              ("Data/matches/M1.json", {"teams": {"A": ["P2", "P4"]}, "shirts": {"P2": "red"}}),
+                              ("App/corrections/M1.json", {"teams": {"A": ["P1", "P4"]}, "shirts": {"P1": "red"}})):
+                with open(os.path.join(root, path), "w") as f:
+                    json.dump(obj, f)
+            [m] = learn.labelled_matches(root)
+            self.assertEqual(m["original"], m["corrected"])
+
+
 class ActivityTests(unittest.TestCase):
     def test_stance_timeline_splits_glued_rallies_and_drops_noise(self):
         from pipeline.rallies import segment_with_activity
