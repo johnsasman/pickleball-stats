@@ -283,6 +283,21 @@ def _load(name: str) -> dict | None:
         return None
 
 
+DEEP = 5.0  # feet between a team's two players, front to back, before the deeper one counts as the receiver
+
+
+def receiver(pose) -> dict:
+    """{team: side} of each team's deeper player at the serve, when the other is well up the court. The receiver waits at
+    the baseline with their partner at the kitchen, so for the receiving team this is also the side the serve comes from."""
+    at = pose[3] if len(pose or []) > 3 and pose[3] else {}
+    out = {}
+    for team in "AB":
+        depth = {side: abs(at[f"{team}:{side}"][1] - 22) for side in ("left", "right") if f"{team}:{side}" in at}
+        if len(depth) == 2 and abs(depth["left"] - depth["right"]) >= DEEP:
+            out[team] = max(depth, key=depth.get)
+    return out
+
+
 def second_look(pops: list[dict], serve_p: dict, point_p: dict) -> tuple[dict, dict, bool]:
     """(serve chances, in-point chances, done) after the second look; the first-look chances when its models are missing."""
     from .rallies import sound_features, tree_model_proba
