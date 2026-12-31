@@ -26,6 +26,9 @@ test('parser: fields, names, shot numbers', () => {
   x = P('my partner speed ups that went wide left'); assert.deepEqual(x.filter.who, { partner: true }); assert.equal(x.filter.eq.type, 'speedup'); assert.equal(x.filter.eq.miss, 'wide_left'); assert.equal(x.filter.outcome, 'error');
   x = P('aces'); assert.equal(x.filter.outcome, 'ace');
   x = P('overheads off the bounce'); assert.equal(x.filter.eq.type, 'smash'); assert.equal(x.filter.eq.contact, 'bounce');
+  x = P('my kitchen drops'); assert.equal(x.filter.eq.type, 'kdrop'); assert.deepEqual(x.unknown, []);
+  x = P('kitchen drives'); assert.equal(x.filter.eq.type, 'kdrive');
+  x = P('counters'); assert.equal(x.filter.eq.type, 'counter');
   x = P('rallies we lost on serve'); assert.equal(x.filter.mode, 'rallies'); assert.equal(x.filter.rally, 'lost'); assert.equal(x.filter.serving, true);
   x = P('zebra backhands'); assert.deepEqual(x.unknown, ['zebra']);
 });

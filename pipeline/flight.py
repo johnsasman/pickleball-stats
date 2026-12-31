@@ -18,7 +18,7 @@ from functools import lru_cache
 import numpy as np
 
 from . import playing
-from .court import to_court
+from .court import NET_Y, to_court
 from .hits import MISSING, chances, features, wrists
 from .serve import _load
 from .track import SOUND_LAG, ball_path, scale
@@ -104,7 +104,7 @@ def fly(q, tb, n: int):
     return out.transpose(2, 0, 1)
 
 
-def _errors(q, tb, n, k, xy, w, cam):
+def _errors(q, tb, n, k, xy, w, cam, ends=None):
     P = fly(q, tb, n)
     r = np.arange(len(q))
     Q = P[r[:, None], k] @ cam["R"].T + cam["tv"]
@@ -114,18 +114,34 @@ def _errors(q, tb, n, k, xy, w, cam):
     zb = P[r, np.minimum(tb, n - 1), 2]
     prior = np.c_[np.minimum(q[:, 2], 0) * 3 + np.maximum(q[:, 2] - 8, 0) * 3, np.maximum(np.abs(q[:, 0] - 10) - 14, 0),
                   np.where(tb < n, (zb - 0.12) * 15, np.minimum(P[:, :, 2].min(1), 0) * 10), (q[:, 6] - 0.65) / 0.08, (q[:, 7] - 0.65) / 0.15]
+    if ends:
+        prior = np.c_[prior, _held(q, tb, n, P, *ends)]
     return np.c_[e.reshape(len(q), -1), prior]
 
 
-def _solve(q, tb, n, k, xy, w, cam, steps):
+def _held(q, tb, n, P, start, end):
+    """How far each flight is from starting and ending where the hitters stood: (x, y, give in x, give in y) or None."""
+    out = []
+    if start:
+        x, y, gx, gy = start
+        own = (NET_Y - P[np.arange(len(q)), np.minimum(tb, n - 1), 1]) * (1 if y < NET_Y else -1)
+        out += [(q[:, 0] - x) / gx, (q[:, 1] - y) / gy, np.where(tb < n, np.maximum(own, 0), 0)]  # no bounce on one's own side
+    if end:
+        x, y, gx, gy = end
+        z = P[:, max(n - 3, 0)]
+        out += [(z[:, 0] - x) / gx, (z[:, 1] - y) / gy, np.maximum(z[:, 2] - 8, 0) * 2]
+    return np.stack(out, 1) if out else np.empty((len(q), 0))
+
+
+def _solve(q, tb, n, k, xy, w, cam, steps, ends=None):
     """Many least-squares fits at once (Levenberg-Marquardt, outliers counted softly)."""
     cost = lambda e: (np.sqrt(1 + e ** 2) - 1).sum(1)
     B, lam, st = len(q), np.full(len(q), 1e-2), np.array([.05, .05, .05, .2, .2, .2, .01, .01])
-    e = _errors(q, tb, n, k, xy, w, cam)
+    e = _errors(q, tb, n, k, xy, w, cam, ends)
     c = cost(e)
     for _ in range(steps):
         Q = np.repeat(q[:, None], 8, 1) + np.eye(8)[None] * st
-        E = _errors(Q.reshape(-1, 8), np.repeat(tb, 8), n, np.repeat(k, 8, 0), np.repeat(xy, 8, 0), np.repeat(w, 8, 0), cam)
+        E = _errors(Q.reshape(-1, 8), np.repeat(tb, 8), n, np.repeat(k, 8, 0), np.repeat(xy, 8, 0), np.repeat(w, 8, 0), cam, ends)
         J = (E.reshape(B, 8, -1) - e[:, None]) / st[None, :, None]
         wt = 1 / np.sqrt(1 + e ** 2)
         A = np.einsum("bik,bjk,bk->bij", J, J, wt)
@@ -133,7 +149,7 @@ def _solve(q, tb, n, k, xy, w, cam, steps):
         A = A + np.einsum("bi,ij->bij", np.einsum("bii->bi", A) * lam[:, None] + 1e-6, np.eye(8))
         q2 = q - np.clip(np.linalg.solve(A, g[..., None])[..., 0], -30, 30)
         q2[:, 6:] = np.clip(q2[:, 6:], 0.3, 1)
-        e2 = _errors(q2, tb, n, k, xy, w, cam)
+        e2 = _errors(q2, tb, n, k, xy, w, cam, ends)
         c2 = cost(e2)
         ok = c2 < c
         q[ok], e[ok], c[ok] = q2[ok], e2[ok], c2[ok]
@@ -141,9 +157,10 @@ def _solve(q, tb, n, k, xy, w, cam, steps):
     return q, c
 
 
-def fit(k, xy, n: int, cam: dict, step: int = 8) -> dict:
+def fit(k, xy, n: int, cam: dict, step: int = 8, ends: tuple | None = None) -> dict:
     """The flight through picture spots xy at frames k (0 = the hit) of a shot n frames long:
-    {"cost" per spot, "path" (n, 3) in court feet, "speed" along the court at the hit, "bounce": (frame, x, y) or None}."""
+    {"cost" per spot, "path" (n, 3) in court feet, "speed" along the court at the hit, "bounce": (frame, x, y) or None}.
+    ends: where the hitter and the next hitter stood (_held), when known."""
     k, xy = np.asarray(k, int), np.asarray(xy, float)
     d = cam["R"].T @ np.array([(xy[0, 0] - cam["cx"]) / cam["f"], (xy[0, 1] - cam["cy"]) / cam["f"], 1.0])
     o = -cam["R"].T @ cam["tv"]
@@ -154,7 +171,7 @@ def fit(k, xy, n: int, cam: dict, step: int = 8) -> dict:
     tb = np.array([t for t in T for _ in guess])
     s = np.unique(np.linspace(0, len(k) - 1, 30).astype(int)) if len(k) > 30 else np.arange(len(k))
     data = lambda B: (np.repeat(k[s][None], B, 0), np.repeat(xy[s][None], B, 0), np.full((B, len(s)), np.sqrt(len(k) / len(s))))
-    q, c = _solve(q, tb, n, *data(len(q)), cam, 10)
+    q, c = _solve(q, tb, n, *data(len(q)), cam, 10, ends)
     air, land = np.where(tb == NONE)[0], np.where(tb != NONE)[0]
     Q, t2 = [q[air[c[air].argmin()]]], [NONE]
     for j in land[np.argsort(c[land])[:4]]:  # try the bounce a frame or two either side
@@ -162,7 +179,7 @@ def fit(k, xy, n: int, cam: dict, step: int = 8) -> dict:
             Q.append(q[j])
             t2.append(int(np.clip(tb[j] + o_, 3, n - 2)))
     Q, t2 = np.array(Q), np.array(t2)
-    Q, c = _solve(Q, t2, n, *data(len(Q)), cam, 12)
+    Q, c = _solve(Q, t2, n, *data(len(Q)), cam, 12, ends)
     j = 1 + int(c[1:].argmin()) if len(Q) > 1 else 0
     if j and not c[j] + BOUNCE_COST < c[0]:
         j = 0

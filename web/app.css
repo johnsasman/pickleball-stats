@@ -165,7 +165,7 @@ td.lt,th.lt{text-align:left!important}
 .rv-main section{margin-bottom:18px}
 .rv-main h3{margin:10px 0 2px}
 .rv-main .chips .chip{min-height:34px;padding:3px 10px;font-size:14px}
-.shotlist{display:grid;grid-template-columns:repeat(8,max-content) minmax(max-content,1fr);column-gap:4px}
+.shotlist{display:grid;grid-template-columns:repeat(3,max-content) minmax(120px,auto) repeat(4,max-content) minmax(max-content,auto);column-gap:4px}
 .shotlist .chip.sm{padding:2px 5px}
 .shotlist .chip.sm.tg{min-width:26px}
 .shotlist .mini.sm{padding:2px 7px}

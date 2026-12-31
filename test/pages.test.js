@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateMatch, replayMatch, computeStats, playerPages } from '../engine/index.js';
+import { generateMatch, replayMatch, computeStats, playerPages, typesForShot } from '../engine/index.js';
 
 const teams = { A: ['P1', 'P2'], B: ['P3', 'P4'] };
 // Add review-only tags (body bags with who was hit) so their counts and plays are checked too.
@@ -97,5 +97,24 @@ test('player drill-down: every number has exactly that many plays', () => {
     assert.ok(checked > 30);
     // Shot-level plays point at a shot hit by the player (or the error shot after the last good one).
     for (const it of out.plays.get('dink.count')) assert.equal(it.entry.rally.shots[it.shot - 1].hitter, 'P2');
+  }
+});
+
+test('counters, kitchen drops and kitchen drives get their own blocks, and are not allowed before shot 4', () => {
+  const hits = { counter: 0, kdrop: 0, kdrive: 0 };
+  for (const rm of rms) for (const g of rm.games) for (const { rally } of g.rallies) for (const s of rally.shots) if (s.type in hits) hits[s.type] += 1;
+  const pages = playerPages(rms);
+  const st = computeStats(rms).players;
+  const fh = playerPages(rms, { wing: 'forehand' }); const bh = playerPages(rms, { wing: 'backhand' });
+  for (const k of Object.keys(hits)) {
+    assert.ok(hits[k] > 0, k);
+    const ids = [...teams.A, ...teams.B];
+    assert.equal(ids.reduce((a, p) => a + pages[p][k].count, 0), hits[k]);
+    for (const p of ids) {
+      assert.equal(st[p].shots.byCategory[k].all.shots, pages[p][k].count);
+      assert.equal(fh[p][k].count + bh[p][k].count, pages[p][k].count);
+      assert.ok(pages[p][k].ultW <= pages[p][k].rallies);
+    }
+    assert.ok(!typesForShot(3).includes(k) && typesForShot(4).includes(k));
   }
 });

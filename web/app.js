@@ -30,7 +30,7 @@ const setting = (m) => (m.venue?.setting === 'indoor' ? 'Indoor' : m.venue?.sett
 const per = (x, games) => (games ? (x / games).toFixed(1) : '–');
 const ENDING = { winner: 'Winner', error: 'Error', serve_fault: 'Serve fault', kitchen_violation: 'Kitchen violation', two_bounce_violation: 'Two-bounce violation', other_violation: 'Violation', replay: 'Replay (do-over)' };
 const LOC = { net: 'net', short: 'short', wide_left: 'wide left', wide_right: 'wide right', long: 'long' };
-const CAT = { serve: 'Serve', return: 'Return', third_drop: '3rd Shot Drop', third_drive: '3rd Shot Drive', third_lob: '3rd Shot Lob', third_untyped: '3rd Shot (untyped)', drive: 'Drive', drop: 'Drop', dink: 'Dink', speedup: 'Speed-up', lob: 'Lob', smash: 'Overhand', reset: 'Reset', other: 'Other shots' };
+const CAT = { serve: 'Serve', return: 'Return', third_drop: '3rd Shot Drop', third_drive: '3rd Shot Drive', third_lob: '3rd Shot Lob', third_untyped: '3rd Shot (untyped)', drive: 'Drive', drop: 'Drop', dink: 'Dink', speedup: 'Speed-up', counter: 'Counter', kdrop: 'Kitchen Drop', kdrive: 'Kitchen Drive', lob: 'Lob', smash: 'Overhand', reset: 'Reset', other: 'Other shots' };
 const matchWinner = (rm) => (rm.gamesWon.A > rm.gamesWon.B ? 'A' : rm.gamesWon.B > rm.gamesWon.A ? 'B' : null);
 // Display order everywhere: the team that served first is listed first (left), and scores follow the same order.
 // The data keeps A = camera-side team; only what's shown is reordered.
@@ -158,8 +158,8 @@ function vplayer(m, videoHtml) {
       ${ui.review ? '' : b('skip', 'Skip dead time', `Jump over the time between rallies, keeping ${PAD_BEFORE} s before each serve and ${PAD_AFTER} s after the last hit`, ui.skipDead)}
       ${b('info', 'Info', 'Show the shot details on the video; tap them to edit', ui.ovOn)}${b('big', ui.bigVid ? 'Exit big' : 'Big', ui.bigVid ? 'Back to the page (Esc)' : 'Fill the screen and keep the shot details')}</div></div>`;
 }
-const TYPE_SHORT = { drive: 'Dv', drop: 'Dp', lob: 'Lb', dink: 'Dk', speedup: 'SU', smash: 'Ov', reset: 'RS' };
-const TYPE_FULL = { drive: 'Drive', drop: 'Drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', smash: 'Overhand', reset: 'Reset' };
+const TYPE_SHORT = { drive: 'Dv', drop: 'Dp', kdrive: 'Kr', kdrop: 'Kd', lob: 'Lb', dink: 'Dk', speedup: 'SU', counter: 'Ct', smash: 'Ov', reset: 'RS' };
+const TYPE_FULL = { drive: 'Drive', drop: 'Drop', kdrive: 'Kitchen drive', kdrop: 'Kitchen drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', counter: 'Counter', smash: 'Overhand', reset: 'Reset' };
 const firstName = (pid) => esc(DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid);
 // Shots of one match in time order. On the review page the rally being reviewed shows (and edits) the unsaved draft.
 function ovShots(mid) {
@@ -487,7 +487,7 @@ function drillPanel(rm, g) {
     const r = it.rally; const d = it.derived; const e = r.ending || {};
     const s = it.shot > 0 ? r.shots?.[it.shot - 1] : null;
     const what = it.shot > 0
-      ? `Shot ${it.shot}${s?.hitter ? ` · ${nm(s.hitter)}` : ''}${s?.type ? ` · ${esc(s.type === 'speedup' ? 'speed-up' : s.type)}` : ''}${s?.wing ? ` · ${s.wing === 'forehand' ? 'FH' : 'BH'}` : ''}`
+      ? `Shot ${it.shot}${s?.hitter ? ` · ${nm(s.hitter)}` : ''}${s?.type ? ` · ${esc((TYPE_FULL[s.type] ?? s.type).toLowerCase())}` : ''}${s?.wing ? ` · ${s.wing === 'forehand' ? 'FH' : 'BH'}` : ''}`
       : `${r.shots?.length ?? 0} shots`;
     const end = `${ENDING[e.type] ?? '?'}${e.player ? ` · ${nm(e.player)}` : ''} · ${(() => { const T = m.teams[d.winnerTeam]; const f = T.map((q) => DB.players.get(q)?.firstName || ''); return (f[0] && f[1] && f[0] !== f[1] ? f.map(esc) : T.map(nm)).join(' & '); })()} won`;
     const t = it.t ?? r.tStart ?? 0;
@@ -607,7 +607,7 @@ function matchView(id) {
     const { rally: r, derived: d } = e;
     const en = r.ending || {};
     const endTxt = d.replay ? 'Replay' : `${ENDING[en.type] ?? '?'} · ${nm(en.player)}${en.missLocation ? ` · ${LOC[en.missLocation]}` : ''}`;
-    const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(s.type ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), [i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '', s.netCord ? 'net cord' : ''].filter(Boolean).join(' · ')]));
+    const shots = (r.shots || []).map((s, i) => tr([n(i + 1), n(s.t != null ? mt(s.t) : ''), nm(s.hitter), esc(TYPE_FULL[s.type]?.toLowerCase() ?? (i === 0 ? 'serve' : i === 1 ? 'return' : '')), esc(s.wing ?? '?'), esc(s.courtSide ?? '?'), [i + 1 === r.lastGoodShot ? '<b>last good shot</b>' : '', s.netCord ? 'net cord' : ''].filter(Boolean).join(' · ')]));
     const issues = rm.issues.filter((x) => x.game === d.gameIndex && x.rally === d.rallyIndex).map((x) => `<p class="flag">${esc(namedMsg(x.message, m))}</p>`).join('');
     return `<details class="rally"><summary><span class="num">${d.rallyIndex + 1}</span><span>G${d.gameIndex + 1} ${esc(d.scoreCall)}</span><span>${nm(d.server)}</span><span class="n hide-s">${r.shots?.length ?? 0}</span><span class="hide-s">${endTxt}</span><span>${r.review?.flagged ? '<span class="flag" title="Flagged for review">!</span>' : ''}</span></summary>
       <div class="shots"><p>${d.replay ? 'Replay (do-over): no point, and the same serve is taken again. Not counted in any stat.' : `${endTxt}. Rally won by ${teamNames(m, d.winnerTeam)} (last good shot ${r.lastGoodShot}).`}</p>${issues}
@@ -819,7 +819,7 @@ function summary(pid, ms) {
   const losses = rms.reduce((a, rm) => a + rm.games.filter((g) => g.winnerTeam && g.winnerTeam !== teamOf(rm.match, pid)).length, 0);
   return { s, games, wins, losses, matches: ms.length };
 }
-const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', '3rd Shots'], ['drives', 'Drives'], ['drops', 'Drops'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['lobs', 'Lobs'], ['smashes', 'Overhands'], ['resets', 'Resets']];
+const PAGES = [['results', 'Overall: Results'], ['detail', 'Overall: Detail'], ['serving', 'Serving'], ['returning', 'Returning'], ['third', '3rd Shots'], ['drives', 'Drives'], ['drops', 'Drops'], ['kdrives', 'Kitchen Drives'], ['kdrops', 'Kitchen Drops'], ['dinks', 'Dinks'], ['speedups', 'Speed-Ups'], ['counters', 'Counters'], ['lobs', 'Lobs'], ['smashes', 'Overhands'], ['resets', 'Resets']];
 // Serving and Returning have two views: Overall and Rally Progression. Sorting is remembered per view.
 const hasProg = (V) => ['serving', 'returning'].includes(V.page) && V.sub === 'prog';
 const sortKey = (V) => `${V?.page}${hasProg(V ?? {}) ? ':prog' : ''}`;
@@ -920,6 +920,9 @@ function pageColumns(page) {
     case 'drops': return shotCols((x) => x.drop, RALLY_LOCS, { rallies: true });
     case 'dinks': return shotCols((x) => x.dink, ['net', 'wide_left', 'wide_right'], { rallies: true });
     case 'speedups': return shotCols((x) => x.speedup, RALLY_LOCS, { rallies: true });
+    case 'counters': return shotCols((x) => x.counter, RALLY_LOCS, { rallies: true });
+    case 'kdrives': return shotCols((x) => x.kdrive, RALLY_LOCS, { rallies: true });
+    case 'kdrops': return shotCols((x) => x.kdrop, RALLY_LOCS, { rallies: true });
     case 'lobs': return shotCols((x) => x.lob, RALLY_LOCS, { rallies: true });
     case 'smashes': return shotCols((x) => x.smash, RALLY_LOCS, { rallies: true });
     case 'resets': return shotCols((x) => x.reset, RALLY_LOCS, { rallies: true });
@@ -937,9 +940,12 @@ const PAGE_NOTES = {
   drops: `${SHOT_NOTE} Drops anywhere from the 3rd shot on. Rallies, Ult W and Ult L count rallies with at least one drop by the player.`,
   dinks: `${SHOT_NOTE} Rallies, Ult W and Ult L count rallies with at least one dink by the player.`,
   speedups: `${SHOT_NOTE} Rallies, Ult W and Ult L count rallies with at least one speed-up by the player.`,
+  counters: `${SHOT_NOTE} A counter is a fast hit near the kitchen, with the opponents near theirs, right after a speed-up or another counter. Rallies, Ult W and Ult L count rallies with at least one counter by the player.`,
+  kdrives: `${SHOT_NOTE} A kitchen drive is a fast hit near the kitchen while the opponents are not near theirs. Rallies, Ult W and Ult L count rallies with at least one kitchen drive by the player.`,
+  kdrops: `${SHOT_NOTE} A kitchen drop is a slow hit near the kitchen, while the opponents are not near theirs, that lands near the other kitchen. Rallies, Ult W and Ult L count rallies with at least one kitchen drop by the player.`,
   lobs: `${SHOT_NOTE} Lobs anywhere in the rally, including 3rd-shot lobs. Rallies, Ult W and Ult L count rallies with at least one lob by the player.`,
-  smashes: `${SHOT_NOTE} An overhand is an overhead hit, tagged in review. Rallies, Ult W and Ult L count rallies with at least one overhand by the player.`,
-  resets: `${SHOT_NOTE} A reset is a soft defensive shot from a speed-up or drive into or near the kitchen, tagged in review (a 3rd-shot reset counts as a drop). Rallies, Ult W and Ult L count rallies with at least one reset by the player.`,
+  smashes: `${SHOT_NOTE} An overhand is a fast overhead hit. Rallies, Ult W and Ult L count rallies with at least one overhand by the player.`,
+  resets: `${SHOT_NOTE} A reset is a slow hit near the kitchen, with the opponents near theirs, right after a counter. Rallies, Ult W and Ult L count rallies with at least one reset by the player.`,
 };
 function playersView() {
   const V = (ui.pp ??= { page: 'results', sub: '', wing: '', side: '', types: ['drive', 'drop', 'all'] });
@@ -1044,11 +1050,11 @@ function playerStatSections(pid, ms) {
     return `<button class="dn" data-pdrill="${esc(path)}" data-pflt="${esc(c.flt ?? '')}" data-sec="${id}" data-label="${esc(label)}">${v}</button>`;
   };
   const one = (page, base, id) => gtable(pageColumns(page).filter((c) => c.h !== 'G'), [{ label: '', x: pg, base }], { first: '', link: link(id) });
-  const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'short', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS], ['smash', 'Overhands', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['other', 'Untyped', RALLY_LOCS]].filter(([k]) => pg[k].count);
+  const kinds = [['drive', 'Drives', RALLY_LOCS], ['drop', 'Drops', RALLY_LOCS], ['kdrive', 'Kitchen Drives', RALLY_LOCS], ['kdrop', 'Kitchen Drops', RALLY_LOCS], ['dink', 'Dinks', ['net', 'short', 'wide_left', 'wide_right']], ['speedup', 'Speed-Ups', RALLY_LOCS], ['counter', 'Counters', RALLY_LOCS], ['reset', 'Resets', RALLY_LOCS], ['smash', 'Overhands', RALLY_LOCS], ['lob', 'Lobs', RALLY_LOCS], ['other', 'Untyped', RALLY_LOCS]].filter(([k]) => pg[k].count);
   // Forehand/backhand and left/right: the same engine with a filter per column group.
   const split = (a, b, la, lb, key) => {
     const A = playerPages(rms, { [key]: a })[pid]; const B = playerPages(rms, { [key]: b })[pid];
-    const rows = [['serving', 'Serve'], ['returning', 'Return'], ['drive', 'Drive'], ['drop', 'Drop'], ['dink', 'Dink'], ['speedup', 'Speed-Up'], ['reset', 'Reset'], ['smash', 'Overhand'], ['lob', 'Lob'], ['other', 'Untyped']]
+    const rows = [['serving', 'Serve'], ['returning', 'Return'], ['drive', 'Drive'], ['drop', 'Drop'], ['kdrive', 'Kitchen Drive'], ['kdrop', 'Kitchen Drop'], ['dink', 'Dink'], ['speedup', 'Speed-Up'], ['counter', 'Counter'], ['reset', 'Reset'], ['smash', 'Overhand'], ['lob', 'Lob'], ['other', 'Untyped']]
       .filter(([k]) => pg[k].count).map(([k, label]) => ({ label: `<span class="typ">${label}</span>`, x: { a: A?.[k], b: B?.[k] }, base: k }));
     const col = (side, grp, flt, h, f, p, cls = '') => ({ ...C(h, (x) => (x[side] ? f(x[side]) : 0), cls, grp, p), flt, lbl: `${grp} ${h}` });
     const cols = [[a, la, 'a'], [b, lb, 'b']].flatMap(([v, grp, side]) => [
@@ -1440,8 +1446,6 @@ function reviewView() {
   const first0 = (pid) => DB.players.get(pid)?.firstName || DB.players.get(pid)?.name?.split(' ')[0] || pid;
   // First names keep the line short; use full names when partners share a first name.
   const first = (pid) => { const mates = m.teams[teamOf(m, pid)]; return mates.filter((q) => first0(q) === first0(pid)).length > 1 ? nm(pid) : esc(first0(pid)); };
-  const TYPE_LBL = { drive: 'Dv', drop: 'Dp', lob: 'Lb', dink: 'Dk', speedup: 'SU', smash: 'Ov', reset: 'RS' };
-  const TYPE_NAME = { drive: 'Drive', drop: 'Drop', lob: 'Lob', dink: 'Dink', speedup: 'Speed-up', smash: 'Overhand', reset: 'Reset' };
   const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
   // One-button toggles for wing and court: tap cycles blank -> first -> second -> blank. Teal = F / L, coral = B / R.
   const tog = (act, i, cur, a, b, la, lb, ta, tb) => `<button class="chip sm tg ${cur === a ? 'ta' : cur === b ? 'tb' : ''}" data-act="${act}cyc" data-i="${i}" data-a="${a}" data-b="${b}" title="${esc(cur === a ? ta : cur === b ? tb : 'Not set')}: tap to change">${cur === a ? la : cur === b ? lb : '?'}</button>`;
@@ -1453,7 +1457,7 @@ function reviewView() {
       ? `<button class="jump sjump sn num" data-t="${Number(s.t)}" data-lead="1.5" title="Play the video from just before ${what}">▶ ${lbl}</button><span class="st dim num">${mt(s.t)}</span>`
       : `<span class="sn num">${lbl}</span><span class="st dim num"></span>`}
       <span class="sg"><i class="gl">Hitter</i>${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${spot(m, p)}`, nm(p))).join('')}</span>
-      <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_LBL[t], s.type === t, '', TYPE_NAME[t])).join('')}</span>
+      <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_SHORT[t], s.type === t, '', TYPE_FULL[t])).join('')}</span>
       <span class="sg"><i class="gl">Wing</i>${tog('wing', i, s.wing, 'forehand', 'backhand', 'F', 'B', 'Forehand', 'Backhand')}</span>
       <span class="sg"><i class="gl">Court</i>${tog('side', i, s.courtSide, 'left', 'right', 'L', 'R', 'Left court (left of partner)', 'Right court (right of partner)')}</span>
       <span class="sg">${n >= 2 ? `<i class="gl">Bnce</i>${tog('contact', i, contactOf(s, n), 'bounce', 'volley', 'B', 'V', 'Bounce: hit after it bounced', 'Volley: hit out of the air')}` : ''}</span>
@@ -1470,8 +1474,8 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
-          <p class="dim legend">Type: Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Ov overhand, Lb lob. Wing: tap to switch F forehand / B backhand. Court: tap to switch L / R, where the hitter stood relative to their partner, not which hand. Bnce: tap to switch B bounce / V volley (shots 2 and 3 start as B). Extra: A ATP, E Erne, N net cord.</p>
-          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Dk dink, SU speed-up, RS reset, Ov overhand, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="Tap to switch B bounce / V volley. Shots 2 and 3 must bounce, so they start as B">Bnce</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
+          <p class="dim legend">Type: Dv drive, Dp drop, Kr kitchen drive, Kd kitchen drop, Dk dink, SU speed-up, Ct counter, RS reset, Ov overhand, Lb lob. Wing: tap to switch F forehand / B backhand. Court: tap to switch L / R, where the hitter stood relative to their partner, not which hand. Bnce: tap to switch B bounce / V volley (shots 2 and 3 start as B). Extra: A ATP, E Erne, N net cord.</p>
+          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Kr kitchen drive, Kd kitchen drop, Dk dink, SU speed-up, Ct counter, RS reset, Ov overhand, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="Tap to switch B bounce / V volley. Shots 2 and 3 must bounce, so they start as B">Bnce</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map(shotRow).join('')}</div>
           <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
             ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}

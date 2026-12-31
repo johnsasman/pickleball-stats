@@ -470,6 +470,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                     log(f"Which partner hit it: read from the ball and both players' hands on {n_w} of {sum(len(c['pops']) for c in clips)} shots", logf)
                 except Exception as e:  # keep the wrist-speed reading
                     log(f"  reading which partner hit it failed ({type(e).__name__}: {e}); using the faster wrist", logf)
+                try:  # hit types: how fast, how high and how deep each ball flew
+                    from . import shottype
+                    from .hits import wrists
+                    if locals().get("cam"):
+                        n_f = shottype.read(clips, [q["t"] for q in pops], ball.window, va.H, cam, wrists(pops))
+                        log(f"Hit types: read the ball's flight after {n_f} shots", logf)
+                except Exception as e:  # keep the types from the rhythm of the sounds
+                    log(f"  reading the ball's flights failed ({type(e).__name__}: {e}); hit types from the sounds alone", logf)
             find_landings(clips, va, vis_src, root, logf, ball)
             if ball is not None:
                 try:  # winner or error: what the ball did after the last hit
