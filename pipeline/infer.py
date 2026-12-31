@@ -715,6 +715,42 @@ def _infer_plain(clips: list[dict], setup: dict, p: InferParams) -> tuple[dict, 
     return match, summary, actions, score
 
 
+SWITCH_MARGIN = 2.0  # how much better one change of ends must explain the clothes than none (summed over rallies)
+
+
+def _pair_dist(p, q) -> float:
+    import numpy as np
+    return min(np.linalg.norm(p[0] - q[0]) + np.linalg.norm(p[1] - q[1]), np.linalg.norm(p[0] - q[1]) + np.linalg.norm(p[1] - q[0]))
+
+
+def video_flips(readings: list) -> list[int] | None:
+    """Where the teams changed ends, from the players' clothes alone: the pair near the camera starts to look like the
+    pair that was far away at the start. Returns 0/1 per clip for one change of ends, or None if the clothes don't show
+    one clearly. Used only as a starting point for infer_match, which keeps whichever start explains the match best."""
+    import numpy as np
+
+    def pair(o, t):
+        lk = (o or {}).get("look") or {}
+        a, b = lk.get(f"{t}:left"), lk.get(f"{t}:right")
+        return (np.array(a, float), np.array(b, float)) if a is not None and b is not None else None
+
+    N, F = [pair(o, "A") for o in readings], [pair(o, "B") for o in readings]
+    idx = [i for i in range(len(readings)) if N[i] is not None and F[i] is not None]
+    if len(idx) < 6:
+        return None
+    ref = idx[:3]
+    s = {}
+    for i in idx:
+        same = np.mean([_pair_dist(N[i], N[j]) + _pair_dist(F[i], F[j]) for j in ref])
+        swap = np.mean([_pair_dist(N[i], F[j]) + _pair_dist(F[i], N[j]) for j in ref])
+        s[i] = (same - swap) / (same + swap + 1e-6)  # > 0: the ends look swapped from the start
+    none = sum(-v for v in s.values())
+    fit, k = max((sum(-v if i < k else v for i, v in s.items()), k) for k in range(1, len(readings)))
+    if fit - none < SWITCH_MARGIN:
+        return None
+    return [0 if i < k else 1 for i in range(len(readings))]
+
+
 def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[dict, dict]:
     p = p or InferParams()
     rule = switch_rule(setup)
@@ -753,6 +789,9 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
         flips = settle(less, guess(less))[4]
         if flips != best[4]:
             best = max(best, settle(orig, flips), key=lambda b: b[0])
+    vf = video_flips(orig) if rule and not times else None
+    if vf and vf != best[4]:  # where the players' clothes say the teams changed ends: one more place to start from
+        best = max(best, settle(orig, vf), key=lambda b: b[0])
     _, match, summary, actions, flips, obs = best
     for c, o in zip(clips, obs):
         c["obs"] = o
