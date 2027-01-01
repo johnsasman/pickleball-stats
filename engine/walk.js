@@ -2,6 +2,7 @@
 // A rally counts as checked once it is saved in review, changed or not (review.reviewed), so progress is stored in
 // the match's corrections file and is still there after a break or on another device.
 // rm is a replayed match (replayMatch), with rm.issues from validateMatch when conflicts are wanted.
+import { endingProblem } from './endings.js';
 
 const entries = (rm) => rm.games.flatMap((gm) => gm.rallies);
 export const isChecked = (e) => !!e.rally.review?.reviewed;
@@ -33,6 +34,6 @@ export function nextUnchecked(rm, from = -1) {
 
 /** Positions of checked rallies that don't add up, usually because a fix elsewhere moved the serve. */
 export function checkedConflicts(rm) {
-  return entries(rm).flatMap((e, i) => (isChecked(e) && (rm.issues || []).some((x) => x.severity === 'error'
-    && x.game === e.derived.gameIndex && x.rally === e.derived.rallyIndex) ? [i] : []));
+  return entries(rm).flatMap((e, i) => (isChecked(e) && (endingProblem(e.rally, rm.match, e.derived) || (rm.issues || []).some((x) => x.severity === 'error'
+    && x.game === e.derived.gameIndex && x.rally === e.derived.rallyIndex)) ? [i] : []));
 }

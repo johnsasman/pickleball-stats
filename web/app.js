@@ -2,7 +2,7 @@ import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { saveQueue } from './saves.js';
 import { CONDITIONS, videoFacts, findCity, weatherFor, weatherText } from './weather.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
-import { chooseEnding, chooseLastGoodShot, markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone, everyRally, isChecked, checkedCount, nextUnchecked, checkedConflicts, cutOff, insertHit, dropHit, setWinnerSide, serveProblem, serveView, breaksNextServe } from './engine/index.js';
+import { markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone, everyRally, isChecked, checkedCount, nextUnchecked, checkedConflicts, cutOff, insertHit, dropHit, setWinnerSide, serveProblem, serveView, breaksNextServe, creditTeam, syncEnding, endingProblem, pickEnding, pickLastGoodShot, lastWasMiss, lastWasWinner, dropAfter, credit, nextServeFits } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -299,8 +299,11 @@ function ovAct(btn) {
   const it = list[idx];
   if (!it) return;
   const s = it.s; const n = it.k + 1; const val = btn.dataset.v;
-  if (act === 'hit') s.hitter = val;
-  else if (act === 'type') s.type = s.type === val ? null : val;
+  if (act === 'hit') {
+    s.hitter = val;
+    const e = DB.rm.get(m.id).games[it.g]?.rallies[it.r];
+    if (e) syncEnding(it.draft ? ui.review.draft : e.rally, m, e.derived); // the shot that ended the rally names who is credited
+  } else if (act === 'type') s.type = s.type === val ? null : val;
   else if (act === 'cyc') {
     const { key, a, b } = btn.dataset;
     const cur = key === 'contact' ? contactOf(s, n) : s[key];
@@ -1722,17 +1725,20 @@ function reviewView() {
   const d = rm.games[g].rallies[r].derived;
   const x = R.draft;
   const shots = x.shots;
-  const issues = validateRally(x, { ...d, winnerTeam: winnerSideFromLastGoodShot(x.lastGoodShot) === 'servers' ? d.servingTeam : d.receivingTeam }, m); // checked against the winner as edited
+  // When an earlier wrong winner gave the serve to the other team, list the hits by who really serves here.
+  const clash = serveProblem(m, g, r, x);
+  const sv = serveView(m, d, x, clash);
   const ws = winnerSideFromLastGoodShot(x.lastGoodShot);
-  const wt = ws === 'servers' ? d.servingTeam : d.receivingTeam;
+  const wt = ws === 'servers' ? sv.servingTeam : sv.receivingTeam;
+  const prob = endingProblem(x, m, sv);
+  // Checked against the rally as edited.
+  const issues = validateRally(x, { ...d, servingTeam: sv.servingTeam, receivingTeam: sv.receivingTeam, winnerTeam: wt }, m)
+    .filter((i) => !prob || !/^(Shot \d+ hitter|A missed shot should|Ending |Miss credited|Winner credited)/.test(i.message)); // the ones about the ending show where they can be fixed
   const outcome = ws === 'servers' ? 'Point to the serving team.' : d.serverNumber === 1 ? 'Serve passes to the second server.' : 'Side-out.';
   const orig = m.games[g].rallies[r];
   const changed = JSON.stringify(orig) !== JSON.stringify(x);
   const isRp = (z) => z.ending?.type === 'replay';
   const flipped = isRp(x) !== isRp(orig) || (!isRp(x) && winnerSideFromLastGoodShot(orig.lastGoodShot) !== ws);
-  // When an earlier wrong winner gave the serve to the other team, list the hits by who really serves here.
-  const clash = serveProblem(m, g, r, x);
-  const sv = serveView(m, d, x, clash);
   const wrongTeam = sv.servingTeam !== d.servingTeam;
   const teamPlayers = (n) => (n === 1 && wrongTeam ? [...m.teams[sv.servingTeam], ...m.teams[d.servingTeam]] : m.teams[teamOfShot(n, sv.servingTeam)]);
   const cause = clash?.rally != null ? rm.games[g].rallies[clash.rally].derived : null;
@@ -1766,6 +1772,23 @@ function reviewView() {
       <span class="sx"><button class="mini sm" data-act="ins" data-i="${i}" title="Add a shot after this one">+</button>${shots.length > 1 ? `<button class="mini sm" data-act="del" data-i="${i}" title="Remove this shot">×</button>` : ''}</span></div>`;
   };
   const e = x.ending || {};
+  // What about the ending doesn't add up, with the ways to settle it. Saving waits until nothing is left.
+  const L = shots.length; const N = x.lastGoodShot;
+  const fixBtn = (act, label) => `<button class="jump" data-act="${act}">${label}</button>`;
+  const fits = prob === 'unheard' && !clash ? nextServeFits(m, g, r, x) : null;
+  const wonBy = (n) => esc(teamList(m, teamOfShot(n, sv.servingTeam)));
+  const many = (a, b) => (a === b ? `Shot ${a} is` : `Shots ${a} to ${b} are`);
+  const over = e.type === 'error' ? N + 1 : N;
+  const probBox = !prob ? '' : `<div class="servefix">${{
+    pick: '<p><b>Pick how the rally ended.</b></p>',
+    turns: '<p><b>Fix the hits first.</b> Some are marked as a player whose team can\'t hit that shot (the names with a question mark above).</p>',
+    unheard: `<p><b>Shot ${L} can't be both the last good shot and the error.</b> Which was it?${fits == null ? '' : ` The next serve fits if ${esc(teamList(m, fits ? wt : wt === 'A' ? 'B' : 'A'))} won this rally.`}</p>
+      <p>${fixBtn('lastmiss', `Shot ${L} was the miss (${wonBy(L + 1)} win)`)} ${fixBtn('lastwin', `Shot ${L} was a winner (${wonBy(L)} win)`)}</p>
+      <p>Or shot ${L} was good and the miss after it wasn't heard (${wonBy(L)} win). Who missed it? ${m.teams[teamOfShot(L + 1, sv.servingTeam)].map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), false, `t${spot(m, p)}`)).join(' ')}</p>`,
+    after: `<p><b>${many(over + 1, L)} listed after the rally was over.</b></p><p>${fixBtn('dropafter', over + 1 === L ? `Remove shot ${L}` : `Remove shots ${over + 1} to ${L}`)} ${fixBtn('lastmiss', `Shot ${L} was the miss (${wonBy(L + 1)} win)`)} ${fixBtn('lastwin', `Shot ${L} was a winner (${wonBy(L)} win)`)}</p>`,
+    who: `<p><b>Pick who it's credited to.</b></p>`,
+    mixed: '<p><b>The ending and the last good shot don\'t go together.</b> Tap the ending again, or the last good shot.</p>',
+  }[prob]}</div>`;
   const CONF = { ending: 'how the rally ended', hitters: 'who hit each shot', shots: 'the shot count', types: 'the shot types' };
   const conf = x.confidence ? Object.entries(x.confidence).map(([k, v]) => `${Math.round(v * 100)}% sure of ${esc(CONF[k] ?? k)}`).join(', ') : '';
   return `${head}<div class="band"><div class="wrap review">
@@ -1786,9 +1809,10 @@ function reviewView() {
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}
             ${ui.review.confirmDrop ? '<span class="flag">Delete this rally as noise?</span> <button class="mini" data-act="dropyes">Yes, not a rally</button> <button class="mini" data-act="dropno">Keep</button>' : '<button class="mini" data-act="drop">Not a rally</button>'}</div></section>
         <section><h2>How it ended</h2>
+        ${probBox}
         <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + (e.touch ? 2 : 1) }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
-        ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${teamOrder(m).flatMap((t) => m.teams[t]).map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${spot(m, p)}`)).join('')}</div>`}
+        ${!e.type || e.type === 'replay' || prob === 'unheard' || prob === 'after' ? '' : `<h3>Credited to</h3><div class="chips">${(e.type === 'serve_fault' ? [sv.server] : m.teams[creditTeam(x, sv)]).map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${spot(m, p)}`)).join('')}</div>`}
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>
           ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${spot(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
@@ -1796,16 +1820,16 @@ function reviewView() {
           ${e.touch ? `<h3>Where it went <span class="dim">(optional)</span></h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="touchloc" data-v="${l}"`, LOC[l], e.touchMiss === l)).join('')}</div>
           <p class="dim">Still a winner: the touch doesn't count as a shot or an error. Tap the name again if nobody touched it.</p>` : ''}` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
-        <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
+        ${prob ? '' : `<p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>`}
         ${nextBreaks ? `<p class="flag">Check who won: ${nm(m.games[g].rallies[r + 1].shots[0].hitter)} serves the next rally, and that only fits if ${esc(teamList(m, wt === 'A' ? 'B' : 'A'))} won this one.</p>` : ''}
-        <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
+        <div class="rv-save"><button class="primary" data-act="save"${prob ? ' disabled' : ''}>${prob ? 'Settle how it ended to save' : changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
       </section>
       </div>
       <aside class="rv-side">
         ${videoBox(m, Number(x.tStart) || 0, `Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.`)}
         ${x.tStart != null ? `<p><button class="jump" data-t="${Number(x.tStart) || 0}">Replay this rally</button></p>` : ''}
         <p>${nm(d.server)} serves (server ${d.serverNumber}) to ${nm(d.returner)}.</p>
-        <div class="why">${conf ? `<p>${R.all ? '<b>How sure the system was:</b> ' : '<b>Why it\'s here:</b> the system is only '}${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(namedMsg(i.message, m))}</p>`).join('') : '<p class="ok">No consistency problems.</p>'}</div>
+        <div class="why">${conf ? `<p>${R.all ? '<b>How sure the system was:</b> ' : '<b>Why it\'s here:</b> the system is only '}${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(namedMsg(i.message, m))}</p>`).join('') : prob ? '' : '<p class="ok">No consistency problems.</p>'}</div>
       </aside>
     </div>
     ${tools(m)}
@@ -1887,7 +1911,7 @@ function reviewAct(btn) {
   if (R.all && (act === 'prev' || act === 'next')) { walkTo(R.pos + (act === 'next' ? 1 : -1)); return; }
   if (act === 'prev') { R.note = ''; R.pos -= 1; loadDraft(); }
   else if (act === 'next') { R.note = ''; R.pos += 1; loadDraft(); }
-  else if (act === 'hit') x.shots[i].hitter = v;
+  else if (act === 'hit') { x.shots[i].hitter = v; syncEnding(x, m, serveView(m, d, x, serveProblem(m, g, r, x))); }
   else if (act === 'type') x.shots[i].type = x.shots[i].type === v ? null : v;
   else if (act === 'wing') x.shots[i].wing = x.shots[i].wing === v ? null : v;
   else if (act === 'wingcyc' || act === 'sidecyc' || act === 'contactcyc') {
@@ -1920,18 +1944,22 @@ function reviewAct(btn) {
     dropHit(x, i, m, sv);
     R.added = { i: -1, at: Math.max(0, i - 1), text: `Removed shot ${i + 1}.${x.lastGoodShot !== was ? ` The same team still wins the rally, so the last good shot is now ${x.lastGoodShot === 0 ? '0 (a serve fault)' : `shot ${x.lastGoodShot}`}.` : ''}` };
   }
-  else if (act === 'lgs') chooseLastGoodShot(x, Number(v), d.server, fixTeams);
+  else if (act === 'lgs') pickLastGoodShot(x, Number(v), m, sv, fixTeams);
+  else if (act === 'lastmiss') lastWasMiss(x, m, sv);
+  else if (act === 'lastwin') lastWasWinner(x, m, sv);
+  else if (act === 'dropafter') dropAfter(x, m, sv);
   else if (act === 'etype') {
     if (v === 'error' && x.ending?.type === 'winner' && !x.ending.touch && R.offTouch && x.shots.length === x.lastGoodShot) {
       markTouch(x, R.offTouch.touch.hitter, R.offTouch.touch);
       if (R.offTouch.miss) x.ending.touchMiss = R.offTouch.miss;
     }
-    chooseEnding(x, v, d.server, fixTeams);
-  } else if (act === 'eplayer') x.ending = { ...x.ending, player: v };
+    pickEnding(x, v, m, g, r, sv, fixTeams);
+  } else if (act === 'eplayer') credit(x, v, m, sv);
   else if (act === 'loc') x.ending = { ...x.ending, missLocation: v };
   else if (act === 'reset') { R.note = ''; loadDraft(); }
   else if (act === 'save') {
     setTouchAside(x);
+    if (endingProblem(x, m, sv)) { route(); return; }
     const orig = m.games[g].rallies[r];
     const changed = JSON.stringify(orig) !== JSON.stringify(x);
     x.review = { ...(x.review || {}), flagged: false, reviewed: true, edited: !!(orig.review?.edited || changed) };

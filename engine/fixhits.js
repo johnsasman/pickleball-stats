@@ -118,9 +118,11 @@ export function serveView(m, d, x, problem) {
   return servingTeam === d.servingTeam ? d : { ...d, servingTeam, receivingTeam: otherTeam(servingTeam), returner: null };
 }
 
-/** Would saving x as rally r leave the next rally with the wrong player serving, when it fits now? */
-export function breaksNextServe(m, g, r, x) {
-  const was = replayGame(m, g, {}).rallies[r + 1];
-  const will = replayGame(m, g, { [r]: x }).rallies[r + 1];
-  return !!was && !!will && !serveClash(was) && serveClash(will);
+/** Does the next rally's serve fit the score if rally r is x? null when there is no next rally to tell. */
+export function nextServeFits(m, g, r, x) {
+  const next = replayGame(m, g, { [r]: x }).rallies[r + 1];
+  return next?.rally.shots?.[0]?.hitter == null ? null : !serveClash(next);
 }
+
+/** Would saving x as rally r leave the next rally with the wrong player serving, when it fits now? */
+export const breaksNextServe = (m, g, r, x) => nextServeFits(m, g, r, m.games[g].rallies[r]) === true && nextServeFits(m, g, r, x) === false;

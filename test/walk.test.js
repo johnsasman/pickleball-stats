@@ -6,7 +6,7 @@ import { cutOff, generateMatch, replayMatch, everyRally, checkedCount, nextUnche
 const make = (marks, issues = []) => ({
   issues,
   match: { games: marks.map((g) => ({ rallies: g.map((c) => ({ review: { reviewed: !!c } })) })) },
-  games: marks.map((g, gi) => ({ rallies: g.map((c, ri) => ({ rally: { review: c ? { reviewed: true } : undefined }, derived: { gameIndex: gi, rallyIndex: ri } })) })),
+  games: marks.map((g, gi) => ({ rallies: g.map((c, ri) => ({ rally: { ending: { type: 'replay' }, review: c ? { reviewed: true } : undefined }, derived: { gameIndex: gi, rallyIndex: ri } })) })),
 });
 
 test('every rally is listed in playing order, flagged or not', () => {
@@ -26,6 +26,14 @@ test('only checked rallies with an error are called out', () => {
   const err = (game, rally, severity = 'error') => ({ game, rally, severity });
   const rm = make([[1, 1, 0], [1, 0]], [err(0, 0, 'warning'), err(0, 2), err(1, 0)]);
   assert.deepEqual(checkedConflicts(rm), [3]);
+});
+
+test('a checked rally whose ending contradicts itself is called out', () => {
+  const rm = make([[1, 0]]);
+  rm.match.teams = { A: ['a1', 'a2'], B: ['b1', 'b2'] };
+  const bad = { shots: [{ hitter: 'b1' }, { hitter: 'a1' }, { hitter: 'b2' }], lastGoodShot: 3, ending: { type: 'error', player: 'b2' } };
+  for (const e of rm.games[0].rallies) { Object.assign(e.rally, bad); e.derived.servingTeam = 'B'; }
+  assert.deepEqual(checkedConflicts(rm), [0]);
 });
 
 test('rallies cut off by a score that ends the game early still count as unchecked', () => {

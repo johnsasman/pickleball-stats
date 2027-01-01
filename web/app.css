@@ -185,6 +185,7 @@ td.lt,th.lt{text-align:left!important}
 .addnote{grid-column:1/-1;width:0;min-width:100%;box-sizing:border-box;margin:0;padding:2px 4px 8px;font-size:14px;font-weight:600;color:#0e6a63}
 .servefix{background:#fff4d6;border:1px solid var(--gold);border-radius:10px;padding:12px 14px;margin-bottom:14px}
 .servefix p{margin:0 0 10px}
+.rv-save .primary:disabled{opacity:.5;cursor:default}
 .servefix p:last-child{margin:0}
 .shot1.shead{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#666);border-top:0;padding-bottom:0}
 .shot1 .gl{display:none}
