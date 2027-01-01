@@ -40,11 +40,15 @@ def compare(match, seconds, spawn, send_home):
     base = "/tmp/trial"
     shutil.rmtree(base, ignore_errors=True)
     m = Mirror(GoogleDrive(), base + "/drive", lambda msg: None)
-    m.pull(skip=("Data/", "App/corrections"))
-    setup = next(s for s in read_json(base + "/drive/App/setups.json", []) if s["id"] == match)
-    setup.pop("reprocess", None)
+    m.pull(skip=("Data/logs/", "Data/video/", "App/corrections"))
+    done = read_json(f"{base}/drive/Data/matches/{match}.json", None)  # setups.json forgets a match once it is processed
+    if not done:
+        raise RuntimeError(f"{match} has no match file; try a match that was processed before")
+    setup = {k: done[k] for k in ("id", "date", "teams", "format", "switchEnds", "answerKey", "video") if done.get(k)} | (done.get("setup") or {})
     stem = lambda n: os.path.splitext(os.path.basename(n))[0].lower()
-    rel = next(r for r in m.remote if r.startswith(("Inbox/", "Processed/")) and stem(r) == stem(setup["video"]["fileName"]))
+    rel = next((r for r in m.remote if r.startswith(("Inbox/", "Processed/")) and stem(r) == stem(setup["video"]["fileName"])), None)
+    if not rel:
+        raise RuntimeError("the match's video is in neither Inbox/ nor Processed/")
     video, weights = m.remote[rel]["id"], m.remote["BallTracking/ballnet.pt"]["id"]
     m.fetch_video(rel)
     short = first_seconds(m._path(rel), seconds)
