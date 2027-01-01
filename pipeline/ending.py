@@ -8,6 +8,9 @@ ended, never who won it.
 
 The same reading also says how likely the team that hit last won the point (models/last_won_check.json). The scoring
 weighs that against who serves next (infer.landing_lp).
+
+Both chances are close calls in many rallies, and half a pixel more or less in where the ball was seen used to flip them
+from one run to the next. So the ball is followed several times with its spots moved a little, and the chances averaged.
 """
 from __future__ import annotations
 
@@ -22,6 +25,7 @@ from .track import SOUND_LAG, ball_path
 
 BEFORE, AFTER = 1.0, 3.0   # seconds of the ball read around the last hit
 DROP_FT = 5.0              # a low point of the ball this far past the net, toward the camera, is a ball that went over
+SHIFTS, SHIFT_PX = 8, 0.5  # the ball is followed this many more times, each spot moved about this much (pixels)
 LANDED_IN = 0.85           # ... and inside the lines the team that hit it won (11 of 12 marked points; 30 of 112 in all)
 SPANS = ((0, 0.5), (0.5, 1), (1, 1.5), (1.5, 2.2), (2.2, 3))
 
@@ -56,7 +60,7 @@ def landed_in(path: dict, t0: float, H, last: float) -> bool:
 
 
 def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None = None) -> int:
-    """Saves clip["obs"]["after"] = {"A"|"B": the ball after the last hit, if that team hit it}.
+    """Saves clip["obs"]["after"] = {"A"|"B": [the ball after the last hit, if that team hit it: once per reading]}.
     Also clip["obs"]["won"] = {"A"|"B": the chance that team won the point if it hit last}, and clip["obs"]["miss"] =
     {"A"|"B": what miss.py needs to say where the ball went, if that team missed}.
     frames(a, b) gives the ball detector's frames of a stretch. Returns how many rallies could be read."""
@@ -70,18 +74,29 @@ def read(clips: list[dict], sounds: list[float], frames, H, reach: dict | None =
         path, t0 = ball_path(fr, H, sounds, last - BEFORE, stop, reach) if len(fr) >= 20 else ({}, 0)
         if len(path) < 40:
             continue
-        after = {"A": [1.0, *ball_after(path, t0, H, last, True)],  # team A is on the camera side (swapped later)
-                 "B": [0.0, *ball_after(path, t0, H, last, False)]}
+        reads = [(path, t0)]
+        rng = np.random.default_rng(0)  # the same shifts every time
+        for _ in range(SHIFTS):
+            p2, t2 = ball_path(shifted(fr, rng), H, sounds, last - BEFORE, stop, reach)
+            if len(p2) >= 40:
+                reads.append((p2, t2))
+        after = {"A": [[1.0, *ball_after(p, t, H, last, True)] for p, t in reads],  # team A is on the camera side (swapped later)
+                 "B": [[0.0, *ball_after(p, t, H, last, False)] for p, t in reads]}
         c["obs"] = {**(c.get("obs") or {}), "after": after,
                     "miss": {t: miss.read(path, t0, H, last, t == "A") for t in "AB"}}  # if that team missed: where it went
         if model:
             times = [q["t"] for q in c["pops"]]
-            p = np.clip(chances(model, np.array([inputs(after[t], times) for t in "AB"]))[:, 0], 0.03, 0.97)
-            if landed_in(path, t0, H, last):
-                p[1] = max(p[1], LANDED_IN)
-            c["obs"]["won"] = {t: round(float(v), 3) for t, v in zip("AB", p)}
+            p = {t: np.clip(chances(model, np.array([inputs(row, times) for row in after[t]]))[:, 0], 0.03, 0.97) for t in "AB"}
+            p["B"] = np.where([landed_in(q, t, H, last) for q, t in reads], np.maximum(p["B"], LANDED_IN), p["B"])
+            c["obs"]["won"] = {t: round(float(v.mean()), 3) for t, v in p.items()}
         n += 1
     return n
+
+
+def shifted(frames: list[dict], rng) -> list[dict]:
+    """The detector's frames with every spot moved a little."""
+    return [{**f, "c": [[c[0] + dx, c[1] + dy, *c[2:]] for c, (dx, dy) in zip(f["c"], rng.normal(0, SHIFT_PX, (len(f["c"]), 2)))]}
+            for f in frames]
 
 
 def inputs(after: list[float], times: list[float], *more: float) -> list[float]:
@@ -94,7 +109,7 @@ def load_model() -> dict | None:
     return _load("ending_check.json")
 
 
-def decide(rally: dict, after: list[float] | None, by_winner: bool, model: dict | None) -> bool:
+def decide(rally: dict, after: list | None, by_winner: bool, model: dict | None) -> bool:
     """Correct how the rally ended (in place), when the ball says otherwise; True when changed. Never who won it, so the
     last good shot stays. by_winner: the last recorded hit is by the team that won.
     To an error: the loser's last touch was not recorded, so the player who missed is left open for the review.
@@ -102,7 +117,8 @@ def decide(rally: dict, after: list[float] | None, by_winner: bool, model: dict 
     e, shots, n = rally["ending"], rally["shots"], rally["lastGoodShot"]
     if not model or not after or len(shots) < 2 or (e["type"], n) not in (("winner", len(shots)), ("error", len(shots) - 1)):
         return False
-    winner = chances(model, np.array([inputs(after, [s["t"] for s in shots], by_winner)]))[0, 0] > 0.5
+    rows = after if isinstance(after[0], list) else [after]  # one reading: saved before the shifts
+    winner = chances(model, np.array([inputs(r, [s["t"] for s in shots], by_winner) for r in rows]))[:, 0].mean() > 0.5
     if winner == (e["type"] == "winner"):
         return False
     if winner:

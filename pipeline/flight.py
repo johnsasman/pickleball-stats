@@ -35,6 +35,16 @@ TAIL = 3             # the rally's last hits the chain may start from
 MIN_SHOT, MAX_SHOT = 0.35, 2.6
 BROKEN = 5.0         # a flight between two hits that fits worse than this means a hit is missing or wrong there ...
 REPAIRED = 1.5       # ... and hits put in its place need flights that all fit better than this
+# choose(): what a rally's hits cost, learned from John's marks of Jan 1 2027 (each game held out in the tests)
+SUSPECT = 3.84       # a flight that fits worse than this has the rally's hits chosen again
+LIKELY = (0.08, 0.02)  # a new moment needs this chance of a hit; chances count as at least the second number
+LOOKS, LOOKS_SILENT = 0.55, 0.21  # weight of the hit checks (log odds), for sounds and for silent moments
+NEW_HIT, NEW_SILENT, KEPT = 0.34, 1.83, 0.14  # a new hit costs this, a silent one that much more; a hit already found gains this
+FLIGHT, FLIGHT_POW, FLIGHT_MAX = 0.41, 1.84, 4.93  # a flight costs FLIGHT * log1p(how badly it fits) ** FLIGHT_POW, at most this
+UNSEEN_FLIGHT, LONG, WRONG_WAY = 1.11, 2.65, 1.79  # a flight that was not seen, each second of one past 2 s, one the wrong way
+OTHER_END = 2.94     # another first or last hit than the one found
+BACK_TO_BACK = 0.33  # seconds between two hits, at least
+
 BEND = 4.0           # a turn in the picture this sharp (pixels a frame, for a player's size nearby) is a moment to check
 UNSEEN = 2.0         # two hits in a row by one side, for a hit between them that was missed, need this much more
 PLAYED_ON = 3.0      # seconds the ball has to be in play after the last hit found to look for more hits without sound
@@ -692,6 +702,111 @@ def repair(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict
                     break
         out.append({**c, "pops": g} if [q["t"] for q in g] != [q["t"] for q in c["pops"]] else c)
     return out, n_add, n_move
+
+
+def choose(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict, model: dict, look=None) -> tuple[list[dict], int, int]:
+    """All the hits of a rally chosen together, where the ones found don't add up: a flight between two of them that
+    fits badly or goes the wrong way, or one side hitting twice in a row. Every sound and every turn of the ball is a
+    possible hit; the sides take turns, and the cheapest chain wins, counting how much each moment looks like a hit by
+    that side (model: load_model()) and how well one flight explains the ball between each two. Returns (clips, hits
+    added, hits taken out)."""
+    ps, frames = sorted(pops, key=lambda q: q["t"]), sorted(frames, key=lambda f: f["t"])
+    reach, ts = wrists(ps), [q["t"] for q in ps]
+    out, n_add, n_out = [], 0, 0
+    for c in clips:
+        g = list(c["pops"])
+        first, last = g[0]["t"], g[-1]["t"]
+        if look:
+            frames = _fill(frames, first - 1.2, last + 2.6, look)
+        w = [f for f in frames if first - 1.2 <= f["t"] <= last + 2.6]
+        path, t0 = ball_path(w, H, ts, first - 0.7, last + 1.5, reach) if len(w) >= 20 else ({}, 0)
+        new = _chain_of(g, ps, path, t0, H, cam, model) if len(g) > 1 and len(path) >= 20 else None
+        if not new:
+            out.append(c)
+            continue
+        was, now = {q["t"] for q in g}, {q["t"] for q in new}
+        n_add += len(now - was)
+        n_out += len(was - now)
+        out.append({**c, "pops": new})
+    return out, n_add, n_out
+
+
+def _chain_of(g: list[dict], ps: list[dict], path: dict, t0: float, H, cam: dict, model: dict) -> list[dict] | None:
+    """choose() for one rally's hits g: the hits it should have, or None when g adds up."""
+    seen = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
+
+    @lru_cache(None)
+    def leg(x, y):
+        """(how badly one flight fits, its speed towards the far side, share of it seen, whether it bounced twice)"""
+        z = [v for v in seen if x - 0.03 <= v[0] <= y - 0.08]
+        share, n = len(z) / max(60 * (y - x), 1), round((y - x) * 60) + 3
+        if len(z) < 9:
+            return None
+        try:
+            f = fit(np.clip([round((v[0] - x + SOUND_LAG) * 60) for v in z], 0, n - 1), [v[1:] for v in z], n, cam)
+        except np.linalg.LinAlgError:
+            return None
+        return f["cost"], f["speed"], share, twice(f)
+
+    def odd(a, b):
+        if a.get("side") not in ("A", "B") or a["side"] == b.get("side"):
+            return True
+        f = leg(a["t"], b["t"]) if BACK_TO_BACK <= b["t"] - a["t"] <= 2.9 else None
+        return bool(f) and (f[0] > SUSPECT or ((f[1] > 0) != (a["side"] == "A") and f[2] >= SEEN))
+
+    if not any(odd(a, b) for a, b in zip(g, g[1:])):
+        return None
+    first, last, have = g[0]["t"], g[-1]["t"], {q["t"]: q for q in g}
+    lo, hi = first - 0.45, last + 0.8
+    ms, silent = g + [q for q in ps if lo <= q["t"] <= hi and all(abs(q["t"] - t) > 0.002 for t in have)], []
+    for t in turns(path, t0, H, lo, hi) + bends(path, t0, lo, hi):
+        t = round(t + SOUND_LAG, 3)
+        if all(abs(t - q["t"]) > 0.07 for q in ms) and all(abs(t - u) > 0.12 for u in silent):
+            silent.append(t)
+    ms = sorted(ms + [{"t": t, "db": -60.0, "rise": 0.0, "silent": True} for t in silent], key=lambda q: q["t"])
+    S, V = inputs(ms, path, t0, H)
+    P = [chances(model["silent"], [v])[0] if q.get("silent") else chances(model["sound"], [s])[0] for q, s, v in zip(ms, S, V)]
+    ms = [(q, np.log(np.clip(p, LIKELY[1], 1))) for q, p in zip(ms, P) if q["t"] in have or p[1:].sum() >= LIKELY[0]]
+
+    def hit(j, s):
+        q, p = ms[j]
+        cost = -(LOOKS_SILENT if q.get("silent") else LOOKS) * float(p[1 + s] - p[0])
+        return cost + (-KEPT if q["t"] in have else NEW_HIT + (NEW_SILENT if q.get("silent") else 0))
+
+    def flight(i, j, s):
+        x, y = ms[i][0]["t"], ms[j][0]["t"]
+        f = leg(x, y)
+        if f is None:
+            return UNSEEN_FLIGHT + LONG * max(0, y - x - 2)
+        cost = min(FLIGHT * float(np.log1p(f[0])) ** FLIGHT_POW, FLIGHT_MAX)
+        if f[2] < SEEN:
+            cost = max(cost, UNSEEN_FLIGHT * (1 - f[2]))
+        if (f[1] > 0) != (s == 0):
+            return FLIGHT_MAX if cost > 1.2 else WRONG_WAY
+        return cost + f[3]
+
+    best = {}
+    for j, (q, _) in enumerate(ms):
+        for s in (0, 1):
+            own, way = hit(j, s), None
+            if q["t"] <= first + 0.45:
+                way = own + OTHER_END * (q["t"] != first), None
+            before = [(best[i, 1 - s][0], i) for i in range(j)
+                      if (i, 1 - s) in best and BACK_TO_BACK <= q["t"] - ms[i][0]["t"] <= 2.9]
+            for cost, i in sorted(before):
+                if way and cost + own >= way[0]:
+                    break  # a flight never costs less than nothing
+                v = cost + flight(i, j, 1 - s) + own
+                if way is None or v < way[0]:
+                    way = v, (i, 1 - s)
+            if way:
+                best[j, s] = way
+    ends = [(v[0] + OTHER_END * (ms[j][0]["t"] != last), (j, s)) for (j, s), v in best.items() if ms[j][0]["t"] >= last - 1]
+    at, hits = min(ends)[1] if ends else None, []
+    while at:
+        hits.append({**ms[at[0]][0], "side": "AB"[at[1]]})
+        at = best[at][1]
+    return hits[::-1] if len(hits) > 1 else None
 
 
 def _fill(frames: list[dict], a: float, b: float, look) -> list[dict]:
