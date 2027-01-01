@@ -846,6 +846,10 @@ def video_flips(readings: list) -> list[int] | None:
     return [0 if i < k else 1 for i in range(len(readings))]
 
 
+LATE_SWITCH = 2  # rallies the players may play on before they remember to change ends
+LATE_FIT = 2.0   # how much better (log odds) a late change of ends must explain the match
+
+
 def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) -> tuple[dict, dict]:
     p = p or InferParams()
     rule = switch_rule(setup)
@@ -860,15 +864,16 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
     has_looks = any((o or {}).get("look") for o in orig)
     fixed = {k: v for k, v in setup.items() if k not in ("switchEnds", "endSwitchTimes")}
 
-    def settle(readings, flips):
-        """((settled?, fit), match, summary, actions, the flips those give, readings) reached from these flips."""
+    def settle(readings, flips, hold=False):
+        """((settled?, fit), match, summary, actions, the flips those give, readings) reached from these flips, or with
+        just these flips (hold)."""
         for _ in range(3):
             for c, o, f in zip(clips, readings, flips):
                 c["obs"] = swap_obs(o) if f else (dict(o) if o else o)
             if has_looks:
                 label_looks(clips)
             match, summary, actions, score = _infer_plain(clips, fixed, p)
-            again = flips if times else action_flips(clips, setup, actions, rule)
+            again = flips if times or hold else action_flips(clips, setup, actions, rule)
             out = (again == flips, score), match, summary, actions, again, [c["obs"] for c in clips]
             if again == flips:
                 break
@@ -887,6 +892,12 @@ def infer_match(clips: list[dict], setup: dict, p: InferParams | None = None) ->
     vf = video_flips(orig) if rule and not times else None
     if vf and vf != best[4]:  # where the players' clothes say the teams changed ends: one more place to start from
         best = max(best, settle(orig, vf), key=lambda b: b[0])
+    if vf and vf != best[4] and sum(vf) < sum(best[4]) <= sum(vf) + LATE_SWITCH:
+        # The players forgot and changed ends a rally or two after the score said so (IMG_4795 5:03): the clothes show it,
+        # and the whole match must fit better too (forced a rally off, the 5 other marked changes fit 4 to 11 worse).
+        late = settle(orig, vf, hold=True)
+        if late[0][1] > best[0][1] + LATE_FIT:
+            best = late
     _, match, summary, actions, flips, obs = best
     for c, o in zip(clips, obs):
         c["obs"] = o
