@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { insertHit, dropHit, setWinnerSide, serveProblem, serveView, breaksNextServe, replayMatch, validateRally } from '../engine/index.js';
+import { insertHitAt, moveHit, insertHit, dropHit, setWinnerSide, serveProblem, serveView, breaksNextServe, replayMatch, validateRally } from '../engine/index.js';
 
 const S = (hitter, t, more) => ({ hitter, t, type: null, courtSide: 'right', ...more });
 const err = (hitters, lastGoodShot, player) => ({ shots: hitters.map((h, i) => ({ ...S(h, i + 1), n: i + 1 })), lastGoodShot, ending: { type: 'error', player, missLocation: 'net' } });
@@ -87,4 +87,27 @@ test('a fix that breaks the next serve is caught before saving', () => {
   x.lastGoodShot = 3;
   assert.equal(breaksNextServe(m, 0, 2, x), true);
   assert.equal(breaksNextServe(m, 0, 3, m.games[0].rallies[3]), false); // no rally after it
+});
+
+test('a hit added at a time goes where that time falls, and keeps the time', () => {
+  for (const [t, i, hitters] of [[11.2, 1, 'a1 b1 a1 b1 a2 b2'], [13.5, 2, null], [9, 0, null]]) {
+    const m = match(); const { rally: x, derived: d } = at(m, 3);
+    assert.deepEqual(insertHitAt(x, t, m, d), { i });
+    assert.deepEqual([x.shots[i].t, x.shots[i].tFrom], [t, 'video']);
+    assert.ok(x.shots.every((s, k) => !k || s.t > x.shots[k - 1].t));
+    assert.equal(x.lastGoodShot % 2, 1); // the servers still win
+    if (hitters) assert.equal(who(x), hitters);
+  }
+  const m = match(); const { rally: x, derived: d } = at(m, 3);
+  assert.deepEqual(insertHitAt(x, 13.1, m, d), { near: 1 });
+  assert.equal(x.shots.length, 5);
+});
+
+test('a hit can be moved, but not past its neighbours', () => {
+  const { rally: x } = at(match(), 3);
+  assert.equal(moveHit(x, 1, 11), true);
+  assert.deepEqual([x.shots[1].t, x.shots[1].tFrom], [11, 'video']);
+  assert.equal(moveHit(x, 1, 14.2), false);
+  assert.equal(moveHit(x, 1, 9), false);
+  assert.equal(x.shots[1].t, 11);
 });

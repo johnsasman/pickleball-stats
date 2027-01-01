@@ -53,19 +53,50 @@ function keepWinner(x, m, d, edit) {
   else if (!fault) setWinnerSide(x, side, m, d);
 }
 
-/** Add a missed hit after shot index i. d: who serves and returns (serveView). videoT: where the video is paused. */
-export function insertHit(x, i, m, d, videoT = null) {
+function place(x, i, t, tFrom, m, d) {
   keepWinner(x, m, d, () => {
-    const a = x.shots[i]; const b = x.shots[i + 1];
-    // A time from the video is the real hit time, which lets the processing learn which sounds it missed. Otherwise
-    // guess the midpoint.
-    const fromVideo = videoT != null && a.t != null && videoT > a.t && (b?.t == null || videoT < b.t) && videoT - a.t < 5;
-    const t = fromVideo ? +videoT.toFixed(2) : a.t != null ? +(b?.t != null ? (a.t + b.t) / 2 : a.t + 1).toFixed(2) : null;
-    const ret = i === 0; // the return: the score says who hits it and from which side
-    x.shots.splice(i + 1, 0, { n: i + 2, t, tFrom: fromVideo ? 'video' : 'guess', added: true, hitter: ret ? d.returner : null, type: null, wing: null, courtSide: ret ? d.serverSide : a.courtSide });
-    delete a.mph; // its speed was read from a flight to the wrong next hit
+    const a = x.shots[i];
+    const who = i === -1 ? d.server : i === 0 ? d.returner : null; // the score says who serves and returns, and from which side
+    x.shots.splice(i + 1, 0, { n: i + 2, t, tFrom, added: true, hitter: who, type: null, wing: null, courtSide: i < 1 ? d.serverSide : a.courtSide });
+    if (a) delete a.mph; // its speed was read from a flight to the wrong next hit
     return i + 1;
   });
+}
+
+/** Add a missed hit after shot index i. d: who serves and returns (serveView). videoT: where the video is paused.
+ *  A time from the video is the real hit time, which lets the processing learn which sounds it missed. Otherwise the
+ *  time is a guess, halfway to the next hit. */
+export function insertHit(x, i, m, d, videoT = null) {
+  const a = x.shots[i]; const b = x.shots[i + 1];
+  const fromVideo = videoT != null && a.t != null && videoT > a.t && (b?.t == null || videoT < b.t) && videoT - a.t < 5;
+  const t = fromVideo ? +videoT.toFixed(2) : a.t != null ? +(b?.t != null ? (a.t + b.t) / 2 : a.t + 1).toFixed(2) : null;
+  place(x, i, t, fromVideo ? 'video' : 'guess', m, d);
+}
+
+/** Add a missed hit at time t, wherever that falls in the rally. Returns { i } (its index), or { near } when shot
+ *  index `near` is already at that moment, and nothing is added. */
+export function insertHitAt(x, t, m, d) {
+  const all = x.ending?.touch ? [...x.shots, x.ending.touch] : x.shots;
+  const near = all.findIndex((s) => s.t != null && Math.abs(s.t - t) < 0.15);
+  if (near >= 0) return { near };
+  restoreTouch(x);
+  const i = x.shots.findLastIndex((s) => s.t != null && s.t < t);
+  place(x, i, +t.toFixed(2), 'video', m, d);
+  if (x.tStart != null) x.tStart = Math.min(x.tStart, +Math.max(0, t - 1.5).toFixed(2));
+  if (x.tEnd != null) x.tEnd = Math.max(x.tEnd, +(t + 1.5).toFixed(2));
+  return { i: i + 1 };
+}
+
+/** Move a hit to time t. Hits stay in order, so it must fall between its neighbours: returns false if it doesn't. */
+export function moveHit(x, i, t) {
+  const a = x.shots[i - 1]; const b = x.shots[i + 1] ?? x.ending?.touch;
+  if (t < 0 || (a?.t != null && t <= a.t) || (b?.t != null && t >= b.t)) return false;
+  const s = x.shots[i];
+  s.t = +t.toFixed(2);
+  s.tFrom = 'video';
+  delete s.mph; // speeds come from the flights into and out of this hit
+  if (a) delete a.mph;
+  return true;
 }
 
 export function dropHit(x, i, m, d) {

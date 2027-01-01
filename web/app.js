@@ -2,7 +2,7 @@ import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { saveQueue } from './saves.js';
 import { CONDITIONS, videoFacts, findCity, weatherFor, weatherText } from './weather.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
-import { markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone, everyRally, isChecked, checkedCount, nextUnchecked, checkedConflicts, cutOff, insertHit, dropHit, setWinnerSide, serveProblem, serveView, breaksNextServe, creditTeam, syncEnding, endingProblem, pickEnding, pickLastGoodShot, lastWasMiss, lastWasWinner, dropAfter, credit, nextServeFits } from './engine/index.js';
+import { insertHitAt, moveHit, markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone, everyRally, isChecked, checkedCount, nextUnchecked, checkedConflicts, cutOff, insertHit, dropHit, setWinnerSide, serveProblem, serveView, breaksNextServe, creditTeam, syncEnding, endingProblem, pickEnding, pickLastGoodShot, lastWasMiss, lastWasWinner, dropAfter, credit, nextServeFits } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -19,6 +19,7 @@ const namedMsg = (msg, m) => String(msg)
   .replace(/\b[A-Z]\d{3,}\b/g, (id) => DB.players.get(id)?.name ?? id)
   .replace(/\bteam ([AB])\b/g, (_, t) => `the ${t === (m.cameraSide ?? 'A') ? 'camera-side' : 'far-side'} team`);
 const teamOf = (m, pid) => (m.teams.A.includes(pid) ? 'A' : m.teams.B.includes(pid) ? 'B' : null);
+const mt1 = (sec) => `${Math.floor(sec / 60)}:${(Math.floor((sec % 60) * 10 + 1e-6) / 10).toFixed(1).padStart(4, '0')}`; // with tenths, to tell quick hits apart
 const mt = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 const pct = (r) => (!r || r.value == null ? '<span class="dim">–</span>' : `${Math.round(r.value * 100)}%`);
 const pctOf = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '<span class="dim">–</span>');
@@ -216,7 +217,7 @@ function vplayer(m, videoHtml) {
       <span class="vsp"><i class="vgl">Zoom</i>${[1, 2, 3].map((z) => b(`zoom:${z}`, `${z}×`, z === 1 ? 'No zoom' : `Zoom ${z}× (drag to move; pinch or scroll wheel also zooms)`, Math.round(ui.zoom.z * 10) === z * 10)).join('')}</span>
       ${b('mag', 'Magnify', touchScreen() ? 'Magnifying glass: drag a finger over the video to move it' : 'Magnifying glass: follows your mouse over the video (M key)', ui.mag)}
       ${b('trace', 'Tracer', 'Ball tracer: draws the ball\'s path after each hit, one colour per player (T key)', ui.trace)}
-      ${ui.review ? '' : b('skip', 'Skip dead time', `Jump over the time between rallies, keeping ${PAD_BEFORE} s before each serve and ${PAD_AFTER} s after the last hit`, ui.skipDead)}
+      ${ui.review?.draft ? '<button class="vbtn addhit" data-vc="addhit" title="Add a missed hit at the moment the video shows">+ Add hit here</button>' : ''}${ui.review ? '' : b('skip', 'Skip dead time', `Jump over the time between rallies, keeping ${PAD_BEFORE} s before each serve and ${PAD_AFTER} s after the last hit`, ui.skipDead)}
       ${b('info', 'Info', 'Show the shot details on the video; tap them to edit', ui.ovOn)}${b('big', ui.bigVid ? 'Exit big' : 'Big', ui.bigVid ? 'Back to the page (Esc)' : 'Fill the screen and keep the shot details')}</div></div>`;
 }
 const TYPE_SHORT = { drive: 'Dv', drop: 'Dp', kdrive: 'Kr', kdrop: 'Kd', lob: 'Lb', dink: 'Dk', speedup: 'SU', counter: 'Ct', smash: 'Ov', reset: 'RS' };
@@ -324,6 +325,7 @@ function ovAct(btn) {
 function vctl(btn) {
   const v = document.querySelector('video#vid');
   const c = btn.dataset.vc;
+  if (c === 'addhit') { addHitHere(v); return; }
   if (c === 'info') { ui.ovOn = !ui.ovOn; if (!ui.ovOn) ui.ovEdit = null; route(); return; }
   if (c === 'big') { ui.bigVid = !ui.bigVid; route(); return; }
   if (c === 'mag') { toggleMag(); return; }
@@ -1644,6 +1646,8 @@ function loadDraft() {
   R.confirmDrop = false;
   R.offTouch = null;
   R.added = null;
+  R.timeFor = null;
+  R.vmsg = '';
 }
 const draftChanged = () => {
   const R = ui.review;
@@ -1667,6 +1671,43 @@ function walkTo(pos) {
   loadDraft();
   route();
   showWalk();
+}
+const draftPlace = () => {
+  const R = ui.review; const rm = DB.rm.get(R.matchId); const m = rm.match; const x = R.draft;
+  const [g, r] = R.queue[R.pos];
+  const d = rm.games[g].rallies[r].derived;
+  return { m, g, r, x, d, sv: serveView(m, d, x, serveProblem(m, g, r, x)) };
+};
+// What to say under a hit that was just added.
+function addedNote(x, i, was) {
+  const s = x.shots[i];
+  const who = s.hitter ? DB.players.get(s.hitter)?.name || s.hitter : null;
+  return { i, at: i, text: `Added shot ${i + 1}${s.t != null ? ` at ${mt1(s.t)}` : ''}. ${who ? `It's marked as ${who}; change that if it was their partner.` : 'Pick who hit it.'}${x.lastGoodShot !== was ? ` The same team still wins the rally, so the last good shot is now shot ${x.lastGoodShot}.` : ''}${s.tFrom === 'guess' ? ' The time is a guess, halfway between the hits around it. Go to the hit in the video, then tap Use the video\'s spot.' : ''}` };
+}
+// "+ Add hit here": a missed hit at the moment the video shows. Its place in the list comes from its time.
+function addHitHere(v) {
+  const R = ui.review;
+  if (!R?.draft || v?.tagName !== 'VIDEO') return;
+  v.pause();
+  const { m, g, r, x, sv } = draftPlace();
+  const t = v.currentTime;
+  const rallies = m.games[g].rallies;
+  const lo = rallies[r - 1]?.shots.at(-1)?.t ?? 0; const hi = rallies[r + 1]?.shots[0]?.t ?? Infinity;
+  R.added = null; R.vmsg = ''; R.timeMsg = '';
+  if (t <= lo || t >= hi || t < (x.tStart ?? t) - 6 || t > (x.tEnd ?? t) + 6) R.vmsg = `The video is at ${mt1(t)}, outside this rally. Go to the missed hit first.`;
+  else {
+    const was = x.lastGoodShot;
+    const res = insertHitAt(x, t, m, sv);
+    if (res.near != null) R.vmsg = `Shot ${res.near + 1} is already at ${mt1(t)}. Go to the exact moment of the missed hit first.`;
+    else {
+      R.added = addedNote(x, res.i, was);
+      R.timeFor = res.i;
+      if (ui.bigVid) { ui.ovOn = true; ui.ovEdit = { mid: m.id, g, r, k: res.i }; } // the list is hidden: pick the hitter on the video
+    }
+  }
+  route();
+  const row = ui.bigVid ? null : document.querySelector('.shot1.isnew')?.getBoundingClientRect();
+  if (row && (row.top < 120 || row.bottom > window.innerHeight - 90)) document.querySelector('.shot1.isnew').scrollIntoView({ block: 'center' });
 }
 // The serve here doesn't fit the score because an earlier rally went to the wrong team: open that rally with its
 // winner turned around. Nothing is saved until Save is tapped there.
@@ -1755,14 +1796,17 @@ function reviewView() {
   const sc = (attrs, label, on, cls = '', title = '') => `<button class="chip sm ${cls}" ${attrs} aria-pressed="${!!on}"${title ? ` title="${title}"` : ''}>${label}</button>`;
   // One-button toggles for wing and court: tap cycles blank -> first -> second -> blank. Teal = F / L, coral = B / R.
   const tog = (act, i, cur, a, b, la, lb, ta, tb) => `<button class="chip sm tg ${cur === a ? 'ta' : cur === b ? 'tb' : ''}" data-act="${act}cyc" data-i="${i}" data-a="${a}" data-b="${b}" title="${esc(cur === a ? ta : cur === b ? tb : 'Not set')}: tap to change">${cur === a ? la : cur === b ? lb : '?'}</button>`;
+  const timeBtn = (s, i) => `<button class="st timeb num" data-act="time" data-i="${i}" aria-expanded="${R.timeFor === i}" title="Change when this hit happened">${s.t != null ? `${mt1(s.t)}${s.tFrom === 'guess' ? '?' : ''}` : 'Set'}</button>`;
+  // Opened by tapping a hit's time, and after adding a hit.
+  const timeRow = (s, i) => `<div class="timerow"><b>Time of shot ${i + 1}</b> <button class="mini" data-act="tvideo" data-i="${i}">Use the video's spot</button> ${s.t != null ? `<button class="mini" data-act="tmove" data-i="${i}" data-v="-0.1">0.1 s earlier</button> <button class="mini" data-act="tmove" data-i="${i}" data-v="0.1">0.1 s later</button>` : ''} <button class="mini" data-act="time" data-i="${i}">Done</button>${R.timeMsg ? `<p class="flag" role="status">${esc(R.timeMsg)}</p>` : ''}</div>`;
   const shotRow = (s, i) => {
     const n = i + 1;
     const lbl = `${n}${n === 1 ? ' S' : n === 2 ? ' R' : ''}`;
     const what = n === 1 ? 'the serve' : n === 2 ? 'the return' : `shot ${n}`;
     const odd = s.hitter && !teamPlayers(n).includes(s.hitter); // marked as a player who can't hit this shot
     return `<div class="shot1${x.lastGoodShot === n ? ' lgs' : ''}${R.added?.i === i ? ' isnew' : ''}">${s.t != null
-      ? `<button class="jump sjump sn num" data-t="${Number(s.t)}" data-lead="1.5" title="Play the video from just before ${what}">▶ ${lbl}</button><span class="st dim num">${mt(s.t)}</span>`
-      : `<span class="sn num">${lbl}</span><span class="st dim num"></span>`}
+      ? `<button class="jump sjump sn num" data-t="${Number(s.t)}" data-lead="1.5" title="Play the video from just before ${what}">▶ ${lbl}</button>${timeBtn(s, i)}`
+      : `<span class="sn num">${lbl}</span>${timeBtn(s, i)}`}
       <span class="sg"><i class="gl">Hitter</i>${teamPlayers(n).map((p) => sc(`data-act="hit" data-i="${i}" data-v="${esc(p)}"`, first(p), s.hitter === p, `t${spot(m, p)}`, nm(p))).join('')}${odd ? `<span class="flag odd">${first(s.hitter)}?</span>` : ''}</span>
       <span class="sg">${typeOpts(n).length ? '<i class="gl">Type</i>' : ''}${typeOpts(n).map((t) => sc(`data-act="type" data-i="${i}" data-v="${t}"`, TYPE_SHORT[t], s.type === t, '', TYPE_FULL[t])).join('')}</span>
       <span class="sg"><i class="gl">Wing</i>${tog('wing', i, s.wing, 'forehand', 'backhand', 'F', 'B', 'Forehand', 'Backhand')}</span>
@@ -1800,9 +1844,10 @@ function reviewView() {
     <div class="rv-grid">
       <div class="rv-main">
         ${serveNote}
-        <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. + adds a missed hit, × removes a double count. The last good shot is highlighted.</p>
+        <section><h2>Shots</h2><p class="lead">Tap ▶ to play the video from that shot. × removes a double count. The last good shot is highlighted.</p>
+          <p class="lead"><b>Missed hit?</b> Pause the video on it and tap <b>+ Add hit here</b> under the video. Tap any time in the list to change it.</p>
           <p class="dim legend">Type: Dv drive, Dp drop, Kr kitchen drive, Kd kitchen drop, Dk dink, SU speed-up, Ct counter, RS reset, Ov overhand, Lb lob. Wing: tap to switch F forehand / B backhand. Court: tap to switch L / R, where the hitter stood relative to their partner, not which hand. Bnce: tap to switch B bounce / V volley (shots 2 and 3 start as B). Extra: A ATP, E Erne, N net cord.</p>
-          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Kr kitchen drive, Kd kitchen drop, Dk dink, SU speed-up, Ct counter, RS reset, Ov overhand, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="Tap to switch B bounce / V volley. Shots 2 and 3 must bounce, so they start as B">Bnce</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map((s, i) => shotRow(s, i) + (R.added?.at === i ? `<p class="addnote" role="status">${esc(R.added.text)}</p>` : '')).join('')}</div>
+          <div class="shotlist"><div class="shot1 shead"><span title="Shot number; ▶ plays from just before it">Shot</span><span>Time</span><span title="Who hit it">Hitter</span><span title="Dv drive, Dp drop, Kr kitchen drive, Kd kitchen drop, Dk dink, SU speed-up, Ct counter, RS reset, Ov overhand, Lb lob">Type</span><span title="Tap to switch: F forehand, B backhand">Wing</span><span title="Tap to switch L / R: where the hitter stood relative to their partner, not which hand">Court</span><span title="Tap to switch B bounce / V volley. Shots 2 and 3 must bounce, so they start as B">Bnce</span><span title="A ATP, E Erne, N net cord">Extra</span><span></span></div>${shots.map((s, i) => shotRow(s, i) + (R.added?.at === i ? `<p class="addnote" role="status">${esc(R.added.text)}</p>` : '') + (R.timeFor === i ? timeRow(s, i) : '')).join('')}</div>
           ${shots.some((s, i) => s.hitter && !teamPlayers(i + 1).includes(s.hitter)) ? '<p class="flag">A name with a question mark is a player whose team can\'t hit that shot, because the teams take turns. Usually a hit is missing just before it (tap + on the line above) or one is counted twice (tap ×).</p>' : ''}
           <div class="rv-struct"><span class="dim">Rally boundaries wrong?</span>
             ${shots.length > 1 ? `<label>Split before shot <select data-splitat="1">${shots.slice(1).map((s, k) => `<option value="${k + 1}">${k + 2}${s.t != null ? ` (${mt(s.t)})` : ''}</option>`).join('')}</select></label><button class="mini" data-act="split">Split</button>` : ''}
@@ -1827,6 +1872,7 @@ function reviewView() {
       </div>
       <aside class="rv-side">
         ${videoBox(m, Number(x.tStart) || 0, `Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.`)}
+        ${R.vmsg ? `<p class="flag" role="status">${esc(R.vmsg)}</p>` : ''}
         ${x.tStart != null ? `<p><button class="jump" data-t="${Number(x.tStart) || 0}">Replay this rally</button></p>` : ''}
         <p>${nm(d.server)} serves (server ${d.serverNumber}) to ${nm(d.returner)}.</p>
         <div class="why">${conf ? `<p>${R.all ? '<b>How sure the system was:</b> ' : '<b>Why it\'s here:</b> the system is only '}${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(namedMsg(i.message, m))}</p>`).join('') : prob ? '' : '<p class="ok">No consistency problems.</p>'}</div>
@@ -1907,7 +1953,19 @@ function reviewAct(btn) {
     if (x.lastGoodShot > x.shots.length) x.lastGoodShot = x.shots.length;
   };
   if (act === 'fixserve') { fixServe(Number(v)); return; }
+  R.timeMsg = ''; R.vmsg = '';
+  if (act === 'time') { R.timeFor = R.timeFor === i ? null : i; route(); return; }
+  if (act === 'tvideo' || act === 'tmove') {
+    const vid = document.querySelector('video#vid');
+    const to = act === 'tmove' ? x.shots[i].t + Number(v) : vid?.currentTime;
+    if (to == null) R.timeMsg = 'The video isn\'t loaded.';
+    else if (!moveHit(x, i, to)) R.timeMsg = `${mt1(to)} isn't between the hits before and after it.`;
+    else if (act === 'tmove' && vid) { vid.pause(); vid.currentTime = x.shots[i].t; } // show the moment it moved to
+    R.added = null;
+    route(); return;
+  }
   R.added = null;
+  if (['ins', 'del', 'etype', 'lgs', 'dropafter', 'eplayer', 'touch'].includes(act)) R.timeFor = null;
   if (R.all && (act === 'prev' || act === 'next')) { walkTo(R.pos + (act === 'next' ? 1 : -1)); return; }
   if (act === 'prev') { R.note = ''; R.pos -= 1; loadDraft(); }
   else if (act === 'next') { R.note = ''; R.pos += 1; loadDraft(); }
@@ -1935,10 +1993,12 @@ function reviewAct(btn) {
   else if (act === 'ins' && i === x.shots.length - 1 && x.ending?.touch) restoreTouch(x, fixTeams); // the missing hit is the touch that was kept aside
   else if (act === 'ins') {
     const was = x.lastGoodShot;
-    insertHit(x, i, m, sv, document.querySelector('video#vid')?.currentTime ?? null);
+    const vid = document.querySelector('video#vid');
+    insertHit(x, i, m, sv, vid?.paused ? vid.currentTime : null); // while it plays, the spot is whatever it has reached
     const s = x.shots[i + 1];
-    const who = s.hitter ? DB.players.get(s.hitter)?.name || s.hitter : null;
-    R.added = { i: i + 1, at: i + 1, text: `Added shot ${i + 2}${s.t != null ? ` at ${mt(s.t)}` : ''}, right after shot ${i + 1}. ${who ? `It's marked as ${who}; change that if it was their partner.` : 'Pick who hit it.'}${s.tFrom === 'guess' ? ' The time is a guess. For the exact time, remove it, pause the video on the hit and tap + again.' : ''}${x.lastGoodShot !== was ? ` The same team still wins the rally, so the last good shot is now shot ${x.lastGoodShot}.` : ''}` };
+    R.added = addedNote(x, i + 1, was);
+    R.timeFor = i + 1;
+    if (vid && s.tFrom === 'guess' && s.t != null) { vid.pause(); vid.currentTime = s.t; }
   } else if (act === 'del') {
     const was = x.lastGoodShot;
     dropHit(x, i, m, sv);
