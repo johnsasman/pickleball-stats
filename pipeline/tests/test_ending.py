@@ -34,6 +34,21 @@ def test_an_unheard_last_touch_becomes_an_error_to_review():
     assert r["lastGoodShot"] == len(r["shots"]) == 4  # the point still goes to the same team
 
 
+def test_several_readings_are_averaged():
+    lean = {"trees": [[[1, 0.5, 1, 2, 0], [-1, 0, 0, 0, 0.0], [-1, 0, 0, 0, 1.0]]]}  # a winner when the second input is over 0.5
+    yes, no = [1.0, 1.0] + [0.0] * 21, AFTER
+    assert ending.decide(rally("error"), [no, yes, yes], False, lean)  # the first reading alone says error
+    assert not ending.decide(rally("error"), [yes, no, no], False, lean)
+
+
+def test_shifted_spots_stay_close_and_repeat():
+    import numpy as np
+    frames = [{"t": 0.0, "c": [[100, 200, 6, 0.9], [5, 6, 6, 0.5]]}, {"t": 0.1, "c": []}]
+    a, b = (ending.shifted(frames, np.random.default_rng(0)) for _ in "ab")
+    assert a == b and a[1]["c"] == [] and a[0]["c"][0][2:] == [6, 0.9] and 0 < abs(a[0]["c"][0][0] - 100) < 4
+    assert frames[0]["c"][0] == [100, 200, 6, 0.9]
+
+
 @pytest.mark.parametrize("r, after, model", [
     (rally("winner"), AFTER, says(True)), (rally("error"), AFTER, says(False)),  # agrees
     (rally("error"), None, says(True)), (rally("error"), AFTER, None),           # no ball, no model

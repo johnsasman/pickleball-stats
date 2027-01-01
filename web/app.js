@@ -1822,7 +1822,9 @@ function reviewView() {
   const fits = prob === 'unheard' && !clash ? nextServeFits(m, g, r, x) : null;
   const wonBy = (n) => esc(teamList(m, teamOfShot(n, sv.servingTeam)));
   const many = (a, b) => (a === b ? `Shot ${a} is` : `Shots ${a} to ${b} are`);
-  const over = e.type === 'error' ? N + 1 : N;
+  const over = e.type === 'error' || !e.touch ? N + 1 : N;
+  const late = e.type === 'winner' && !e.touch && L === N + 1 ? shots[N] : null; // still in the list: the other team's missed touch
+  const touch = e.touch ?? late; const touchMiss = e.touchMiss ?? (late ? e.missLocation : null);
   const probBox = !prob ? '' : `<div class="servefix">${{
     pick: '<p><b>Pick how the rally ended.</b></p>',
     turns: '<p><b>Fix the hits first.</b> Some are marked as a player whose team can\'t hit that shot (the names with a question mark above).</p>',
@@ -1861,9 +1863,9 @@ function reviewView() {
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>
           ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${spot(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
-        ${e.type === 'winner' ? `<h3>Got a paddle on it <span class="dim">(optional)</span></h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="touch" data-v="${esc(p)}"`, nm(p), e.touch?.hitter === p, `t${spot(m, p)}`)).join('')}</div>
-          ${e.touch ? `<h3>Where it went <span class="dim">(optional)</span></h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="touchloc" data-v="${l}"`, LOC[l], e.touchMiss === l)).join('')}</div>
-          <p class="dim">Still a winner: the touch doesn't count as a shot or an error. Tap the name again if nobody touched it.</p>` : ''}` : ''}
+        ${e.type === 'winner' ? `<h3>Got a paddle on it <span class="dim">(optional)</span></h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="touch" data-v="${esc(p)}"`, nm(p), touch?.hitter === p, `t${spot(m, p)}`)).join('')}</div>
+          ${touch ? `<h3>Where it went <span class="dim">(optional)</span></h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="touchloc" data-v="${l}"`, LOC[l], touchMiss === l)).join('')}</div>
+          <p class="dim">${late ? `Shot ${L} is the missed touch, and stays out of the shot count once you save. ` : ''}Still a winner: the touch doesn't count as a shot or an error. Tap the name again if nobody touched it.</p>` : ''}` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         ${prob ? '' : `<p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>`}
         ${nextBreaks ? `<p class="flag">Check who won: ${nm(m.games[g].rallies[r + 1].shots[0].hitter)} serves the next rally, and that only fits if ${esc(teamList(m, wt === 'A' ? 'B' : 'A'))} won this one.</p>` : ''}
@@ -1984,11 +1986,12 @@ function reviewAct(btn) {
   else if (act === 'bodybag') { if (x.ending.bodyBag) { delete x.ending.bodyBag; delete x.ending.bodyBagHit; } else x.ending = { ...x.ending, bodyBag: true }; }
   else if (act === 'bbhit') { if (x.ending.bodyBagHit === v) delete x.ending.bodyBagHit; else x.ending = { ...x.ending, bodyBagHit: v }; }
   else if (act === 'touch') {
+    setTouchAside(x);
     // Keep a touch that is turned off until the next rally, so turning it back on (or picking Error) has its real time.
     const off = x.ending.touch?.hitter === v;
     if (off) R.offTouch = { touch: x.ending.touch, miss: x.ending.touchMiss };
     markTouch(x, off ? null : v, R.offTouch?.touch);
-  } else if (act === 'touchloc') { if (x.ending.touchMiss === v) delete x.ending.touchMiss; else x.ending = { ...x.ending, touchMiss: v }; }
+  } else if (act === 'touchloc') { setTouchAside(x); if (x.ending.touchMiss === v) delete x.ending.touchMiss; else x.ending = { ...x.ending, touchMiss: v }; }
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
   else if (act === 'ins' && i === x.shots.length - 1 && x.ending?.touch) restoreTouch(x, fixTeams); // the missing hit is the touch that was kept aside
   else if (act === 'ins') {

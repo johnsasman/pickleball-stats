@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endingProblem, pickEnding, pickLastGoodShot, lastWasMiss, lastWasWinner, dropAfter, credit, syncEnding, insertHit, dropHit, markTouch, generateMatch, replayMatch, validateRally, creditTeam, rng } from '../engine/index.js';
+import { setTouchAside, endingProblem, pickEnding, pickLastGoodShot, lastWasMiss, lastWasWinner, dropAfter, credit, syncEnding, insertHit, dropHit, markTouch, generateMatch, replayMatch, validateRally, creditTeam, rng } from '../engine/index.js';
 
 const S = (hitter, t) => ({ hitter, t, type: null, courtSide: 'right' });
 const m0 = { id: 'M1', teams: { A: ['a1', 'a2'], B: ['b1', 'b2'] }, format: { pointsToWin: 11, winBy: 2 } };
@@ -71,6 +71,7 @@ test('no string of taps can leave a contradiction that saves', () => {
       else if (act === 'win') lastWasWinner(x, m, d);
       else if (act === 'drop') dropAfter(x, m, d);
     }
+    setTouchAside(x); // as Save does
     if (endingProblem(x, m, d)) continue;
     fine += 1;
     const n = x.lastGoodShot; const e = x.ending; const L = x.shots.length; const at = taps.join(' ');
@@ -92,4 +93,16 @@ test('hits out of turn come first, because the ending can\'t be read until they 
   assert.equal(endingProblem(x, m, d), 'turns');
   insertHit(x, 0, m, d);
   assert.equal(endingProblem(x, m, d), null);
+});
+
+test('a winner followed by one missed touch saves, as in IMG_4792 rally 14', () => {
+  const m = match('a1'); const { derived: d } = at(m);
+  const x = { shots: [S('b1', 1), S('a1', 2), S('b2', 3), S('a2', 4)], lastGoodShot: 4, ending: { type: 'winner', player: 'a2', missLocation: null } };
+  insertHit(x, 3, m, d); // the other team's touch, added by hand
+  x.shots[4].hitter = 'b1'; syncEnding(x, m, d);
+  assert.deepEqual([x.shots.length, x.lastGoodShot, endingProblem(x, m, d)], [5, 4, null]);
+  setTouchAside(x);
+  assert.deepEqual([x.shots.length, x.ending.player, x.ending.touch.hitter, endingProblem(x, m, d)], [4, 'a2', 'b1', null]);
+  x.shots.push(S('b1', 9)); // a second one can't be a touch
+  assert.equal(endingProblem(x, m, d), 'after');
 });
