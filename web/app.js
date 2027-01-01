@@ -1,4 +1,5 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
+import { saveQueue } from './saves.js';
 import { CONDITIONS, videoFacts, findCity, weatherFor, weatherText } from './weather.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
 import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone } from './engine/index.js';
@@ -85,14 +86,31 @@ async function load() {
     DB.rm.set(m.id, rm);
   }
 }
+// Google's sign-in lasts about an hour, so a page that stays open loses it. The loaded data and any unsaved changes
+// stay in the page then, and reconnecting carries on from there.
+const saves = saveQueue(() => renderHeader());
+const conn = { busy: false, error: null, note: null };
+const fill = (el, html) => { if (el._html !== html) { el._html = html; el.innerHTML = html; } }; // redraw only on a change, so a tap isn't lost
 function renderHeader() {
-  const el = document.getElementById('dataNote');
   const live = DB.backend?.kind === 'drive';
-  el.innerHTML = live
-    ? `Your Google Drive <button class="hbtn" id="signOut">Sign out</button>`
-    : `${DB.sample ? 'Sample data · ' : ''}<button class="hbtn gold" id="connect">${driveAuth.wasConnected() ? 'Reconnect' : 'Connect'} Google Drive</button>`;
+  const on = driveAuth.hasToken();
+  const btn = (name) => `<button class="hbtn gold" data-conn="in"${conn.busy ? ' disabled' : ''}>${conn.busy ? 'Connecting…' : `${name} Google Drive`}</button>`;
+  fill(document.getElementById('dataNote'), live && on ? 'Your Google Drive <button class="hbtn" data-conn="out">Sign out</button>'
+    : live ? `Drive disconnected ${btn('Reconnect')}`
+      : `${DB.sample ? 'Sample data · ' : ''}${btn(driveAuth.wasConnected() ? 'Reconnect' : 'Connect')}`);
+  const unsaved = saves.size > 0;
+  let bar = '';
+  if (live && !on) bar = `${conn.error ? `Not connected: ${esc(conn.error.replace(/\.?$/, "."))} ` : 'Your Google sign-in ran out. '}${unsaved ? 'Your latest changes are not saved yet. Keep this page open and reconnect to save them.' : 'Reconnect to keep saving changes and playing videos.'} ${btn('Reconnect')}`;
+  else if (live && saves.error) bar = `Your latest changes are not saved to Drive yet: ${esc(saves.error.message)} <button class="hbtn gold" data-conn="retry">Try again</button>`;
+  else if (live && conn.note) bar = esc(conn.note);
+  const el = document.getElementById('saveBar');
+  el.hidden = !bar;
+  fill(el, bar);
+  if (!on && driveAuth.wasConnected()) driveAuth.prepare(); // ready before the tap, or a phone may block the sign-in window
 }
 async function connectDrive() {
+  if (conn.busy) return;
+  if (DB.backend?.kind === 'drive') { await reconnect(); return; }
   view.innerHTML = '<div class="band wrap empty">Opening Google sign-in…</div>';
   try {
     await driveAuth.signIn();
@@ -105,11 +123,53 @@ async function connectDrive() {
   renderHeader();
   route();
 }
-document.getElementById('dataNote').addEventListener('click', async (ev) => {
-  if (ev.target.id === 'connect') connectDrive();
-  if (ev.target.id === 'signOut') { driveAuth.signOut(); await load(); renderHeader(); location.hash = '#latest'; route(); }
+// Sign in again without reloading anything: the page stays as it is, and the waiting changes are saved.
+async function reconnect() {
+  Object.assign(conn, { busy: true, error: null, note: null });
+  renderHeader();
+  try { await driveAuth.signIn(); } catch (e) { conn.error = e.message; }
+  conn.busy = false;
+  if (driveAuth.hasToken()) {
+    conn.error = null;
+    const had = saves.size > 0;
+    await saves.retry();
+    if (!saves.size) {
+      conn.note = had ? 'Reconnected. Your changes are saved to Google Drive.' : 'Reconnected to Google Drive.';
+      setTimeout(() => { conn.note = null; renderHeader(); }, 5000);
+    }
+    for (const [id, d] of DB.tracks) if (!d) DB.tracks.delete(id); // may have failed only for want of a sign-in
+    const v = document.querySelector('video#vid');
+    if (v?.error) { const t = v.currentTime; v.load(); v.currentTime = t; }
+  }
+  renderHeader();
+}
+async function signOut() {
+  await saves.retry();
+  if (saves.size) { renderHeader(); return; } // the bar says what isn't saved
+  driveAuth.signOut();
+  await load();
+  renderHeader();
+  location.hash = '#latest';
+  route();
+}
+document.addEventListener('click', (ev) => {
+  const act = ev.target.dataset?.conn;
+  if (act === 'in') connectDrive();
+  else if (act === 'out') signOut();
+  else if (act === 'retry') saves.retry();
 });
-const persist = (p, onErr) => p.catch((e) => { DB.error = `Not saved to Drive: ${e.message}`; onErr?.(e); route(); });
+setInterval(renderHeader, 15_000); // notices when the sign-in runs out
+document.addEventListener('visibilitychange', renderHeader);
+window.addEventListener('beforeunload', (ev) => { if (saves.size) ev.preventDefault(); });
+// Save one file. On Drive a save that fails waits in the queue; in sample mode there is nothing to wait for, so undo it.
+function persist(key, save, undo) {
+  if (DB.backend.kind === 'drive') return saves.put(key, save);
+  return save().catch((e) => { DB.error = `Not saved: ${e.message}`; undo?.(); route(); });
+}
+const saveMatch = (m) => persist(`match ${m.id}`, () => DB.backend.saveCorrection(m));
+const savePlayerFile = (undo) => persist('players', () => DB.backend.savePlayers(playerFile()), undo);
+const saveSetups = () => persist('setups', () => DB.backend.savePending(DB.pending));
+const saveCourtList = () => persist('courts', () => DB.backend.saveCourts(DB.courts));
 
 // ---------- first run ----------
 function ownerView() {
@@ -254,7 +314,7 @@ function ovAct(btn) {
     m.edited = true;
     refresh(m);
     clearTimeout(ovSaveTimers.get(m.id));
-    ovSaveTimers.set(m.id, setTimeout(() => persist(DB.backend.saveCorrection(m)), 1500));
+    ovSaveTimers.set(m.id, setTimeout(() => saveMatch(m), 1500));
   }
   route();
 }
@@ -805,8 +865,8 @@ function deleteMatch(id) {
   DB.matches = DB.matches.filter((m) => m.id !== id);
   DB.pending = DB.pending.filter((m) => m.id !== id);
   DB.rm.delete(id);
-  persist(DB.backend.saveDeleted(DB.deleted));
-  if (wasPending) persist(DB.backend.savePending(DB.pending));
+  persist('deleted', () => DB.backend.saveDeleted(DB.deleted));
+  if (wasPending) saveSetups();
   location.hash = '#matches';
   route();
 }
@@ -826,7 +886,7 @@ function deletePlayer(pid) {
   DB.players.delete(pid);
   DB.merged = merged.filter((q) => map.get(q.id) !== pid); // duplicates merged into them go too
   replaceInForms(pid, '');
-  persist(DB.backend.savePlayers(playerFile()), () => { DB.players.set(pid, p); DB.merged = merged; }); // not saved: put them back
+  savePlayerFile(() => { DB.players.set(pid, p); DB.merged = merged; }); // not saved: put them back
   route();
 }
 // A player is gone from the list: swap them for `to` ('' for nobody) in a half-filled match form and the filters.
@@ -1536,7 +1596,7 @@ function restructure(m, g, r, op, at) {
     });
   }
   refresh(m);
-  persist(DB.backend.saveCorrection(m));
+  saveMatch(m);
   const keep = Math.min(r, m.games[Math.min(g, m.games.length - 1)].rallies.length - 1);
   startReview(m.id, Math.min(g, m.games.length - 1), Math.max(0, keep));
   route();
@@ -1784,7 +1844,7 @@ function reviewAct(btn) {
     m.edited = true;
     refresh(m);
     R.note = '';
-    persist(DB.backend.saveCorrection(m));
+    saveMatch(m);
     R.queue.splice(R.pos, 1);
     if (R.pos >= R.queue.length) R.pos = Math.max(0, R.queue.length - 1);
     loadDraft();
@@ -1803,14 +1863,14 @@ function reviewAct(btn) {
     m.edited = true;
     (m.playerSwaps ??= []).push({ team: v, players: [a, b], at: new Date().toISOString() });
     refresh(m);
-    persist(DB.backend.saveCorrection(m));
+    saveMatch(m);
     if (R.queue.length) loadDraft();
   } else if (act === 'endssave' || act === 'endscancel') {
     if (act === 'endssave') m.rescore = { endSwitches: [...ui.review.ends], requested: new Date().toISOString() };
     else delete m.rescore;
     ui.review.ends = null;
     m.edited = true;
-    persist(DB.backend.saveCorrection(m));
+    saveMatch(m);
   } else if (act === 'endsundo') {
     ui.review.ends = null;
   } else if (act === 'copy') {
@@ -1820,6 +1880,8 @@ function reviewAct(btn) {
     return;
   } else if (act === 'discard') {
     DB.backend.dropCorrection(m.id).then((raw) => {
+      clearTimeout(ovSaveTimers.get(m.id));
+      saves.drop(`match ${m.id}`);
       const fresh = applyMerges(raw, mergeMap(DB.merged));
       DB.matches[DB.matches.findIndex((q) => q.id === m.id)] = fresh;
       refresh(fresh);
@@ -2207,7 +2269,7 @@ function addPlayer(force) {
   if (S.dupes.length) return;
   const p = withNames({ id: nextId('P', playerIds()), firstName, lastName, nicknames: S.newP.nicknames.split(',').map((x) => x.trim()).filter(Boolean), hand: S.newP.hand, dateAdded: todayIso(), active: true });
   DB.players.set(p.id, p);
-  persist(DB.backend.savePlayers(playerFile()));
+  savePlayerFile();
   usePlayer(p.id);
 }
 function usePlayer(pid) {
@@ -2247,7 +2309,7 @@ function saveSetup() {
     const F = S.newCourt;
     const same = DB.courts.find((c) => normName(c.name) === normName(F.name));
     const c = same ?? { id: nextId('C', DB.courts.map((x) => x.id)), name: F.name.trim(), city: F.city.trim(), state: F.state.trim().toUpperCase(), setting: F.setting };
-    if (!same) { DB.courts.push(c); persist(DB.backend.saveCourts(DB.courts)); }
+    if (!same) { DB.courts.push(c); saveCourtList(); }
     S.courtId = c.id;
   }
   const court = DB.courts.find((c) => c.id === S.courtId);
@@ -2274,11 +2336,11 @@ function saveSetup() {
   };
   if (m.court && !S.cornersFrom) { // remember the corners for the next match at this court (same fence spot)
     court.camera = { corners: m.court.corners, date: m.date, matchId: m.id };
-    persist(DB.backend.saveCourts(DB.courts));
+    saveCourtList();
   }
   const at = DB.pending.findIndex((p) => p.id === m.id);
   if (at >= 0) DB.pending[at] = m; else DB.pending.unshift(m);
-  persist(DB.backend.savePending(DB.pending));
+  saveSetups();
   S.saved = m;
 }
 function setupClick(b) {
@@ -2424,7 +2486,7 @@ function adminPlayerAct(b) {
       DB.players.set(A.editing, withNames({ ...DB.players.get(A.editing), ...fields }));
     }
     A.editing = null; A.dupes = [];
-    persist(DB.backend.savePlayers(playerFile()));
+    savePlayerFile();
   }
   route();
 }
@@ -2462,7 +2524,7 @@ function adminCourtAct(b) {
     if (A.editing === 'new') DB.courts.push({ id: nextId('C', DB.courts.map((c) => c.id)), ...rec });
     else Object.assign(DB.courts.find((c) => c.id === A.editing), rec);
     A.editing = null;
-    persist(DB.backend.saveCourts(DB.courts));
+    saveCourtList();
   }
   route();
 }
@@ -2542,7 +2604,7 @@ view.addEventListener('click', (ev) => {
   const cr = ev.target.closest('[data-cancelre]');
   if (cr) { // only drops the request: the processed match stays
     DB.pending = DB.pending.filter((p) => p.id !== cr.dataset.cancelre);
-    persist(DB.backend.savePending(DB.pending));
+    saveSetups();
     route();
     return;
   }
@@ -2858,7 +2920,7 @@ view.addEventListener('change', (ev) => {
   if (t.dataset.ends && ui.review) { endsInput(t); route(); return; }
   if (t.dataset.learn && ui.review) {
     const m = DB.rm.get(ui.review.matchId)?.match;
-    if (m) { m.learn = t.checked; persist(DB.backend.saveCorrection(m)); }
+    if (m) { m.learn = t.checked; saveMatch(m); }
     return;
   }
   if (t.dataset.s && (t.tagName === 'SELECT' || t.type === 'file')) { if (setupInput(t)) route(); return; }

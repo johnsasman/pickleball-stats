@@ -60,20 +60,29 @@ try {
   if (t && t.expires > Date.now() + 60_000) Object.assign(auth, t);
 } catch { /* no session storage */ }
 
+let gis = null;
 function loadGis() {
   if (window.google?.accounts?.oauth2) return Promise.resolve();
-  return new Promise((resolve, reject) => {
+  gis ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = 'https://accounts.google.com/gsi/client';
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Could not load Google sign-in.'));
+    s.onerror = () => { gis = null; s.remove(); reject(new Error('Could not load Google sign-in.')); };
     document.head.appendChild(s);
   });
+  return gis;
+}
+
+function forgetToken() {
+  auth.token = null; auth.expires = 0;
+  try { localStorage.removeItem('pbs-token'); sessionStorage.removeItem('pbs-token'); } catch { /* ignore */ }
 }
 
 export const driveAuth = {
   token: () => (auth.token && auth.expires > Date.now() + 60_000 ? auth.token : null),
   hasToken: () => !!auth.token && auth.expires > Date.now() + 60_000,
+  // Load Google's script ahead of the tap that signs in.
+  prepare() { loadGis().catch(() => {}); },
   wasConnected: () => local.get('pbs-drive', false),
   // Must be called from a click so the browser allows Google's sign-in popup.
   async signIn() {
@@ -97,10 +106,10 @@ export const driveAuth = {
       auth.client.requestAccessToken({ prompt: local.get('pbs-drive', false) ? '' : 'consent' });
     });
   },
+  // Only this browser forgets its sign-in. Never call Google's revoke() here: it cancels every sign-in of the whole
+  // Google project, including the one the video processing on Modal uses to read and write Drive.
   signOut() {
-    if (auth.token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(auth.token, () => {});
-    auth.token = null; auth.expires = 0;
-    try { localStorage.removeItem('pbs-token'); sessionStorage.removeItem('pbs-token'); } catch { /* ignore */ }
+    forgetToken();
     local.set('pbs-drive', false);
   },
 };
@@ -114,7 +123,7 @@ const q = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 async function gfetch(url, opts = {}) {
   if (!driveAuth.hasToken()) throw Object.assign(new Error('Your Google sign-in expired. Connect Google Drive again.'), { code: 'auth' });
   const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: `Bearer ${auth.token}` } });
-  if (r.status === 401) { auth.token = null; throw Object.assign(new Error('Your Google sign-in expired. Connect Google Drive again.'), { code: 'auth' }); }
+  if (r.status === 401) { forgetToken(); throw Object.assign(new Error('Your Google sign-in expired. Connect Google Drive again.'), { code: 'auth' }); }
   if (!r.ok) throw new Error(`Google Drive said ${r.status}: ${(await r.text()).slice(0, 200)}`);
   return r;
 }
