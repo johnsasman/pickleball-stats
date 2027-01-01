@@ -19,6 +19,7 @@ Stat definitions follow the "Pickleball Stat Definitions" doc.
 | --- | --- |
 | `engine/constants.js` | Shared vocabulary: ending types, miss locations, shot types, wings, court sides |
 | `engine/scoring.js` | Doubles side-out scoring. Replays rallies to work out the server, server number, returner, score and positions |
+| `engine/walk.js` | Review every rally: playing order, what is checked, what is next |
 | `engine/validate.js` | Consistency checks that feed the review screen, e.g. an error credited to the winning team or the wrong player serving |
 | `engine/stats.js` | Stats per player, per pair, per match and across matches. Rates carry n and a low-sample flag (n < 20) |
 | `engine/shotmap.js` | Shot map: where each of a player's shots landed (`land`) or was hit by the opponent (`spots`), turned to face one way, and whether it came back |
