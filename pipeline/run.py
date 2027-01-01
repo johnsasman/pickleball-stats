@@ -588,6 +588,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                     log(f"Winner or error: read from the ball after the last hit in {n_e} of {len(clips)} rallies", logf)
                 except Exception as e:  # keep the endings from who hit last
                     log(f"  reading how the points ended failed ({type(e).__name__}: {e}); going by who hit last", logf)
+                try:  # and how hard the last ball was to reach
+                    from . import hits, reach
+                    if players10 and locals().get("cam"):
+                        t_r = time.time()
+                        n_r = reach.read(clips, [q["t"] for q in pops], ball.window, va.H, cam, players10, hits.wrists(pops))
+                        log(f"Winner or error: how hard the last ball was to reach, read in {n_r} of {len(clips)} rallies ({round(time.time() - t_r)} s)", logf)
+                except Exception as e:  # the ball after the last hit alone decides
+                    log(f"  reading how hard the last balls were to reach failed ({type(e).__name__}: {e}); going by the ball after the last hit", logf)
             if ball is not None and ball.times:
                 log(f"Ball detector in all: {ball.net_frames} frames read in {round(ball.seconds)} s; {ball.reused} frames reused between steps", logf)
         words = []

@@ -16,7 +16,7 @@ from dataclasses import dataclass, asdict
 from functools import lru_cache
 
 from . import miss, who
-from .ending import decide, load_model, place_miss
+from .ending import decide, load_model, load_reach_model, place_miss
 from .court import NET_Y
 from .identity import apply_mapping
 from . import shottype
@@ -24,6 +24,7 @@ from .scoring import State, apply, other, snapshot, start_record, start_state
 
 KITCHEN = 7.0  # feet from the net to the kitchen line
 ending_model = lru_cache(maxsize=1)(load_model)
+reach_model = lru_cache(maxsize=1)(load_reach_model)
 miss_model = lru_cache(maxsize=1)(miss.load_model)
 
 
@@ -251,7 +252,7 @@ def swap_obs(obs: dict | None) -> dict | None:
     o = dict(obs)
     if o.get("servingTeam") in _SW:
         o["servingTeam"] = _SW[o["servingTeam"]]
-    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "miss", "won", "receiver"):
+    for k in ("look", "right", "rightLook", "lookConf", "landing", "after", "reach", "miss", "won", "receiver"):
         if k in o:
             o[k] = _swd(o[k])
     if o.get("shots"):
@@ -594,7 +595,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         pops = [pops[i] if i is not None else {"t": t} for i, _, t in turns]
         sobs, steams, n = [sobs[i] if i is not None else {} for i, _, _ in turns], [t for _, t, _ in turns], len(turns)
         if cut:  # the ball after the rally was read from the sound that went
-            obs = {**obs, "after": None, "miss": None}
+            obs = {**obs, "after": None, "reach": None, "miss": None}
         types = shot_types([q["t"] for q in pops], p)
     for k in range(1, n + 1):
         team = steams[k - 1]
@@ -660,7 +661,8 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         "confidence": conf, "review": {"flagged": conf["ending"] < p.flag_ending_below or min(conf["hitters"], conf["shots"]) < p.flag_below,
                    "edited": False, "reviewed": False},
     }
-    decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
+    decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model(),  # winner or error, from the ball
+           (obs.get("reach") or {}).get(last_team), reach_model())  # ... and how hard it was to reach
     place_miss(rally, obs.get("miss"), W, last_team, miss_model())
     if winner != "replay" and short_serve(rally, W == serving, p):
         rally.update(shots=shots[:1], lastGoodShot=0, ending={"type": "serve_fault", "player": shots[0]["hitter"], "missLocation": "short"})
