@@ -194,6 +194,21 @@ class Flight(unittest.TestCase):
         self.assertEqual((moved, [p["side"] for p in got]), (1, list("ABABA")))
         self.assertLess(abs(got[2]["t"] - hits[2]), 0.15)
 
+    def test_chooses_all_hits_of_a_rally_that_does_not_add_up(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        pop = lambda t, side: {"t": t, "db": -30.0, "rise": 20.0, "side": side}
+        whole = [pop(t, "AB"[i % 2]) for i, t in enumerate(hits)]
+        model = flight.load_model()
+        choose = lambda g, heard: flight.choose([{"pops": g}], heard, frames, court_map(), CAM, model)
+        clips, added, out = choose(whole, whole)  # nothing wrong: nothing changes
+        self.assertEqual(([p["t"] for p in clips[0]["pops"]], added, out), (hits, 0, 0))
+        clips, added, _ = choose([whole[0], *whole[3:]], whole)  # two hits in a row were heard but not taken
+        got = clips[0]["pops"]
+        self.assertEqual((added, [p["side"] for p in got]), (2, list("ABABA")))
+        self.assertEqual([p["t"] for p in got], hits)
+        clips, _, _ = choose([{**p, "side": "A"} for p in whole], whole)  # the sides have to take turns
+        self.assertEqual([p["side"] for p in clips[0]["pops"]], list("ABABA"))
+
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
         heard = [f for f in frames if f["t"] < hits[1] + 0.8]  # nothing was read after the last sound's window
