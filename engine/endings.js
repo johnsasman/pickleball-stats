@@ -1,5 +1,6 @@
 // A rally's hits, last good shot, winner and ending all describe the same thing, so they must agree:
-//   winner       the last good shot is the last hit, and its hitter gets the winner
+//   winner       the last good shot is the last hit, and its hitter gets the winner. One missed touch by the other team
+//                may follow; saving sets it aside (setTouchAside)
 //   error        exactly one hit follows the last good shot: the miss, credited to whoever hit it
 //   serve fault  there is no good shot, credited to the server
 //   violations   credited to someone on the team that lost
@@ -41,7 +42,7 @@ export function endingProblem(x, m, d) {
   if (x.shots.some((s, i) => s.hitter && !m.teams[teamOfShot(i + 1, d.servingTeam)].includes(s.hitter))) return 'turns';
   if ((e.type === 'serve_fault') !== (n === 0) || n < 0 || n > L) return 'mixed';
   if (e.type === 'error' && L === n) return 'unheard';
-  if ((e.type === 'error' && L > n + 1) || (e.type === 'winner' && L > n)) return 'after';
+  if ((e.type === 'error' && L > n + 1) || (e.type === 'winner' && L > n + (e.touch ? 0 : 1))) return 'after';
   if (e.player == null) return 'who';
   const y = { ...x, ending: { ...e } };
   syncEnding(y, m, d);
@@ -89,9 +90,9 @@ export function lastWasWinner(x, m, d) {
   syncEnding(x, m, d);
 }
 
-/** Drop the hits listed after the rally was over: everything past the miss, or past the winner. */
+/** Drop the hits listed after the rally was over: everything past the miss, or past the winner and one missed touch. */
 export function dropAfter(x, m, d) {
-  x.shots.length = x.lastGoodShot + (x.ending.type === 'error' ? 1 : 0);
+  x.shots.length = Math.min(x.shots.length, x.lastGoodShot + (x.ending.type === 'error' || !x.ending.touch ? 1 : 0));
   syncEnding(x, m, d);
 }
 
