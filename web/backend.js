@@ -98,8 +98,7 @@ export const driveAuth = {
     });
   },
   signOut() {
-    // Only forget the sign-in here. Google's revoke() would also cancel the Drive sign-in the processing job on Modal
-    // uses: it ends every token of the whole Google project (Dec 31: processing stopped with "expired or revoked").
+    if (auth.token && window.google?.accounts?.oauth2) window.google.accounts.oauth2.revoke(auth.token, () => {});
     auth.token = null; auth.expires = 0;
     try { localStorage.removeItem('pbs-token'); sessionStorage.removeItem('pbs-token'); } catch { /* ignore */ }
     local.set('pbs-drive', false);
