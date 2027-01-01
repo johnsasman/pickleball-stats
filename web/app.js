@@ -2,7 +2,7 @@ import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { saveQueue } from './saves.js';
 import { CONDITIONS, videoFacts, findCity, weatherFor, weatherText } from './weather.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
-import { chooseEnding, chooseLastGoodShot, markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone } from './engine/index.js';
+import { chooseEnding, chooseLastGoodShot, markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone, everyRally, isChecked, checkedCount, nextUnchecked, checkedConflicts, cutOff } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -815,7 +815,7 @@ function matchView(id) {
   };
 
   return `<div class="band board"><div class="wrap">
-    <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''} <button class="hbtn" data-close="${esc(m.id)}" title="Watch every ball that landed near a line, in or out">Review close calls</button></div>
+    <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''} <button class="hbtn" data-close="${esc(m.id)}" title="Watch every ball that landed near a line, in or out">Review close calls</button> <a class="hbtn" href="#review-${esc(m.id)}-all" title="Go through every rally in order and check every hit. Your progress is saved, so you can stop and come back">Review every rally${walkNote(rm)}</a></div>
     <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${weatherText(m) ? ` · ${esc(weatherText(m))}` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
       <div class="team">${m.teams[L].map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, L)}${win === L ? '<br><span class="res">Won</span>' : ''}</div>
@@ -1589,7 +1589,10 @@ function restructure(m, g, r, op, at) {
   const rm = DB.rm.get(m.id);
   for (const gm of rm.games) for (const e of gm.rallies) {
     (e.rally.shots || []).forEach((s, i) => {
-      if (s.hitter && teamOfShot(i + 1, e.derived.servingTeam) !== teamOf(m, s.hitter)) s.hitter = null;
+      if (s.hitter && teamOfShot(i + 1, e.derived.servingTeam) !== teamOf(m, s.hitter)) {
+        s.hitter = null;
+        if (e.rally.review?.reviewed) e.rally.review = { ...e.rally.review, reviewed: false }; // it needs checking again
+      }
       // Shot types depend on the shot's number (third-shot types only on shot 3; dinks and speed-ups from shot 4).
       const ok = typesForShot(i + 1);
       if (s.type && !ok.includes(s.type)) s.type = null;
@@ -1598,13 +1601,28 @@ function restructure(m, g, r, op, at) {
   refresh(m);
   saveMatch(m);
   const keep = Math.min(r, m.games[Math.min(g, m.games.length - 1)].rallies.length - 1);
-  startReview(m.id, Math.min(g, m.games.length - 1), Math.max(0, keep));
+  startReview(m.id, Math.min(g, m.games.length - 1), Math.max(0, keep), !!ui.review?.all);
+  ui.review.hash = location.hash.slice(1); // stay on this rally: the address may name another one
   route();
 }
-function startReview(matchId, g, r) {
+// "(12 of 31 checked)" once a walk through every rally has begun.
+function walkNote(rm) {
+  const { checked, total } = checkedCount(rm);
+  return checked ? ` (${checked} of ${total} checked)` : '';
+}
+// Two ways in: the rallies that need a look (each leaves the list once saved), or with `all`, every rally in order,
+// starting at the first one not checked yet. pos -1 = every rally is checked.
+function startReview(matchId, g, r, every = false) {
   ui.review = null;
   const rm = DB.rm.get(matchId);
   if (!rm) return;
+  if (every) {
+    const queue = everyRally(rm);
+    const pos = g != null ? queue.findIndex(([a, b]) => a === g && b === r) : nextUnchecked(rm);
+    ui.review = { matchId, queue, pos, all: true, draft: null, note: '' };
+    loadDraft();
+    return;
+  }
   const all = rm.games.flatMap((gm) => gm.rallies);
   let queue = all.filter((e) => needsReview(rm, e)).map((e) => [e.derived.gameIndex, e.derived.rallyIndex]);
   let pos = 0;
@@ -1623,16 +1641,49 @@ function loadDraft() {
   R.confirmDrop = false;
   R.offTouch = null;
 }
+const draftChanged = () => {
+  const R = ui.review;
+  const [g, r] = R?.queue[R.pos] ?? [];
+  return !!R?.draft && JSON.stringify(R.draft) !== JSON.stringify(DB.rm.get(R.matchId).match.games[g].rallies[r]);
+};
+// Walking every rally: go to another one, unless that would throw away fixes that aren't saved yet.
+function walkTo(pos) {
+  const R = ui.review;
+  if (draftChanged()) { R.note = 'This rally has changes you haven\'t saved. Save them or undo them first.'; route(); return; }
+  R.note = '';
+  R.pos = pos;
+  loadDraft();
+  route();
+  document.querySelector('.walk')?.scrollIntoView({ block: 'start' });
+}
+// Progress, a way to jump to any rally, and checked rallies that stopped adding up after a fix somewhere else.
+function walkBar(rm) {
+  const R = ui.review;
+  const { checked, total } = checkedCount(rm);
+  const at = (i) => { const [g, r] = R.queue[i]; return rm.games[g].rallies[r]; };
+  const name = (i) => { const [g, r] = R.queue[i]; return `${rm.games.length > 1 ? `Game ${g + 1}, rally` : 'Rally'} ${r + 1}`; };
+  const bad = checkedConflicts(rm);
+  const cut = cutOff(rm);
+  return `<div class="walk"><div class="walk-row"><b>${checked} of ${total} checked</b>
+      <label>Go to <select data-walk="1">${R.pos < 0 ? '<option value="">Pick a rally</option>' : ''}${R.queue.map((_, i) => `<option value="${i}"${i === R.pos ? ' selected' : ''}>${isChecked(at(i)) ? '✓ ' : ''}${name(i)} (${esc(at(i).derived.scoreCall)})</option>`).join('')}</select></label></div>
+    <div class="walk-track" role="progressbar" aria-label="Rallies checked" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${checked}"><div style="width:${total ? (checked / total) * 100 : 0}%"></div></div>
+    ${R.note ? `<p class="flag" role="status">${esc(R.note)}</p>` : ''}
+    ${cut.map((c) => `<p class="flag">The score now ends game ${c.game + 1} at rally ${c.endsAt}, so the ${c.hidden === 1 ? 'rally' : `${c.hidden} rallies`} after it can't be shown. Who won one of the earlier rallies is probably wrong. Fix that and ${c.hidden === 1 ? 'it comes' : 'they come'} back.</p>`).join('')}
+    ${bad.length ? `<p class="flag">Checked, but the shots and the score don't agree: ${bad.map((i) => `<button class="mini" data-walkto="${i}">${name(i)}</button>`).join(' ')}</p>` : ''}</div>`;
+}
 function reviewView() {
   const R = ui.review;
   const rm = DB.rm.get(R?.matchId);
   if (!rm) return '<div class="band wrap empty">Nothing to review.</div>';
   const m = rm.match;
   const left = rm.games.flatMap((gm) => gm.rallies).filter((e) => needsReview(rm, e)).length;
-  const head = `<div class="band board slim"><div class="wrap"><h1>Review rallies <span class="meta">${fmtDate(m)} · ${teamOrder(m).map((t) => teamNames(m, t)).join(' vs ')}</span></h1>
-    <p class="meta">${left} still need a look. ${DB.backend?.kind === 'drive' ? 'Fixes save to your Google Drive.' : 'Fixes save in this browser until you connect Google Drive.'}</p></div></div>`;
+  const head = `<div class="band board slim"><div class="wrap"><h1>${R.all ? 'Review every rally' : 'Review rallies'} <span class="meta">${fmtDate(m)} · ${teamOrder(m).map((t) => teamNames(m, t)).join(' vs ')}</span></h1>
+    <p class="meta">${R.all ? 'Saving a rally marks it checked. Stop any time and carry on later.' : `${left} still need a look.`} ${DB.backend?.kind === 'drive' ? 'Fixes save to your Google Drive.' : 'Fixes save in this browser until you connect Google Drive.'}</p></div></div>`;
+  if (R.all && !R.draft) {
+    return `${head}<div class="band"><div class="wrap review">${walkBar(rm)}${checkedCount(rm).checked === checkedCount(rm).total ? '<p class="ok">Every rally in this match is checked. To look at one again, pick it above.</p>' : '<p>Every rally that can be shown is checked.</p>'}<p><a href="#match-${esc(m.id)}">Back to the match</a></p>${tools(m)}</div></div>`;
+  }
   if (!R.queue.length || !R.draft) {
-    return `${head}<div class="band wrap"><p class="empty">${R.note ? `${esc(R.note)} ` : ''}All flagged rallies in this match are reviewed.</p><p><a href="#match-${esc(m.id)}">Back to the match</a></p>${tools(m)}</div>`;
+    return `${head}<div class="band wrap"><p class="empty">${R.note ? `${esc(R.note)} ` : ''}All flagged rallies in this match are reviewed.</p><p><a href="#review-${esc(m.id)}-all">Review every rally${walkNote(rm)}</a></p><p><a href="#match-${esc(m.id)}">Back to the match</a></p>${tools(m)}</div>`;
   }
   const [g, r] = R.queue[R.pos];
   const d = rm.games[g].rallies[r].derived;
@@ -1675,8 +1726,9 @@ function reviewView() {
   const CONF = { ending: 'how the rally ended', hitters: 'who hit each shot', shots: 'the shot count', types: 'the shot types' };
   const conf = x.confidence ? Object.entries(x.confidence).map(([k, v]) => `${Math.round(v * 100)}% sure of ${esc(CONF[k] ?? k)}`).join(', ') : '';
   return `${head}<div class="band"><div class="wrap review">
+    ${R.all ? walkBar(rm) : ''}
     <div class="rv-nav"><button class="jump" data-act="prev" ${R.pos === 0 ? 'disabled' : ''}>Previous</button>
-      <span><b>${R.pos + 1}</b> of ${R.queue.length} · Game ${g + 1}, rally ${r + 1} · <span class="num">${esc(d.scoreCall)}</span></span>
+      <span>${R.all ? '' : `<b>${R.pos + 1}</b> of ${R.queue.length} · `}Game ${g + 1}, rally ${r + 1} · <span class="num">${esc(d.scoreCall)}</span>${R.all && isChecked(rm.games[g].rallies[r]) ? ' <b class="ok">✓ Checked</b>' : ''}</span>
       <button class="jump" data-act="next" ${R.pos >= R.queue.length - 1 ? 'disabled' : ''}>Skip</button></div>
     <div class="rv-grid">
       <div class="rv-main">
@@ -1706,7 +1758,7 @@ function reviewView() {
         ${videoBox(m, Number(x.tStart) || 0, `Video plays here once the match comes from your Drive. This rally starts at ${mt(Number(x.tStart) || 0)}.`)}
         ${x.tStart != null ? `<p><button class="jump" data-t="${Number(x.tStart) || 0}">Replay this rally</button></p>` : ''}
         <p>${nm(d.server)} serves (server ${d.serverNumber}) to ${nm(d.returner)}.</p>
-        <div class="why">${conf ? `<p><b>Why it's here:</b> the system is only ${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(namedMsg(i.message, m))}</p>`).join('') : '<p class="ok">No consistency problems.</p>'}</div>
+        <div class="why">${conf ? `<p>${R.all ? '<b>How sure the system was:</b> ' : '<b>Why it\'s here:</b> the system is only '}${conf}.</p>` : ''}${issues.length ? issues.map((i) => `<p class="flag">${esc(namedMsg(i.message, m))}</p>`).join('') : '<p class="ok">No consistency problems.</p>'}</div>
       </aside>
     </div>
     ${tools(m)}
@@ -1789,6 +1841,7 @@ function reviewAct(btn) {
     const team = teamOfShot(x.shots.length + 1, d.servingTeam);
     if (!m.teams[team].includes(touch.hitter)) touch.hitter = d.positions[team][touch.courtSide === 'left' ? 'left' : 'right'];
   };
+  if (R.all && (act === 'prev' || act === 'next')) { walkTo(R.pos + (act === 'next' ? 1 : -1)); return; }
   if (act === 'prev') { R.pos -= 1; loadDraft(); }
   else if (act === 'next') { R.pos += 1; loadDraft(); }
   else if (act === 'hit') x.shots[i].hitter = v;
@@ -1834,7 +1887,7 @@ function reviewAct(btn) {
     chooseEnding(x, v, d.server, fixTeams);
   } else if (act === 'eplayer') x.ending = { ...x.ending, player: v };
   else if (act === 'loc') x.ending = { ...x.ending, missLocation: v };
-  else if (act === 'reset') loadDraft();
+  else if (act === 'reset') { R.note = ''; loadDraft(); }
   else if (act === 'save') {
     setTouchAside(x);
     const orig = m.games[g].rallies[r];
@@ -1845,6 +1898,7 @@ function reviewAct(btn) {
     refresh(m);
     R.note = '';
     saveMatch(m);
+    if (R.all) { R.queue = everyRally(DB.rm.get(m.id)); R.pos = nextUnchecked(DB.rm.get(m.id), R.pos); loadDraft(); route(); document.querySelector('.walk')?.scrollIntoView({ block: 'start' }); return; }
     R.queue.splice(R.pos, 1);
     if (R.pos >= R.queue.length) R.pos = Math.max(0, R.queue.length - 1);
     loadDraft();
@@ -2549,8 +2603,8 @@ function route() {
   else if (h.startsWith('player-')) { nav = 'players'; html = playerView(h.slice(7)); }
   else if (h.startsWith('review-')) {
     nav = 'matches';
-    const mm = h.match(/^review-([A-Za-z0-9]+)(?:-g(\d+)-r(\d+))?$/);
-    if (mm && ui.review?.hash !== h) { startReview(mm[1], mm[2] ? Number(mm[2]) - 1 : null, mm[3] ? Number(mm[3]) - 1 : null); if (ui.review) ui.review.hash = h; }
+    const mm = h.match(/^review-([A-Za-z0-9]+)(?:-(all)|-g(\d+)-r(\d+))?$/);
+    if (mm && ui.review?.hash !== h) { startReview(mm[1], mm[3] ? Number(mm[3]) - 1 : null, mm[4] ? Number(mm[4]) - 1 : null, !!mm[2]); if (ui.review) ui.review.hash = h; }
     html = reviewView();
   }
   else { html = '<div class="band wrap empty">Page not found.</div>'; }
@@ -2683,6 +2737,8 @@ view.addEventListener('click', (ev) => {
   if (ca && ui.adminC) { adminCourtAct(ca); return; }
   const su = ev.target.closest('[data-su]');
   if (su && ui.setup) { setupClick(su); return; }
+  const wt = ev.target.closest('[data-walkto]');
+  if (wt && ui.review) { walkTo(Number(wt.dataset.walkto)); return; }
   const ra = ev.target.closest('.review [data-act], .tools [data-act]');
   if (ra && ui.review) { reviewAct(ra); return; }
   const g = ev.target.closest('[data-game]');
@@ -2917,6 +2973,7 @@ view.addEventListener('input', (ev) => {
 });
 view.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.dataset.walk && ui.review) { if (t.value !== '') walkTo(Number(t.value)); return; }
   if (t.dataset.ends && ui.review) { endsInput(t); route(); return; }
   if (t.dataset.learn && ui.review) {
     const m = DB.rm.get(ui.review.matchId)?.match;

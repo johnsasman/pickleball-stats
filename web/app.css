@@ -207,6 +207,13 @@ td.lt,th.lt{text-align:left!important}
 .slim h1 .meta{font-family:Inter,system-ui,sans-serif;font-size:14px;font-weight:400;margin-left:10px}
 .slim p.meta{margin:2px 0 0;font-size:13px}
 .review .rv-nav{margin-bottom:10px}
+/* Review every rally: progress and jump-to list */
+.walk{margin-bottom:12px;scroll-margin-top:8px}
+.walk-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between}
+.walk select{font:inherit;font-size:16px;min-height:40px;padding:4px 8px;max-width:100%}
+.walk-track{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px}
+.walk-track div{height:100%;background:var(--purple)}
+.walk p{margin:8px 0 0}
 .rv-struct{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:14px}
 .rv-struct label{display:inline-flex;gap:6px;align-items:center}
 .rv-struct select{font:inherit;font-size:14px;padding:3px 6px}
