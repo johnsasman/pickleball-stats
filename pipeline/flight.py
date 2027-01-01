@@ -72,7 +72,7 @@ def camera(H, w: int, h: int) -> dict | None:
     return {"f": float(best[1]), "R": cv2.Rodrigues(best[2])[0], "tv": best[3][:, 0], "cx": w / 2, "cy": h / 2}
 
 
-def fly(q, tb, n: int):
+def fly(q, tb, n: int, drag: float = DRAG):
     """Ball positions (len(q), n, 3) for each row of q (start, speed, share of speed kept up and along at the bounce)."""
     out = np.empty((n, 3, len(q)))
     p, v = q[:, :3].T.copy(), q[:, 3:6].T.copy()  # one row per axis: this loop is where most of the time goes, so it
@@ -91,7 +91,7 @@ def fly(q, tb, n: int):
             np.add(sq[0], sq[1], out=speed)
             np.add(speed, sq[2], out=speed)
             np.sqrt(speed, out=speed)
-            np.multiply(speed, -DRAG, out=speed)
+            np.multiply(speed, -drag, out=speed)
             np.multiply(speed, v, out=a)
             a[2] -= 32.2
             np.multiply(v, h, out=d)
@@ -105,7 +105,7 @@ def fly(q, tb, n: int):
 
 
 def _errors(q, tb, n, k, xy, w, cam, ends=None):
-    P = fly(q, tb, n)
+    P = fly(q, tb, n, cam.get("drag", DRAG))
     r = np.arange(len(q))
     Q = P[r[:, None], k] @ cam["R"].T + cam["tv"]
     z = np.where(np.abs(Q[..., 2]) < 1, 1, Q[..., 2])
@@ -160,7 +160,7 @@ def _solve(q, tb, n, k, xy, w, cam, steps, ends=None):
 def fit(k, xy, n: int, cam: dict, step: int = 8, ends: tuple | None = None) -> dict:
     """The flight through picture spots xy at frames k (0 = the hit) of a shot n frames long:
     {"cost" per spot, "path" (n, 3) in court feet, "speed" along the court at the hit, "bounce": (frame, x, y) or None}.
-    ends: where the hitter and the next hitter stood (_held), when known."""
+    ends: where the hitter and the next hitter stood (_held), when known. cam["drag"], when there, replaces DRAG."""
     k, xy = np.asarray(k, int), np.asarray(xy, float)
     d = cam["R"].T @ np.array([(xy[0, 0] - cam["cx"]) / cam["f"], (xy[0, 1] - cam["cy"]) / cam["f"], 1.0])
     o = -cam["R"].T @ cam["tv"]
@@ -183,7 +183,7 @@ def fit(k, xy, n: int, cam: dict, step: int = 8, ends: tuple | None = None) -> d
     j = 1 + int(c[1:].argmin()) if len(Q) > 1 else 0
     if j and not c[j] + BOUNCE_COST < c[0]:
         j = 0
-    P = fly(Q[j:j + 1], t2[j:j + 1], n)[0]
+    P = fly(Q[j:j + 1], t2[j:j + 1], n, cam.get("drag", DRAG))[0]
     return {"cost": float(c[j] + (BOUNCE_COST if j else 0)) / len(k), "path": P, "speed": float(Q[j][4]),
             "bounce": (int(t2[j]), float(P[t2[j], 0]), float(P[t2[j], 1])) if j else None}
 

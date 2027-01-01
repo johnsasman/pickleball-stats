@@ -570,6 +570,8 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         flew.append({"t": pops[k - 1]["t"], "hitter": h, "spots": (so or {}).get("court") or {}, "flight": (so or {}).get("flight")})
         shots.append({"n": k, "t": pops[k - 1]["t"], "hitter": h, "type": types[k - 1],
                       "wing": ((so or {}).get("wings") or {}).get(h), "courtSide": side})
+        if (so or {}).get("mph"):
+            shots[-1]["mph"] = so["mph"]  # estimated, off the paddle (speed.py)
         if (so or {}).get("land"):
             shots[-1]["land"] = so["land"]  # where it came down, for "Review close calls" (landing.py)
         b = ((so or {}).get("ballSide") or {}).get(h)
