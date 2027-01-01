@@ -17,10 +17,12 @@ from functools import lru_cache
 
 from . import miss, who
 from .ending import decide, load_model, place_miss
+from .court import NET_Y
 from .identity import apply_mapping
 from . import shottype
 from .scoring import State, apply, other, snapshot, start_record, start_state
 
+KITCHEN = 7.0  # feet from the net to the kitchen line
 ending_model = lru_cache(maxsize=1)(load_model)
 miss_model = lru_cache(maxsize=1)(miss.load_model)
 
@@ -60,6 +62,10 @@ class InferParams:
     q_hit_side: float = 0.85   # how far to trust who swung at each sound (right on 91% of 176 tagged real hits; 0.70 until Dec 27)
     p_side_slip: float = 0.20  # chance the next sound is from the same side (a stray or missed sound; 0.10 until Dec 27)
     last_alternates: bool = False
+    # Teams take turns, so two hits in a row by one team mean a stray sound or a hit nobody heard (back_and_forth).
+    return_gap: tuple = (0.8, 2.0)  # seconds from the serve to the next hit when it is the return (229 marked: 0.81 to 2.58, 98% under 1.8)
+    unheard_gap: float = 1.5        # two hits by one team at least this far apart (after the serve) had another in between
+    serve_short: float = 1.2        # feet past the kitchen line: a serve seen landing shorter may be a fault (206 good ones: 2.15 or more)
 
 
 def _log(x):
@@ -125,8 +131,14 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
     q, eps = (p.q_ball_side, p.p_ball_slip) if obs.get("hitSideFrom") == "ball" else (p.q_hit_side, p.p_side_slip)
     V = {serving: 0.0, receiving: -1e9}
     back = []
+    ts = [so.get("t") for so in (obs.get("shots") or [])[:2]]
+    returned = len(ts) == 2 and None not in ts and p.return_gap[0] <= ts[1] - ts[0] < p.return_gap[1]
     for k in range(1, n):
         o = seen[k] if k < len(seen) else None
+        if k == 1 and returned:  # the serve is always the other team's to return, wherever the ball seemed to be
+            V = {serving: -1e9, receiving: 0.0}
+            back.append({serving: serving, receiving: serving})
+            continue
         nv, b = {}, {}
         for t in (serving, receiving):
             cand = {u: V[u] + _log(eps if u == t else 1 - eps) for u in (serving, receiving)}
@@ -144,6 +156,29 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
     if p.last_alternates and n >= 2:
         out[-1] = other[out[-2]]
     return out
+
+
+def back_and_forth(ts: list[float], teams: list[str], p: InferParams) -> list[tuple]:
+    """A rally's hits with the teams taking turns: [(number in the list, or None for a hit nobody heard; team; time)].
+    Two hits by one team close together are one hit and a stray sound: the first stays (it was the one at the hitter's
+    hand in all 7 marked cases). Further apart, the other team's hit between them was missed and is put back halfway."""
+    out = [(0, teams[0], ts[0])]
+    for k in range(1, len(ts)):
+        i, team, t = out[-1]
+        if teams[k] == team:
+            if ts[k] - t < (p.return_gap[1] if i == 0 else p.unheard_gap):
+                continue
+            out.append((None, "B" if team == "A" else "A", round((t + ts[k]) / 2, 3)))
+        out.append((k, teams[k], ts[k]))
+    return out
+
+
+def short_serve(rally: dict, servers_won: bool, p: InferParams) -> bool:
+    """Whether the serve was a fault that landed in the kitchen: seen landing there or too near its line to call, and the
+    receivers won within two more touches. A serve that near the line which was played on was good."""
+    land = rally["shots"][0].get("land") or {}
+    touches = len(rally["shots"]) + bool(rally["ending"].get("touch"))
+    return (not servers_won and touches <= 3 and land.get("by") == "seen" and abs(land["y"] - NET_Y) - KITCHEN < p.serve_short)
 
 
 def landing_lp(obs: dict | None, snap: dict, n_pops: int, winner: str, p: InferParams) -> float:
@@ -545,6 +580,22 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     shots, hconf, parity_bad = [], {}, 0
     ups, hspeed, flew = [], [], []
     steams = shot_teams(obs, snap, n, p)
+    sobs = [dict(so or {}) for so in [*sobs, *[None] * n][:n]]
+    for k, side in enumerate((obs.get("hitSide") or [])[:n]):
+        if k and side and side != steams[k]:  # its flight and landing were read as the other team's
+            sobs[k] = {x: v for x, v in sobs[k].items() if x not in ("flight", "mph", "land")}
+    turns = back_and_forth([q["t"] for q in pops], steams, p)
+    if [i for i, _, _ in turns] != list(range(n)):
+        parity_bad += 1  # for the review
+        for (i, _, _), j in zip(turns, [*(x[0] for x in turns[1:]), n]):
+            if i is not None and j != i + 1:  # its flight was read up to the wrong next hit
+                sobs[i] = {x: v for x, v in sobs[i].items() if x not in ("flight", "mph")}
+        cut = turns[-1][0] != n - 1
+        pops = [pops[i] if i is not None else {"t": t} for i, _, t in turns]
+        sobs, steams, n = [sobs[i] if i is not None else {} for i, _, _ in turns], [t for _, t, _ in turns], len(turns)
+        if cut:  # the ball after the rally was read from the sound that went
+            obs = {**obs, "after": None, "miss": None}
+        types = shot_types([q["t"] for q in pops], p)
     for k in range(1, n + 1):
         team = steams[k - 1]
         so = sobs[k - 1] if k - 1 < len(sobs) else None
@@ -597,12 +648,8 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     else:
         lgs = n - 1
         ending = {"type": "serve_fault" if n == 1 else "error", "player": last, "missLocation": None}
-    # The app scores a rally from the last good shot's number (odd = servers won). When missed or extra sounds put that
-    # number on the wrong side of the decided winner, the score shown would drift from every point on (Dec 30: IMG_4791
-    # showed 6-11 for a 9-9 game). Keep the decided winner and move the number by one; the rally is flagged for review.
-    if winner in ("servers", "receivers") and (winner == "servers") != (lgs % 2 == 1):
-        lgs = lgs - 1 if lgs >= 1 else 1
-        parity_bad += 1
+    # The app scores a rally from the last good shot's number (odd = servers won). The teams take turns (back_and_forth),
+    # so that number always fits the decided winner.
     conf = {
         "ending": round(next_check, 2),
         "hitters": round(hconf.get(n, 0.0) if n >= 3 else 0.95, 2),
@@ -615,6 +662,10 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     }
     decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model())  # winner or error, from the ball
     place_miss(rally, obs.get("miss"), W, last_team, miss_model())
+    if winner != "replay" and short_serve(rally, W == serving, p):
+        rally.update(shots=shots[:1], lastGoodShot=0, ending={"type": "serve_fault", "player": shots[0]["hitter"], "missLocation": "short"})
+        rally["review"]["flagged"] = True  # so close to the line that it is worth a look
+        shots = rally["shots"]
     out = rally["ending"].get("missLocation") in ("wide_left", "wide_right", "long")
     for sh, so in zip(shots, sobs):  # it touched the net's tape and made it over: played on, won the point or went out
         if so.get("tape") and winner != "replay" and (sh["n"] < n or n <= rally["lastGoodShot"] or out):
