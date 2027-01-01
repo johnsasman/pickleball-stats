@@ -180,6 +180,12 @@ td.lt,th.lt{text-align:left!important}
 .shotlist .sg{flex-wrap:wrap}
 .shot1{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;padding:3px 4px;border-top:1px solid var(--line)}
 .shot1.lgs{background:#fff4d6}
+.shot1.isnew{background:#e3f3ef;box-shadow:inset 3px 0 0 #13857c}
+.shot1 .odd{align-self:center;font-size:13px;white-space:nowrap}
+.addnote{grid-column:1/-1;width:0;min-width:100%;box-sizing:border-box;margin:0;padding:2px 4px 8px;font-size:14px;font-weight:600;color:#0e6a63}
+.servefix{background:#fff4d6;border:1px solid var(--gold);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.servefix p{margin:0 0 10px}
+.servefix p:last-child{margin:0}
 .shot1.shead{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#666);border-top:0;padding-bottom:0}
 .shot1 .gl{display:none}
 .legend{font-size:12px;margin:2px 0 8px}

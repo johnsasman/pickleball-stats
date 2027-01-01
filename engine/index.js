@@ -13,3 +13,4 @@ export * from './close.js';
 export * from './shotmap.js';
 export * from './ending.js';
 export * from './walk.js';
+export * from './fixhits.js';
