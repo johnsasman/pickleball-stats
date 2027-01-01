@@ -71,3 +71,16 @@ def test_a_serve_in_the_kitchen_is_a_fault():
 def test_a_serve_that_was_good(ts, sides, winner, land):
     r = rally(ts, sides, winner, land)
     assert r["ending"]["type"] != "serve_fault" and len(r["shots"]) == len(ts)
+
+
+def test_a_hit_by_the_winners_after_the_ball_was_out_does_not_count():
+    r = rally([0.0, 1.5, 3.0, 4.5, 6.0], "ABABA", "servers", dead={"miss": "long"})
+    assert team(r) == "ABAB" and r["lastGoodShot"] == 3 and r["review"]["flagged"]
+    assert (r["ending"]["type"], r["ending"]["player"], r["ending"]["missLocation"]) == ("error", r["shots"][3]["hitter"], "long")
+    r = rally([0.0, 1.5, 3.0, 4.5, 6.0], "ABABA", "receivers", dead={"miss": "long"})  # the losers hit last: their miss stays
+    assert team(r) == "ABABA" and r["lastGoodShot"] == 4
+
+
+def test_a_return_that_won_the_point_was_hit_after_a_serve_fault():
+    r = rally([0.0, 1.5], "AB", "receivers")
+    assert team(r) == "A" and (r["lastGoodShot"], r["ending"]["type"], r["ending"]["player"]) == (0, "serve_fault", "a1")

@@ -209,6 +209,23 @@ class Flight(unittest.TestCase):
         clips, _, _ = choose([{**p, "side": "A"} for p in whole], whole)  # the sides have to take turns
         self.assertEqual([p["side"] for p in clips[0]["pops"]], list("ABABA"))
 
+    def test_marks_a_ball_that_was_out_before_the_last_hit(self):
+        pops = [{"t": 5.0, "side": "A"}, {"t": 6.5, "side": "B"}]
+        frames = [{"t": 4 + i / 60, "c": [[5, 5, 6, 0.9]]} for i in range(200)]
+        path = ({k: (float(k), 300.0, True) for k in range(200)}, 4.0)
+        def dead(seen, down, twice=False):
+            clip = {"pops": pops}
+            with mock.patch.object(flight, "ball_path", return_value=path), mock.patch.object(flight, "bounces", return_value=[(5.9, *seen)]), \
+                    mock.patch.object(flight, "twice", return_value=twice), \
+                    mock.patch.object(flight, "fit", return_value={"cost": 1.0, "bounce": down and (55, *down)}):
+                flight.already_dead([clip], [5.0, 6.5], lambda a, b: frames, court_map(), CAM, {})
+            return clip.get("obs", {}).get("dead")
+        self.assertEqual(dead((8, 48), (8, 47)), {"miss": "long"})
+        self.assertEqual(dead((22, 38), (21.5, 37)), {"miss": "wide_right"})
+        self.assertIsNone(dead((8, 48), (8, 42)))  # the flight says it was in
+        self.assertIsNone(dead((8, 45), None))  # too near the line to tell from the bounce alone
+        self.assertEqual(dead((8, 30), (8, 30), True), {"miss": None})  # bounced twice
+
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
         heard = [f for f in frames if f["t"] < hits[1] + 0.8]  # nothing was read after the last sound's window
