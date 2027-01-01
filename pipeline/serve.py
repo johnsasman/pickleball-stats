@@ -20,23 +20,42 @@ START_MARGIN = 0.2  # ...when the rally's first sound is less likely by at least
 SPLIT_MIN = 0.9    # a sound this likely to be a serve starts a new rally (splits merged rallies, finds lone serves)
 
 
+def reading(va, frame) -> dict:
+    """{slot: [court x, court y, height px, keypoint x, y, ...]} of the players in one picture."""
+    from .vision import split_teams_court
+    return {s: [round(q["court"]["x"], 2), round(q["court"]["y"], 2), round(float(q["height"]), 1)] +
+            [int(c) for j in KP for c in q["kp"][j][:2]] for s, q in split_teams_court(va.people(frame)).items() if q.get("court")}
+
+
+def pose_frames(pops: list[dict], fps: float, offsets=None) -> dict:
+    """{frame number: [(which pop, which offset), ...]}: the frames pose_at_sounds reads."""
+    want = {}
+    for j, p in enumerate(pops):
+        for k, o in enumerate(OFFSETS if offsets is None else offsets):
+            if p["t"] + o > 0:
+                want.setdefault(int(round((p["t"] + o) * fps)), []).append((j, k))
+    return want
+
+
 def pose_at_sounds(video: str, va, pops: list[dict], log=print, offsets=None) -> int:
     """Add 'pose' to each pop: for each offset, {slot: [court x, court y, height px, keypoint x, y, ...]}.
-    One pass through the video (seeking HEVC frame by frame is far slower). Returns frames read."""
+    One pass through the video (seeking HEVC frame by frame is far slower), or none when share.py read these frames
+    already. Returns frames read."""
     import cv2
-    from .vision import split_teams_court
     offsets = OFFSETS if offsets is None else offsets
     if getattr(va, "H", None) is None:
         return 0
     cap = cv2.VideoCapture(video)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 59.94
-    want = {}
-    for j, p in enumerate(pops):
-        for k, o in enumerate(offsets):
-            if p["t"] + o > 0:
-                want.setdefault(int(round((p["t"] + o) * fps)), []).append((j, k))
+    want = pose_frames(pops, cap.get(cv2.CAP_PROP_FPS) or 59.94, offsets)
     for p in pops:
         p["pose"] = [None] * len(offsets)
+    known = getattr(va, "poses", None) or {}
+    if known and all(i in known or i >= va.frames for i in want):
+        cap.release()
+        for i, at in want.items():
+            for j, k in at if i in known else ():
+                pops[j]["pose"][k] = known[i]
+        return sum(i in known for i in want)
     last, i, n = max(want) if want else -1, 0, 0
     while i <= last:
         if not cap.grab():
@@ -44,9 +63,7 @@ def pose_at_sounds(video: str, va, pops: list[dict], log=print, offsets=None) ->
         if i in want:
             ok, f = cap.retrieve()
             if ok:
-                sl = split_teams_court(va.people(f))
-                fr = {s: [round(q["court"]["x"], 2), round(q["court"]["y"], 2), round(float(q["height"]), 1)] +
-                      [int(c) for j in KP for c in q["kp"][j][:2]] for s, q in sl.items() if q.get("court")}
+                fr = reading(va, f)
                 for j, k in want[i]:
                     pops[j]["pose"][k] = fr
                 n += 1

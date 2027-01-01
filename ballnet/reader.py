@@ -37,7 +37,15 @@ class BallReader:
         return self._det
 
     def read(self, windows=(), every=0):
-        """One pass through the whole video: the net on every frame inside the windows and on every every-th frame."""
+        """One pass through the whole video: the net on every frame inside the windows and on every every-th frame.
+        Skipped when all of them were read already (see pipeline/share.py)."""
+        if self.times is not None and self.wanted(windows, every) <= self.spots.keys():
+            return
+        inside = self._inside(windows)
+        self.know(self._run(None, None, lambda c, t: bool(every and c % every == 0) or inside(t)))
+
+    def _inside(self, windows):
+        """A test for the times read() reads for these windows."""
         # One frame early at each start, since the frame a seek lands on is only sure once all the times are known.
         ws, joined = sorted((a - 1.5 / self.fps, b) for a, b in windows), []
         for a, b in ws:
@@ -47,12 +55,40 @@ class BallReader:
                 joined.append([a, b])
         starts = [a for a, _ in joined]
 
-        def want(c, t):
+        def inside(t):
             k = bisect.bisect_right(starts, t) - 1
-            return bool(every and c % every == 0) or (k >= 0 and t <= joined[k][1])
-        self.times = self._run(None, None, want)
-        self.ordered = all(x < y for x, y in zip(self.times, self.times[1:]))
-        self.steady = self.ordered and all(abs(t - i / self.fps) < 0.4 / self.fps for i, t in enumerate(self.times))
+            return k >= 0 and t <= joined[k][1]
+        return inside
+
+    def wanted(self, windows, every=0):
+        """The numbers of the frames read(windows, every) reads, once the times are known."""
+        inside = self._inside(windows)
+        return {c for c in range(1, len(self.times) - 1) if (every and c % every == 0) or inside(self.times[c])}
+
+    def know(self, times):
+        """Take these as the times of the video's frames."""
+        self.times = times
+        self.ordered = all(x < y for x, y in zip(times, times[1:]))
+        self.steady = self.ordered and all(abs(t - i / self.fps) < 0.4 / self.fps for i, t in enumerate(times))
+
+    def forget(self):
+        self.times, self.ordered, self.steady, self.spots = None, True, True, {}
+
+    def piece(self, first, last, centres, look=None):
+        """Decode frames first..last and put the net on these centres. look(i, picture) sees every whole frame.
+        Returns (the frames' times, {centre: spots}); the video must have exactly the frames that are expected."""
+        times = self._run(first, last, lambda c, t: c in centres, look)
+        if times != self.times[first:last + 1]:
+            raise RuntimeError(f"the video has other frames between {self.times[first]} and {self.times[last]} s than its index says")
+        return times, {c: self.spots[c] for c in centres}
+
+    def add(self, spots, seconds):
+        """Readings made elsewhere."""
+        new = {c: s for c, s in spots.items() if c not in self.spots}
+        self.spots.update(new)
+        if new:
+            self.net_frames += len(new)
+            self.seconds += seconds
 
     def window(self, a, b):
         """[{'t', 'c': [[x, y, 6, score], ...]}, ...] for every frame between a and b that has both its neighbours there."""
@@ -104,11 +140,13 @@ class BallReader:
                 return a - back
         return None  # from the start
 
-    def _run(self, first, last, want):
+    def _run(self, first, last, want, look=None):
         """Decode frames first..last (None, None = the whole video) and put the net on the centres want() picks.
         Returns the times of the frames decoded."""
         t_start, pend, seen, n0 = time.time(), [], [], self.net_frames
         a, b = (None, None) if first is None else (self.times[first], self.times[last])
+        if last is not None and last == len(self.times) - 1:
+            b = float("inf")  # to the very end, so that a frame too many is noticed
         at = None if first is None else first / self.fps if self.steady else self._before(a)
         keep = []
 
@@ -119,13 +157,16 @@ class BallReader:
             pend.clear()
 
         i = first or 0
-        for t, f in frames(self.video, self.y0, at, None if first is None else lambda t, n: t > b + 1e-4):
+        for t, f in frames(self.video, 0 if look else self.y0, at, None if first is None else lambda t, n: t > b + 1e-4):
             if first is not None and not seen:
                 if t < a - 1e-4:
                     continue
                 if t > a + 1e-4:
                     raise RuntimeError(f"asked for the frame at {a} s and got {t} s")
             seen.append(t)
+            if look:
+                look(i, f)
+                f = f[self.y0:]
             keep = (keep + [self.det.upload(f)])[-3:]
             c = i - 1  # the stack centred on frame c is ready once frame c + 1 is in
             if len(keep) == 3 and c not in self.spots and want(c, seen[-2]):

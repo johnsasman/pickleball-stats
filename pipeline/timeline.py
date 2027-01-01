@@ -26,16 +26,21 @@ WINDOWS = ((-100, -50), (-50, -20), (-20, 0), (0, 20), (20, 50), (50, 100))  # i
 WRISTS = (3 + 2 * 5, 3 + 2 * 6)  # in a sound's pose frames: keypoints 9 and 10 (serve.KP positions 5 and 6)
 
 
-def pose_scan(video: str, va, dt: float = DT, log=print) -> list[dict]:
-    """The players every dt seconds through the whole video: per step {slot: [court x, court y, height, nose y,
-    shoulder y, wrist y, hip y, wrist-vs-shoulder x, left wrist x, y, right wrist x, y]}."""
-    from .serve import pose_at_sounds
+def scan_marks(video: str, dt: float = DT) -> list[dict]:
+    """The moments pose_scan reads."""
     import cv2
     cap = cv2.VideoCapture(video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 59.94
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     cap.release()
-    marks = [{"t": round(i * dt, 1)} for i in range(int(n / fps / dt))]
+    return [{"t": round(i * dt, 1)} for i in range(int(n / fps / dt))]
+
+
+def pose_scan(video: str, va, dt: float = DT, log=print) -> list[dict]:
+    """The players every dt seconds through the whole video: per step {slot: [court x, court y, height, nose y,
+    shoulder y, wrist y, hip y, wrist-vs-shoulder x, left wrist x, y, right wrist x, y]}."""
+    from .serve import pose_at_sounds
+    marks = scan_marks(video, dt)
     pose_at_sounds(video, va, marks, log=log, offsets=(0.0,))
     return [{s: _slim(v) for s, v in ((m["pose"] or [None])[0] or {}).items()} for m in marks]
 

@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "deploy, process (run whatever is waiting on Drive now), status, unlock, stop, or lab (Claude's experiments)"
+        description: "deploy, process (run whatever is waiting on Drive now), status, unlock, stop, lab (Claude's experiments), or trial (this branch: one card against several)"
         default: deploy
       command:
-        description: "lab only: shell command to run on the GPU"
+        description: "lab: shell command to run on the GPU; trial: match id and seconds"
         default: ""
       fetch:
         description: "lab only: a folder in the pickleball-lab volume to attach to this run as a download"
@@ -35,9 +35,9 @@ jobs:
         if: steps.ready.outputs.ok == 'yes'
         with:
           python-version: "3.11"
-      - name: Test the Drive sync
+      - name: Test the Drive sync and the job starter
         if: steps.ready.outputs.ok == 'yes'
-        run: pip install -q numpy scipy && python -m unittest modal_app.tests.test_drive_sync
+        run: pip install -q numpy scipy "modal>=1.7,<1.8" && python -m unittest modal_app.tests.test_drive_sync modal_app.tests.test_jobs
       - name: Run
         if: steps.ready.outputs.ok == 'yes'
         env:
@@ -49,6 +49,9 @@ jobs:
             deploy)  modal deploy modal_app/app.py ;;
             process) python -m modal_app.kick process ;;
             lab)     python -m modal_app.kick lab "$COMMAND" ;;
+            trial)   PBS_APP=level5-pickleball-trial modal deploy modal_app/app.py
+                     trap 'modal app stop --yes level5-pickleball-trial || modal app stop level5-pickleball-trial' EXIT
+                     python -m modal_app.kick trial $COMMAND ;;
             unlock)  python -m modal_app.kick unlock ;;
             status)  modal app list; modal container list; modal app logs "${COMMAND:-level5-pickleball}" --since 3h --tail 400 --timestamps --show-container-id || true ;;
             stop)    for c in $(modal container list --json | python -c "import json,sys; print(' '.join(c['Container ID'] for c in json.load(sys.stdin)))"); do modal container stop "$c"; done ;;
