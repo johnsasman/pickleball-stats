@@ -59,6 +59,21 @@ class Definitions(unittest.TestCase):
     def test_lob_and_overhand(self):
         self.assertEqual(types(shot(3, "a1", 12, 12, 50, 15.0), shot(4, "b1", 40, 10, -5, 7.0, overHead=0.2))[1:], ["lob", "smash"])
 
+    def test_a_ball_that_climbed_out_of_the_picture_is_a_lob(self):
+        s = shot(3, "a1", back=("a1",))
+        self.assertEqual(types({**s, "flight": {"lob": True}}, shot(5, "b1", 10))[1], "lob")
+
+    def test_soft_arc_taken_in_the_air_at_the_kitchen_is_slow(self):
+        for met, want in ((False, "drop"), (True, "drive")):
+            self.assertEqual(types(shot(3, "a1", 20, 9, 28, back=("a1",), bounced=met), shot(4, "b1", 10))[1], want)
+        self.assertEqual(types(shot(3, "a1", 25, 9, 20, back=("a1",), bounced=False), shot(4, "b1", 10))[1], "drive")
+
+    def test_five_feet_back_is_still_at_the_kitchen(self):
+        for y, want in ((10.1, "dink"), (9.5, "drop")):  # 4.9 and 5.5 feet behind the line
+            s = shot(3, "a1", 12)
+            s["spots"]["a1"] = [10.0, y]
+            self.assertEqual(types(s)[1], want)
+
     def test_no_flight_uses_the_time_between_hits(self):
         self.assertEqual(types(shot(3, "a1"), shot(4.4, "b1", 10))[1], "dink")
         self.assertEqual(types(shot(3, "a1"), shot(3.4, "b1", 10))[1], "speedup")
@@ -84,6 +99,15 @@ class Measured(unittest.TestCase):
             m = shottype.measure(flight.fit(np.arange(40), uv, 40, cam, ends=((8, 2, 2.5, 2.5), None)))
             s = [shot(0, "b1"), shot(1, "a1"), {**shot(2, "a1", back=("a1",)), "flight": m}]
             self.assertEqual(name(s, TEAMS)[2], want, m)
+
+    def test_reads_a_lob_from_its_first_climb(self):
+        cam = {**self.CAM, "tv": -self.CAM["R"] @ np.array([10.0, -8.5, 10.5])}
+        for vz, want in ((32.0, True), (17.0, False)):
+            P = flight.fly(np.array([[8.0, 2.0, 2.5, 2.0, 24.0, vz, 0.65, 0.65]]), np.array([flight.NONE]), 24)[0]
+            Q = P @ cam["R"].T + cam["tv"]
+            seen = [(1 - shottype.SOUND_LAG + i / 60, cam["f"] * q[0] / q[2] + 960, cam["f"] * q[1] / q[2] + 540) for i, q in enumerate(Q)]
+            shots = [{"court": {"A:left": [8.0, 2.0]}}, {"court": {"B:left": [9.0, 38.0]}}]
+            self.assertEqual(shottype._lob([1.0, 2.9], 0, shots, ["A", "B"], seen, [z[0] for z in seen], cam), want)
 
 
 if __name__ == "__main__":
