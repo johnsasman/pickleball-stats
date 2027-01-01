@@ -177,6 +177,23 @@ class Flight(unittest.TestCase):
         pops = [{**p, "t": t} for p, t in zip(pops, hits)]
         self.assertEqual(flight.between([{"pops": pops}], pops, frames, court_map(), CAM)[1], 0)
 
+    def test_repairs_hits_missed_or_taken_from_the_wrong_sound(self):
+        hits, frames = self.rally(self.BACK_AND_FORTH)
+        pop = lambda t, side: {"t": t, "db": -30.0, "rise": 20.0, "side": side}
+        whole = [pop(t, "AB"[i % 2]) for i, t in enumerate(hits)]
+        fix = lambda g: flight.repair([{"pops": g}], g, frames, court_map(), CAM)
+        clips, added, moved = fix(whole)  # nothing wrong: nothing changes
+        self.assertEqual(([p["t"] for p in clips[0]["pops"]], added, moved), (hits, 0, 0))
+        clips, added, _ = fix([whole[0], *whole[3:]])  # two hits in a row missing: the sides still take turns without them
+        got = clips[0]["pops"]
+        self.assertEqual((added, [p["side"] for p in got]), (2, list("ABABA")))
+        self.assertLess(max(abs(p["t"] - t) for p, t in zip(got, hits)), 0.15)
+        with mock.patch.object(flight, "BROKEN", 2.0):  # a sound while the ball was on its way (these flights are short)
+            clips, _, moved = fix([*whole[:2], pop(hits[2] - 0.3, "A"), *whole[3:]])
+        got = clips[0]["pops"]
+        self.assertEqual((moved, [p["side"] for p in got]), (1, list("ABABA")))
+        self.assertLess(abs(got[2]["t"] - hits[2]), 0.15)
+
     def test_reads_only_the_video_it_needs(self):
         hits, frames = self.rally(self.BACK_AND_FORTH)
         heard = [f for f in frames if f["t"] < hits[1] + 0.8]  # nothing was read after the last sound's window

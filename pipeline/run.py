@@ -473,6 +473,12 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             clips, n_b = flight.between(clips, pops, ball_frames, va.H, cam, ball.window)
                             if n_b:
                                 log(f"Put back {n_b} hits nobody heard between two hits of the same team", logf)
+                            try:
+                                clips, n_a, n_mv = flight.repair(clips, pops, ball_frames, va.H, cam, ball.window)
+                                if n_a or n_mv:
+                                    log(f"Checked the ball's flight between hits: put in {n_a} missed hits, moved {n_mv} to where the ball was really hit", logf)
+                            except Exception as e:  # keep the hits as found
+                                log(f"  checking the flights between hits failed ({type(e).__name__}: {e}); keeping the hits as found", logf)
                         try:  # a rally's last "hit" that is really a yell or a sound from another court
                             from . import strays
                             x44, sr44 = load_wav(extract_audio(video, os.path.join(work, "audio44.wav"), 44100))

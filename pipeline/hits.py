@@ -18,6 +18,7 @@ MISSING = -99.0
 SLIP = 0.08       # chance the same side hits twice in a row in the list (a hit in between was not heard)
 MIN_GAP = 0.35    # two hits closer than this are very unlikely
 MAX_GAP = 2.6     # a longer wait between hits is unlikely
+SERVE_SIDE = 0.5  # how much of its own reading decides which side served (0.3 and 0.5 change the same rallies)
 WRISTS = (3 + 2 * KP.index(9), 3 + 2 * KP.index(10))
 
 
@@ -87,10 +88,12 @@ def chances(model: dict, X) -> np.ndarray:
 
 def likeliest(ts: list[float], P) -> dict[int, str]:
     """{sound number: side}: the hits that best fit the chances and a ball going back and forth. The first sound (the
-    serve) always stays."""
+    serve) always stays, and its own reading of who hit it counts too: when it did not, a serve and a third shot both
+    clearly from one side became "serve, return", and the real return between them was dropped (IMG_4792 8:10)."""
     L = np.log(np.clip(P, 1e-4, 1))
+    serve = SERVE_SIDE * (L[0, 1:] - L[0, 1:].max())
     L = L[:, 1:] - L[:, :1]
-    best = {(0, 0): (0.0, None), (0, 1): (0.0, None)}  # the serve's own reading is weak: its side comes from the rest
+    best = {(0, 0): (serve[0], None), (0, 1): (serve[1], None)}
     for k in range(1, len(ts)):
         for s in (0, 1):
             c = [(best[j, u][0] + math.log(SLIP if u == s else 1 - SLIP) - (6 if ts[k] - ts[j] < MIN_GAP else 0)
