@@ -249,7 +249,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
     // ---- footer
     doc.setDrawColor(...LINE); doc.setLineWidth(0.5); doc.line(M, H - 34, W - M, H - 34);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...MUTED);
-    doc.text('Shots count to the last good shot. Aces include return errors. Errors include serve faults and violations; set-up errors are not in that total. Ult W: the team went on to win the rally.', M, H - 22);
+    doc.text('Shots count to the last good shot. Aces include return errors. Errors include serve faults and violations; set-up errors are not in that total. Ult W: the team went on to win the rally.', M, H - 22, { maxWidth: W - 2 * M - 150 }); // wraps to two lines, clear of the date on the right
     doc.text(`Level 5 Pickleball  ·  ${new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`, W - M, H - 22, { align: 'right' });
   });
   return doc.output('blob');
