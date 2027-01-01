@@ -33,6 +33,8 @@ SEEN = 0.5           # share of the flight's frames where the ball was really se
 REACH = 8.0          # seconds followed after a rally's last hit
 TAIL = 3             # the rally's last hits the chain may start from
 MIN_SHOT, MAX_SHOT = 0.35, 2.6
+BROKEN = 5.0         # a flight between two hits that fits worse than this means a hit is missing or wrong there ...
+REPAIRED = 1.5       # ... and hits put in its place need flights that all fit better than this
 BEND = 4.0           # a turn in the picture this sharp (pixels a frame, for a player's size nearby) is a moment to check
 UNSEEN = 2.0         # two hits in a row by one side, for a hit between them that was missed, need this much more
 PLAYED_ON = 3.0      # seconds the ball has to be in play after the last hit found to look for more hits without sound
@@ -604,6 +606,92 @@ def between(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dic
         n_h += len(new)
         out.append({**c, "pops": sorted(g + new, key=lambda q: q["t"])} if new else c)
     return out, n_h
+
+
+def repair(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict, look=None) -> tuple[list[dict], int, int]:
+    """Hits that were missed, or taken from the wrong sound, in the middle of rallies. Where no single flight explains
+    the ball between two hits in a row, the hits between the ones around it are chosen again from the sounds there and
+    the moments the ball turns, so that the sides take turns and every flight between them fits. Without such a chain
+    the rally stays as it was; its first and last hits always stay. Returns (clips, hits added, hits moved)."""
+    ps, frames = sorted(pops, key=lambda q: q["t"]), sorted(frames, key=lambda f: f["t"])
+    reach, ts = wrists(ps), [q["t"] for q in ps]
+    out, n_add, n_move = [], 0, 0
+    for c in clips:
+        g, tried = list(c["pops"]), set()
+        if len(g) < 2 or any(q.get("side") not in ("A", "B") for q in g):
+            out.append(c)
+            continue
+        first, last = g[0]["t"], g[-1]["t"]
+        if look:
+            frames = _fill(frames, first - 0.1, last + LEAD, look)
+        w = [f for f in frames if first - 0.8 <= f["t"] <= last + 1.6]
+        path, t0 = ball_path(w, H, ts, first - 0.7, last + 1.5, reach) if len(w) >= 20 else ({}, 0)
+        seen = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
+        fits = {}
+
+        def leg(x, y):
+            """(how badly one flight fits, its speed towards the far side) between hits at x and y; None = not seen."""
+            if (x, y) not in fits:
+                z, f = [v for v in seen if x - 0.03 <= v[0] <= y - 0.08], None
+                if len(z) >= max(9, SEEN * 60 * (y - x)):
+                    n = round((y - x) * 60) + 3
+                    try:
+                        f = fit(np.clip([round((v[0] - x + SOUND_LAG) * 60) for v in z], 0, n - 1), [v[1:] for v in z], n, cam)
+                    except np.linalg.LinAlgError:
+                        pass
+                fits[x, y] = f and (f["cost"], f["speed"])
+            return fits[x, y]
+
+        def rechoose(a, b):
+            """The best hits between two hits, or None."""
+            have, x, y = {q["t"] for q in g}, a["t"], b["t"]
+            m = [q for q in moments([q for q in ps if x < q["t"] < y and q["t"] not in have]
+                                    + [q for q in g if x < q["t"] < y], path, t0, H, x, y) if x + MIN_SHOT <= q["t"] <= y - MIN_SHOT]
+            m = [a] + m + [b]
+            best = {(0, a["side"]): (0.0, None)}
+            for j in range(1, len(m)):
+                for i in range(j):
+                    for s in "AB":  # the side that hit m[i]
+                        gap = m[j]["t"] - m[i]["t"]
+                        if (i, s) not in best or not MIN_SHOT <= gap <= MAX_SHOT:
+                            continue
+                        f = leg(m[i]["t"], m[j]["t"])
+                        if not f or f[0] > REPAIRED or f[1] * (1 if s == "A" else -1) <= 0:
+                            continue
+                        new = 0 if m[j]["t"] in have else SILENT if m[j].get("silent") else SILENT / 2
+                        z, o = best[i, s][0] + float(np.log1p(f[0])) + new, "B" if s == "A" else "A"
+                        if (j, o) not in best or z < best[j, o][0]:
+                            best[j, o] = (z, (i, s))
+            at, hits = (len(m) - 1, b["side"]), []
+            if at not in best:
+                return None
+            at = best[at][1]
+            while at and at[0]:
+                hits.append({**m[at[0]], "side": at[1]})
+                at = best[at][1]
+            return hits[::-1]
+
+        k = 0
+        while k + 1 < len(g):
+            a, b = g[k], g[k + 1]
+            k += 1
+            f = leg(a["t"], b["t"]) if b["t"] - a["t"] >= 2 * MIN_SHOT and (a["t"], b["t"]) not in tried else None
+            tried.add((a["t"], b["t"]))
+            if not f or f[0] <= BROKEN:
+                continue
+            for i, j in ((k - 1, k), (k - 2, k), (k - 1, k + 1)):  # between them, or one of the two is wrong as well
+                if i < 0 or j >= len(g):
+                    continue
+                new = rechoose(g[i], g[j])
+                if new:
+                    was = g[i + 1:j]
+                    n_add += max(0, len(new) - len(was))
+                    n_move += sum(all(q["t"] != r["t"] for r in new) for q in was)
+                    g[i + 1:j] = new
+                    k = max(0, i)
+                    break
+        out.append({**c, "pops": g} if [q["t"] for q in g] != [q["t"] for q in c["pops"]] else c)
+    return out, n_add, n_move
 
 
 def _fill(frames: list[dict], a: float, b: float, look) -> list[dict]:

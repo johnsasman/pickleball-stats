@@ -69,6 +69,11 @@ class Hits(unittest.TestCase):
         P = [[.1, .8, .1], [.1, .1, .8], [.7, .2, .1], [.1, .8, .1]]
         self.assertEqual(likeliest([0, 1.3, 1.8, 2.4], np.array(P)), {0: "A", 1: "B", 3: "A"})
 
+    def test_return_between_two_clear_hits_of_the_servers_stays(self):
+        # IMG_4792 8:10: serve and third shot clearly from the far side, the return between them unsure
+        P = [[.02, 0, .98], [.5, .44, .06], [.04, .02, .94], [.09, .86, .05]]
+        self.assertEqual(likeliest([0, 1.11, 2.48, 3.25], np.array(P)), {0: "B", 1: "A", 2: "B", 3: "A"})
+
     def test_ball_sides_trusted_more(self):
         snap = {"servingTeam": "A", "receivingTeam": "B"}
         self.assertEqual(shot_teams({"hitSide": ["A", "B", "A", "B"], "hitSideFrom": "ball"}, snap, 4, InferParams()), ["A", "B", "A", "B"])
