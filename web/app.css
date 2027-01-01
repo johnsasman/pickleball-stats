@@ -366,6 +366,7 @@ body.bigvid table.stats td:first-child,body.bigvid table.stats th:first-child{po
 .fname{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:9.5em;overflow-wrap:break-word}
 @media(min-width:601px){table.mlist{font-size:14px}.mlist td a,.mlist .nw{white-space:nowrap}.mlist th,.mlist td{padding-inline:7px}
   .mlist .court{display:inline-block;max-width:clamp(9em,19vw,20em);overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}}
+.form .wx{align-items:end}.form .wx input{width:7.5em}
 
 /* Shot map */
 .smap-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px 32px;align-items:start}

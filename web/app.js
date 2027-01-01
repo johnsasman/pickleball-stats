@@ -1,4 +1,5 @@
 import { sampleBackend, driveBackend, driveAuth } from './backend.js';
+import { CONDITIONS, videoFacts, findCity, weatherFor, weatherText } from './weather.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
 import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone } from './engine/index.js';
 
@@ -668,7 +669,7 @@ async function makeReport(m, rm, g) {
     const blob = await gameReportPdf({
       rm, games, rows: ROWS.map(([label, parts]) => [label, parts.map(([, f]) => f)]),
       player: (pid) => DB.players.get(pid),
-      meta: { date: fmtDate(m), time: m.startTime ? fmtTime(m.startTime) : '', place: [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).join(', '), weather: m.temperatureF != null ? `${m.temperatureF}°F` : '' },
+      meta: { date: fmtDate(m), time: m.startTime ? fmtTime(m.startTime) : '', place: [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).join(', '), weather: weatherText(m) },
     });
     const name = `Level5_${m.date || m.id}_${g == null ? 'Games' : `Game${g + 1}`}.pdf`;
     const file = new File([blob], name, { type: 'application/pdf' });
@@ -755,7 +756,7 @@ function matchView(id) {
 
   return `<div class="band board"><div class="wrap">
     <div class="rep-bar">${reportControls(m, rm, g)}${m.processing ? ` <button class="hbtn" data-reprocess="${esc(m.id)}" title="Run this video through the processing again, for example after adding the court corners">${DB.pending.some((p) => p.id === m.id) ? 'Processing again (waiting)' : 'Process again'}</button>` : ''} <button class="hbtn" data-close="${esc(m.id)}" title="Watch every ball that landed near a line, in or out">Review close calls</button></div>
-    <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${m.temperatureF != null ? ` · ${esc(m.temperatureF)}°F` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
+    <p class="meta">${fmtDate(m)}${m.startTime ? ` · ${fmtTime(m.startTime)}` : ''} · ${where(m)}${setting(m) ? ` · ${setting(m)}` : ''}${weatherText(m) ? ` · ${esc(weatherText(m))}` : ''}${m.edited ? ' · includes your corrections' : ''}</p>
     <div class="teams">
       <div class="team">${m.teams[L].map((q) => photo(q, 'sm')).join('')}<br>${teamNames(m, L)}${win === L ? '<br><span class="res">Won</span>' : ''}</div>
       <div class="games">${rm.games.map((gm, i) => `<div class="game"><div class="num">${gm.winnerTeam === L ? `<b>${gm.finalScore[L]}</b>` : gm.finalScore[L]}–${gm.winnerTeam === R ? `<b>${gm.finalScore[R]}</b>` : gm.finalScore[R]}</div><small>Game ${i + 1}</small></div>`).join('')}</div>
@@ -1873,7 +1874,7 @@ function setupFromPending(m) {
   const recv = st ? (st.servingTeam === 'A' ? 'B' : 'A') : null;
   Object.assign(S, {
     editId: m.id, video: m.video ? { ...m.video } : null, date: m.date || '', startTime: m.startTime || '', courtId: m.venue?.courtId || '',
-    temperatureF: m.temperatureF ?? '', slots: { A: [...m.teams.A], B: [...m.teams.B] }, shirts: { ...(m.shirts || {}) },
+    temperatureF: m.temperatureF ?? '', windMph: m.weather?.windMph ?? '', gustMph: m.weather?.gustMph ?? '', conditions: m.weather?.conditions ?? '', slots: { A: [...m.teams.A], B: [...m.teams.B] }, shirts: { ...(m.shirts || {}) },
     firstServer: m.midGame ? (st?.server || '') : (st ? st.right[st.servingTeam] : ''), receiverRight: m.midGame ? (st?.receiverRight || '') : (st ? st.right[recv] : ''),
     midGame: !!m.midGame, mgCall: m.midGameStart?.call || '', pointsToWin: m.format?.pointsToWin ?? 11, gamesToWin: m.format?.gamesToWin ?? 2,
     switchEnds: rule, answer: (m.answerKey?.scores || []).map((x) => x.join('-')).join(', '), notes: m.answerKey?.notes || '',
@@ -1881,6 +1882,9 @@ function setupFromPending(m) {
     corners: (m.court?.corners || []).map((c) => [...c]), cornersFrom: m.court?.from === 'previous' ? (m.court.fromLabel || 'an earlier match') : null,
   });
   for (const k of Object.keys(S.shirts)) if (S.shirts[k] == null) delete S.shirts[k];
+  for (const k of m.weather?.auto || []) S.wxAuto[k] = S[k]; // filled in by a lookup, not typed: a new date or court may change them
+  if (WX.every((k) => S[k] !== '')) S.wxKey = wxKeyOf(S);
+  weatherSoon(S);
   return S;
 }
 // "Process again": a setup rebuilt from a processed match (same id), so the notebook runs its video again.
@@ -1899,11 +1903,76 @@ function setupFromMatch(m) {
 }
 function blankSetup() {
   return {
-    video: null, date: '', startTime: '', courtId: '', newCourt: blankCourtForm(), temperatureF: '',
+    video: null, date: '', startTime: '', courtId: '', newCourt: blankCourtForm(), temperatureF: '', windMph: '', gustMph: '', conditions: '',
+    gps: null, wxAuto: {}, wxKey: '', wxNote: '', dtAuto: null,
     slots: { A: ['', ''], B: ['', ''] }, shirts: {}, firstServer: '', receiverRight: '',
     corners: [], cornersFrom: null, frame: null, frameMsg: '', frameAt: 20,
     pointsToWin: 11, gamesToWin: 2, answer: '', notes: '', adding: null, newP: { firstName: '', lastName: '', nicknames: '', hand: 'right' }, dupes: [], errors: [], saved: null,
   };
+}
+// ---------- weather ----------
+// Fills temperature, wind and conditions from the date, start time and place, as soon as all three are known. The
+// place is the video's own GPS position when the file has one, else the court's city. A value you typed is never
+// replaced; one an earlier lookup filled in is.
+const WX = ['temperatureF', 'windMph', 'gustMph', 'conditions'];
+const setupCourt = (S) => (S.courtId === '__new' ? S.newCourt : DB.courts.find((c) => c.id === S.courtId));
+function wxKeyOf(S) {
+  const c = setupCourt(S);
+  if (!c || !S.date || !S.startTime) return '';
+  return JSON.stringify([S.date, S.startTime, c.setting, S.gps ? [S.gps.lat, S.gps.lon] : [c.city?.trim(), c.state?.trim()]]);
+}
+let wxTimer = null;
+function wxShow(S, note) {
+  S.wxNote = note;
+  if (ui.setup !== S) return;
+  // Update the boxes in place: redrawing the page would interrupt typing.
+  for (const k of WX) { const el = view.querySelector(`[data-s="${k}"]`); if (el && el.value !== String(S[k])) el.value = S[k]; }
+  const el = document.getElementById('wxNote');
+  if (el) el.textContent = note;
+}
+function wxPut(S, got) {
+  for (const k of WX) {
+    if (S[k] !== '' && String(S[k]) !== String(S.wxAuto[k])) continue; // typed by hand
+    S[k] = got?.[k] ?? '';
+    if (S[k] === '') delete S.wxAuto[k]; else S.wxAuto[k] = S[k];
+  }
+}
+function weatherSoon(S, wait = 700) { clearTimeout(wxTimer); wxTimer = setTimeout(() => lookupWeather(S), wait); }
+async function lookupWeather(S, force) {
+  const key = wxKeyOf(S);
+  if (S.saved || (key === S.wxKey && !force)) return;
+  S.wxKey = key;
+  wxPut(S, null); // values from the old date or place no longer apply
+  const c = setupCourt(S);
+  if (!key) return wxShow(S, '');
+  if (c.setting === 'indoor') return wxShow(S, 'Indoor court, so the weather is not looked up.');
+  if (!S.gps && !(c.city?.trim() && c.state?.trim())) return wxShow(S, 'Add this court\'s city and state to fill in the weather.');
+  if (new Date(`${S.date}T${S.startTime}`) > new Date()) return wxShow(S, 'This date and time are in the future, so there is no weather to look up yet.');
+  wxShow(S, 'Looking up the weather...');
+  try {
+    const at = S.gps ? { ...S.gps, name: 'the place the video was recorded' } : await findCity(c.city, c.state);
+    if (S.wxKey !== key) return;
+    if (!at) return wxShow(S, `Couldn't find ${c.city}, ${c.state} on the map. Check the spelling, or type the weather in.`);
+    const got = await weatherFor({ ...at, date: S.date, time: S.startTime });
+    if (S.wxKey !== key) return;
+    if (!got) return wxShow(S, 'No weather was recorded for that date. You can type it in.');
+    wxPut(S, got);
+    wxShow(S, `Filled in for ${at.name} at ${fmtTime(S.startTime)}, from Open-Meteo. Change anything that looks wrong.`);
+  } catch (e) {
+    if (S.wxKey === key) { S.wxKey = ''; wxShow(S, `Couldn't look up the weather (${e.message}). You can type it in, or try again.`); }
+  }
+}
+// The recording's own date, time and GPS position. They replace a date and time guessed from the file, not typed ones.
+async function readVideoFacts(S, read, size) {
+  const vid = S.video;
+  const f = await videoFacts(read, size).catch(() => null);
+  if (!f || S.video !== vid) return;
+  if (f.lat != null) S.gps = { lat: f.lat, lon: f.lon };
+  if (f.date && (!S.date || S.date === S.dtAuto?.date) && (!S.startTime || S.startTime === S.dtAuto?.time)) {
+    S.date = f.date; S.startTime = f.time; S.dtAuto = { date: f.date, time: f.time };
+    if (ui.setup === S) for (const k of ['date', 'startTime']) { const el = view.querySelector(`[data-s="${k}"]`); if (el) el.value = S[k]; }
+  }
+  weatherSoon(S, 0);
 }
 // ---------- court corners ----------
 // Four taps on a frame of the video map the court (near-left, near-right, far-right, far-left from the phone's
@@ -2034,10 +2103,15 @@ function setupView() {
     ${cornersSection(S)}
     <section><h2>When and where</h2><div class="row">
       <label>Date<input type="date" data-s="date" value="${esc(S.date)}"></label>
-      <label>Start time<input type="time" data-s="startTime" value="${esc(S.startTime)}"></label>
-      <label>Temperature (°F)<input type="number" inputmode="numeric" data-s="temperatureF" value="${esc(S.temperatureF)}"></label></div>
+      <label>Start time<input type="time" data-s="startTime" value="${esc(S.startTime)}"></label></div>
       <div class="row"><label class="wide">Court<select data-s="courtId"><option value="">Choose a court</option>${courts.map((c) => `<option value="${esc(c.id)}"${S.courtId === c.id ? ' selected' : ''}>${esc(c.name)}${c.city ? ` · ${esc(c.city)}` : ''} (${c.setting === 'indoor' ? 'indoor' : 'outdoor'})</option>`).join('')}<option value="__new"${S.courtId === '__new' ? ' selected' : ''}>+ Add a new court</option></select></label></div>
       ${S.courtId === '__new' ? `<div class="newp"><h3>New court</h3>${courtFields(S.newCourt, 'data-sc')}<p class="dim">It is added to your court list when you save the match.</p></div>` : ''}
+      <h3>Weather</h3><div class="row wx">
+      <label>Temperature (°F)<input type="number" inputmode="numeric" data-s="temperatureF" value="${esc(S.temperatureF)}"></label>
+      ${setupCourt(S)?.setting === 'indoor' ? '' : `<label>Conditions<select data-s="conditions"><option value="">Choose</option>${CONDITIONS.map((c) => `<option${S.conditions === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+      <label>Wind (mph)<input type="number" inputmode="numeric" min="0" data-s="windMph" value="${esc(S.windMph)}"></label>
+      <label>Gusts (mph)<input type="number" inputmode="numeric" min="0" data-s="gustMph" value="${esc(S.gustMph)}"></label>`}</div>
+      <p class="dim"><span id="wxNote">${esc(S.wxNote || 'Fills in by itself once the date, start time and court are set.')}</span>${setupCourt(S)?.setting === 'indoor' ? '' : ' <button class="mini" data-su="weather">Look up again</button>'}</p>
     </section>
     <section><h2>Players</h2><p class="lead">The camera-side team is the one nearest the phone at the start.</p>
       <div class="grid2"><div><h3>Camera-side team</h3>${slot('A', 0)}${slot('A', 1)}</div><div><h3>Far-side team</h3>${slot('B', 0)}${slot('B', 1)}</div></div>
@@ -2078,8 +2152,9 @@ function setupInput(t) {
   const S = ui.setup;
   const k = t.dataset.s;
   if (k.startsWith('np-')) { S.newP[k.slice(3)] = t.value; return false; }
-  if (['date', 'startTime', 'temperatureF', 'answer', 'notes'].includes(k)) { S[k] = t.value; return false; }
-  if (k === 'courtId') { S.courtId = t.value; return true; }
+  if (k === 'date' || k === 'startTime') { S[k] = t.value; weatherSoon(S); return false; }
+  if ([...WX, 'answer', 'notes'].includes(k)) { S[k] = t.value; return false; }
+  if (k === 'courtId') { S.courtId = t.value; weatherSoon(S, 0); return true; }
   if (k === 'midGame') { S.midGame = t.checked; return true; }
   if (k === 'mgCall') { S[k] = t.value; return false; }
   if (k === 'pointsToWin' || k === 'gamesToWin') { S[k] = Number(t.value); return k === 'pointsToWin'; }
@@ -2098,8 +2173,9 @@ function setupInput(t) {
   if (k === 'inboxVideo') {
     const v = (DB.inbox || []).find((x) => x.name === t.value);
     S.video = v ? { fileName: v.name, size: v.size, durationSec: v.durationSec } : null;
-    S._file = null; S._driveId = v?.id || null; S.frame = null; S.frameMsg = '';
-    if (v) loadFrame(S);
+    S._file = null; S._driveId = v?.id || null; S.frame = null; S.frameMsg = ''; S.gps = null;
+    if (v) { loadFrame(S); if (v.size && DB.backend.readBytes) readVideoFacts(S, (a, b) => DB.backend.readBytes(v.id, a, b), v.size); }
+    weatherSoon(S);
     return true;
   }
   if (k === 'video') {
@@ -2107,10 +2183,13 @@ function setupInput(t) {
     if (!f) return false;
     const d = new Date(f.lastModified);
     S.video = { fileName: f.name, size: f.size, lastModified: f.lastModified, durationSec: null };
-    S._file = f; S._driveId = null; S.frame = null; S.frameMsg = '';
+    S._file = f; S._driveId = null; S.frame = null; S.frameMsg = ''; S.gps = null;
     loadFrame(S);
+    const hadDate = S.date; const hadTime = S.startTime;
     if (!S.date) S.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     if (!S.startTime) S.startTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    S.dtAuto = { date: hadDate ? S.dtAuto?.date : S.date, time: hadTime ? S.dtAuto?.time : S.startTime };
+    readVideoFacts(S, (a, b) => f.slice(a, b).arrayBuffer(), f.size).then(() => weatherSoon(S, 0));
     const v = document.createElement('video');
     v.preload = 'metadata';
     v.onloadedmetadata = () => { S.video.durationSec = Math.round(v.duration) || null; URL.revokeObjectURL(v.src); route(); };
@@ -2138,6 +2217,16 @@ function usePlayer(pid) {
   S.adding = null; S.dupes = []; S.errors = [];
 }
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Wind and sky for the match file (temperatureF stays on its own, where older matches have it). `auto` lists what a
+// lookup filled in, so editing the setup later knows which values were typed.
+function setupWeather(S, court) {
+  const num = (v) => (v === '' ? null : Number(v));
+  const out = court.setting !== 'indoor';
+  const w = { windMph: out ? num(S.windMph) : null, gustMph: out ? num(S.gustMph) : null, conditions: (out && S.conditions) || null };
+  const auto = WX.filter((k) => S[k] !== '' && String(S[k]) === String(S.wxAuto[k]) && (out || k === 'temperatureF'));
+  if (Object.values(w).every((v) => v == null) && !auto.length) return null;
+  return { ...w, auto };
+}
 function saveSetup() {
   const S = ui.setup;
   const errs = [];
@@ -2168,6 +2257,7 @@ function saveSetup() {
     date: S.date, startTime: S.startTime || null,
     venue: { courtId: court.id, setting: court.setting, court: court.name, city: court.city, state: court.state },
     temperatureF: S.temperatureF === '' ? null : Number(S.temperatureF),
+    weather: setupWeather(S, court),
     teams: { A: [...S.slots.A], B: [...S.slots.B] },
     cameraSide: 'A',
     shirts: Object.fromEntries(ids.map((p) => [p, S.shirts[p] || null])),
@@ -2199,6 +2289,7 @@ function setupClick(b) {
   else if (a === 'force') addPlayer(true);
   else if (a === 'use') usePlayer(b.dataset.v);
   else if (a === 'cancelp') { S.adding = null; S.dupes = []; }
+  else if (a === 'weather') { S.wxKey = ''; if (wxKeyOf(S)) lookupWeather(S, true); else S.wxNote = 'Set the date, start time and court first.'; }
   else if (a === 'cc-undo') { S.corners.pop(); S.cornersFrom = null; }
   else if (a === 'cc-clear') { S.corners = []; S.cornersFrom = null; }
   else if (a === 'cc-frame') { loadFrame(S, true); }
@@ -2751,7 +2842,7 @@ view.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.dataset.ap && t.type !== 'file' && ui.adminP) ui.adminP.form[t.dataset.ap] = t.value;
   if (t.dataset.ac && ui.adminC) ui.adminC.form[t.dataset.ac] = t.value;
-  if (t.dataset.sc && ui.setup) ui.setup.newCourt[t.dataset.sc] = t.value;
+  if (t.dataset.sc && ui.setup) { ui.setup.newCourt[t.dataset.sc] = t.value; if (t.dataset.sc !== 'name') weatherSoon(ui.setup, 1000); }
   if (t.dataset.s && t.tagName !== 'SELECT' && t.type !== 'file' && setupInput(t)) route();
   // Player search: results update as you type; the box keeps focus and the cursor across the redraw.
   if (t.dataset.ps === 'q') {

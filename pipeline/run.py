@@ -626,7 +626,7 @@ def rescore(root: str, mid: str, corr: dict, args) -> dict:
     setup = next((s for s in read_json(os.path.join(root, "App", "setups.json"), []) if s.get("id") == mid), None)
     if setup is None:  # fall back to what the match file says
         g0 = (old.get("games") or [{}])[0].get("start") or {}
-        setup = {k: old[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey", "format") if k in old}
+        setup = {k: old[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "weather", "teams", "shirts", "cameraSide", "answerKey", "format") if k in old}
         setup["firstGameStart"] = {"servingTeam": g0["servingTeam"], "right": g0["right"]} if "score" not in g0 else None
         if "score" in g0:
             setup.update(midGame=True, midGameStart={"servingTeam": g0["servingTeam"], "server": g0.get("server")})
