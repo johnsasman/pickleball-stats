@@ -118,6 +118,10 @@ textarea{font:inherit;font-size:16px;padding:8px 10px;border-radius:8px;border:1
 .hbtn.gold{background:var(--gold);border-color:var(--gold);color:var(--gold-ink);font-weight:600}
 .errbar{background:light-dark(#fbebeb,#4a1d1d);color:var(--ink)}
 .errbar .hbtn{color:var(--ink);border-color:var(--line)}
+/* Above Big mode too, so a lost sign-in is never hidden */
+#saveBar{position:fixed;z-index:60;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:min(680px,calc(100vw - 24px));background:light-dark(#fbebeb,#4a1d1d);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 14px;box-shadow:0 2px 14px rgba(0,0,0,.35);font-weight:500}
+#saveBar[hidden]{display:none}
+body.bigvid #saveBar{bottom:auto;top:max(8px,env(safe-area-inset-top))}
 .vlink{color:var(--gold);font-weight:600;font-size:17px}
 footer{color:var(--muted);font-size:13px}
 @media(max-width:600px){
