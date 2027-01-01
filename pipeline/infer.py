@@ -182,6 +182,20 @@ def short_serve(rally: dict, servers_won: bool, p: InferParams) -> bool:
     return (not servers_won and touches <= 3 and land.get("by") == "seen" and abs(land["y"] - NET_Y) - KITCHEN < p.serve_short)
 
 
+def dead_last(rally: dict, obs: dict, by_winner: bool) -> bool:
+    """Drops a last hit by the team that won when the ball was already dead (flight.already_dead), in place: the point had
+    ended with the other team's shot before it. When that shot was the serve, it was a fault: in the 8 marked games no
+    return won the point by itself, and all 5 rallies that read so were serve faults."""
+    shots = rally["shots"]
+    if not by_winner or len(shots) < 2 or not (obs.get("dead") or len(shots) == 2):
+        return False
+    shots.pop()
+    rally.update(lastGoodShot=len(shots) - 1, ending={"type": "serve_fault" if len(shots) == 1 else "error", "player": shots[-1]["hitter"],
+                                                     "missLocation": (obs.get("dead") or {}).get("miss")})
+    rally["review"]["flagged"] = True
+    return True
+
+
 def landing_lp(obs: dict | None, snap: dict, n_pops: int, winner: str, p: InferParams) -> float:
     """Log-probability of the rally's winner given what the ball did after the last hit (ending.py), or else where that
     shot landed (0.5 each way without a reading)."""
@@ -595,7 +609,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         pops = [pops[i] if i is not None else {"t": t} for i, _, t in turns]
         sobs, steams, n = [sobs[i] if i is not None else {} for i, _, _ in turns], [t for _, t, _ in turns], len(turns)
         if cut:  # the ball after the rally was read from the sound that went
-            obs = {**obs, "after": None, "reach": None, "miss": None}
+            obs = {**obs, "after": None, "reach": None, "miss": None, "dead": None}
         types = shot_types([q["t"] for q in pops], p)
     for k in range(1, n + 1):
         team = steams[k - 1]
@@ -661,9 +675,10 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
         "confidence": conf, "review": {"flagged": conf["ending"] < p.flag_ending_below or min(conf["hitters"], conf["shots"]) < p.flag_below,
                    "edited": False, "reviewed": False},
     }
-    decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model(),  # winner or error, from the ball
-           (obs.get("reach") or {}).get(last_team), reach_model())  # ... and how hard it was to reach
-    place_miss(rally, obs.get("miss"), W, last_team, miss_model())
+    if winner == "replay" or not dead_last(rally, obs, last_team == W):
+        decide(rally, (obs.get("after") or {}).get(last_team), last_team == W, ending_model(),  # winner or error, from the ball
+               (obs.get("reach") or {}).get(last_team), reach_model())  # ... and how hard it was to reach
+        place_miss(rally, obs.get("miss"), W, last_team, miss_model())
     if winner != "replay" and short_serve(rally, W == serving, p):
         rally.update(shots=shots[:1], lastGoodShot=0, ending={"type": "serve_fault", "player": shots[0]["hitter"], "missLocation": "short"})
         rally["review"]["flagged"] = True  # so close to the line that it is worth a look
