@@ -19,6 +19,8 @@ from __future__ import annotations
 import itertools
 import math
 
+import numpy as np
+
 from .hits import WRISTS, wrists
 from .serve import KP, OFFSETS
 from .track import SOUND_LAG, ball_path
@@ -30,7 +32,8 @@ TAIL = 0.4
 L_WR, R_WR, KP_MIN = 9, 10, 0.3
 SHOULDERS = tuple(3 + 2 * KP.index(j) for j in (5, 6))
 FAR = 0.6       # player heights: a ball further than this from both wrists says nothing about the wing
-CROSSED = -0.04  # the ball this far (player heights) past the middle of the body, away from the hitting hand: a backhand
+AHEAD = 4.0     # feet in front of the body a ball is met. The camera stands behind the court, so a ball in front of a player
+                # who is left or right of the middle looks shifted towards the middle; _ahead() takes that off
 
 
 STEP = 0.1        # seconds between the looks at the players through the whole video (timeline.pose_scan)
@@ -154,9 +157,16 @@ def distances(q: dict, path: dict, t0: float, va=None) -> dict:
     return {s: round((near(ws, ball) + OUT_W * near(ws, left)) / (1 + OUT_W) / h, 3) for s, (ws, h) in hands(q, va).items()}
 
 
-def ball_sides(q: dict, path: dict, t0: float) -> dict:
+def _ahead(cam: dict, a) -> float:
+    """How far to the right in the picture a ball AHEAD feet in front of this player looks, in player heights."""
+    x, y = min(max(a[0], -6), 26), min(max(a[1], -10), 54)
+    u = [(cam["R"] @ np.array([x, yy, 3.0]) + cam["tv"]) for yy in (y + (AHEAD if y < 22 else -AHEAD), y)]
+    return float(cam["f"] * (u[0][0] / u[0][2] - u[1][0] / u[1][2]) / max(a[2], 1))
+
+
+def ball_sides(q: dict, path: dict, t0: float, cam: dict | None = None) -> dict:
     """{slot: [how far the ball is to the right of the player's chest, in player heights, "L"|"R": the hand nearer to it]}
-    at a hit. Right is the player's own: the far side faces the camera."""
+    at a hit. Right is the player's own: the far side faces the camera. cam: flight.camera's, to allow for the view."""
     i = int(round((q["t"] - SOUND_LAG - t0) * 60))
     j = min((j for j in range(i - 6, i + 7) if j in path), key=lambda j: abs(j - i), default=None)
     if j is None:
@@ -169,14 +179,15 @@ def ball_sides(q: dict, path: dict, t0: float) -> dict:
             h = max(a[2], 1)
             d, hand = min((math.dist(ball, a[w:w + 2]) / h, x) for w, x in zip(WRISTS, "LR") if a[w] > 0) if any(a[w] > 0 for w in WRISTS) else (9, "")
             if d <= FAR and d < best.get(slot, (9,))[0]:
-                right = (ball[0] - sum(a[s] for s in SHOULDERS) / 2) / h
+                right = (ball[0] - sum(a[s] for s in SHOULDERS) / 2) / h - (_ahead(cam, a) if cam else 0)
                 best[slot] = (d, [round(right if slot[0] == "A" else -right, 3), hand])
     return {s: v[1] for s, v in best.items()}
 
 
 def wings(rallies: list[dict]) -> None:
     """Forehand or backhand from the side of the body the ball was on, once per match: a player whose left hand is the
-    one nearer the ball on most hits is left-handed. Hits without a reading keep the wrist's (vision.wing_of)."""
+    one nearer the ball on most hits is left-handed. Hits without a reading keep the wrist's (vision.wing_of). A serve is
+    a forehand: all 19 John marked were, and the ball in the server's own hand is often misread."""
     shots = [s for r in rallies for s in r["shots"] + [r["ending"].get("touch")] if s]  # touch: the loser's last, kept aside
     left: dict = {}
     for s in shots:
@@ -186,10 +197,13 @@ def wings(rallies: list[dict]) -> None:
         b = s.pop("ball", None)
         if b and s["hitter"]:
             lefty = 2 * sum(left[s["hitter"]]) > len(left[s["hitter"]])
-            s["wing"] = "forehand" if (-b[0] if lefty else b[0]) > CROSSED else "backhand"
+            s["wing"] = "forehand" if (-b[0] if lefty else b[0]) > 0 else "backhand"
+        if s.get("n") == 1:
+            s["wing"] = "forehand"
 
 
-def closest(clips: list[dict], pops: list[dict], frames, H, va=None, players: list[dict] | None = None) -> int:
+def closest(clips: list[dict], pops: list[dict], frames, H, va=None, cam: dict | None = None,
+            players: list[dict] | None = None) -> int:
     """Fill in ballDist on every clip's shots. frames(a, b) gives the ball detector's frames of a stretch; players are
     the looks at the players through the whole video (timeline.pose_scan), when there are any.
     Returns the number of shots that got one."""
@@ -206,7 +220,7 @@ def closest(clips: list[dict], pops: list[dict], frames, H, va=None, players: li
             if d:
                 so["ballDist"] = d
                 n += 1
-            b = ball_sides(q, path, t0) if path else {}
+            b = ball_sides(q, path, t0, cam) if path else {}
             if b:
                 so["ballSide"] = b
     return n

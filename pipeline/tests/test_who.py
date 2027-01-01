@@ -108,6 +108,24 @@ class Wing(unittest.TestCase):
         self.assertEqual(self.side("A:left", 470), [0.3, "R"])
         self.assertEqual(self.side("B:left", 470), [-0.3, "R"])  # the far side faces the camera
 
+    def test_allows_for_the_camera_behind_the_court(self):  # a ball out in front looks shifted towards the middle
+        import numpy as np
+        cam = {"f": 920.0, "R": np.array([[1, 0, 0], [0, -0.26, -0.966], [0, 0.966, -0.26]]), "cx": 960, "cy": 540}
+        cam["tv"] = -cam["R"] @ np.array([10.0, -8.5, 10.5])
+        at = lambda x, y, team="A": who._ahead(cam, [x, y, 400 if team == "A" else 130])
+        self.assertLess(at(16, 2), -0.1)
+        self.assertGreater(at(4, 2), 0.1)
+        self.assertAlmostEqual(at(10, 2), 0)
+        self.assertGreater(at(16, 42, "B"), 0)  # the far side's front is towards the camera
+        q = {"t": 1.0, "pose": [None, None, {"A:right": [16, 2, *body(510, "R")[2:]]}, None, None]}
+        self.assertLess(who.ball_sides(q, self.PATH, 0.0)["A:right"][0], 0)
+        self.assertGreater(who.ball_sides(q, self.PATH, 0.0, cam)["A:right"][0], 0)
+
+    def test_a_serve_is_a_forehand(self):
+        shots = [{"n": 1, "hitter": "r", "wing": "backhand", "ball": [-0.3, "R"]}, {"n": 2, "hitter": "r", "wing": None, "ball": [-0.3, "R"]}]
+        who.wings([{"shots": shots, "ending": {}}])
+        self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand"])
+
     def test_no_reading_without_ball_or_shoulders(self):
         self.assertEqual(who.ball_sides({"t": 9.0, "pose": [None, None, {"A:left": body(470, "R")}, None, None]}, self.PATH, 0.0), {})
         self.assertEqual(who.ball_sides({"t": 1.0, "pose": [None, None, {"A:left": player(500, 300)}, None, None]}, self.PATH, 0.0), {})

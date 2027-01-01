@@ -479,6 +479,12 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                     log(f"Checked the ball's flight between hits: put in {n_a} missed hits, moved {n_mv} to where the ball was really hit", logf)
                             except Exception as e:  # keep the hits as found
                                 log(f"  checking the flights between hits failed ({type(e).__name__}: {e}); keeping the hits as found", logf)
+                            try:
+                                clips, n_a, n_o = flight.choose(clips, pops, ball_frames, va.H, cam, flight.load_model(), ball.window)
+                                if n_a or n_o:
+                                    log(f"Chose the hits of rallies that didn't add up again: {n_a} put in, {n_o} taken out", logf)
+                            except Exception as e:  # keep the hits as found
+                                log(f"  choosing the hits again failed ({type(e).__name__}: {e}); keeping the hits as found", logf)
                         try:  # a rally's last "hit" that is really a yell or a sound from another court
                             from . import strays
                             x44, sr44 = load_wav(extract_audio(video, os.path.join(work, "audio44.wav"), 44100))
@@ -538,7 +544,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             if ball is not None:
                 try:  # which partner hit each shot: the one whose hand the ball was at
                     from . import who
-                    n_w = who.closest(clips, pops, ball.window, va.H, va, players10)
+                    n_w = who.closest(clips, pops, ball.window, va.H, va, locals().get("cam"), players10)
                     log(f"Which partner hit it: read from the ball and both players' hands on {n_w} of {sum(len(c['pops']) for c in clips)} shots", logf)
                 except Exception as e:  # keep the wrist-speed reading
                     log(f"  reading which partner hit it failed ({type(e).__name__}: {e}); using the faster wrist", logf)
