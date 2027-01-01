@@ -182,9 +182,13 @@ td.lt,th.lt{text-align:left!important}
 .shot1.lgs{background:#fff4d6}
 .shot1.isnew{background:#e3f3ef;box-shadow:inset 3px 0 0 #13857c}
 .shot1 .odd{align-self:center;font-size:13px;white-space:nowrap}
+.timeb{font:inherit;font-size:12px;min-height:30px;padding:2px 4px;border:0;border-bottom:1px dotted var(--muted);background:none;color:var(--muted);cursor:pointer;justify-self:start}
+.timerow{grid-column:1/-1;width:0;min-width:100%;box-sizing:border-box;padding:4px 4px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.timerow p{margin:0;flex-basis:100%}
 .addnote{grid-column:1/-1;width:0;min-width:100%;box-sizing:border-box;margin:0;padding:2px 4px 8px;font-size:14px;font-weight:600;color:#0e6a63}
 .servefix{background:#fff4d6;border:1px solid var(--gold);border-radius:10px;padding:12px 14px;margin-bottom:14px}
 .servefix p{margin:0 0 10px}
+.rv-save .primary:disabled{opacity:.5;cursor:default}
 .servefix p:last-child{margin:0}
 .shot1.shead{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#666);border-top:0;padding-bottom:0}
 .shot1 .gl{display:none}
@@ -292,6 +296,7 @@ a.hbtn{display:inline-flex;align-items:center;text-decoration:none}
 /* Big mode: our own full screen, so the overlay stays (iPhone's built-in full screen hides it) */
 .vwrap.big{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;justify-content:center;padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
 .vwrap.big video.video{max-height:calc(100svh - 70px);width:100%;border-radius:0}
+.vbtn.addhit,.vwrap.big .vbtn.addhit{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
 .vwrap.big .vctl{justify-content:center}
 .vwrap.big .vbtn{background:#2a1c3a;color:#fff;border-color:#4a3866}
 .vwrap.big .vbtn.on{background:var(--gold);color:var(--gold-ink);border-color:var(--gold)}
