@@ -1646,6 +1646,14 @@ const draftChanged = () => {
   const [g, r] = R?.queue[R.pos] ?? [];
   return !!R?.draft && JSON.stringify(R.draft) !== JSON.stringify(DB.rm.get(R.matchId).match.games[g].rallies[r]);
 };
+// Each new rally starts at the progress bar, clear of the header that stays at the top of the page.
+function showWalk() {
+  const el = document.querySelector('.walk');
+  if (!el) return;
+  const hd = document.querySelector('header');
+  el.style.scrollMarginTop = `${(hd && getComputedStyle(hd).position === 'sticky' ? hd.offsetHeight : 0) + 10}px`;
+  el.scrollIntoView({ block: 'start' });
+}
 // Walking every rally: go to another one, unless that would throw away fixes that aren't saved yet.
 function walkTo(pos) {
   const R = ui.review;
@@ -1654,7 +1662,7 @@ function walkTo(pos) {
   R.pos = pos;
   loadDraft();
   route();
-  document.querySelector('.walk')?.scrollIntoView({ block: 'start' });
+  showWalk();
 }
 // Progress, a way to jump to any rally, and checked rallies that stopped adding up after a fix somewhere else.
 function walkBar(rm) {
@@ -1898,7 +1906,7 @@ function reviewAct(btn) {
     refresh(m);
     R.note = '';
     saveMatch(m);
-    if (R.all) { R.queue = everyRally(DB.rm.get(m.id)); R.pos = nextUnchecked(DB.rm.get(m.id), R.pos); loadDraft(); route(); document.querySelector('.walk')?.scrollIntoView({ block: 'start' }); return; }
+    if (R.all) { R.queue = everyRally(DB.rm.get(m.id)); R.pos = nextUnchecked(DB.rm.get(m.id), R.pos); loadDraft(); route(); showWalk(); return; }
     R.queue.splice(R.pos, 1);
     if (R.pos >= R.queue.length) R.pos = Math.max(0, R.queue.length - 1);
     loadDraft();
