@@ -2,7 +2,7 @@ import { sampleBackend, driveBackend, driveAuth } from './backend.js';
 import { saveQueue } from './saves.js';
 import { CONDITIONS, videoFacts, findCity, weatherFor, weatherText } from './weather.js';
 import { gameReportPdf, longestRally, longestRallyNote } from './report.js';
-import { firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone } from './engine/index.js';
+import { chooseEnding, chooseLastGoodShot, markTouch, restoreTouch, setTouchAside, firstServingTeam, replayMatch, validateMatch, validateRally, computeStats, playerPages, pairKey, MISS_LOCATIONS, MISS_ENDINGS, LOSING_ENDINGS, ENDING_TYPES, winnerSideFromLastGoodShot, teamOfShot, drillItems, matchProgression, PROG_SERVE, PROG_RETURN, PROG_LABEL, PROG_STATS, typesForShot, contactOf, parseQuery, runQuery, FIELDS, mergeMap, applyMerges, matchesWithBoth, mergeRecords, shotSpeeds, SPEED_KINDS, SPEED_LABEL, closeCalls, hasLandings, shotMap, hasSpots, MAP_KINDS, MAP_ZONES, mapZone } from './engine/index.js';
 
 {
 const view = document.getElementById('view');
@@ -1621,6 +1621,7 @@ function loadDraft() {
   const [g, r] = R.queue[R.pos] ?? [];
   R.draft = g == null ? null : structuredClone(m.games[g]?.rallies[r] ?? null);
   R.confirmDrop = false;
+  R.offTouch = null;
 }
 function reviewView() {
   const R = ui.review;
@@ -1687,13 +1688,15 @@ function reviewView() {
             ${r < m.games[g].rallies.length - 1 ? '<button class="mini" data-act="merge">Merge with next rally</button>' : ''}
             ${ui.review.confirmDrop ? '<span class="flag">Delete this rally as noise?</span> <button class="mini" data-act="dropyes">Yes, not a rally</button> <button class="mini" data-act="dropno">Keep</button>' : '<button class="mini" data-act="drop">Not a rally</button>'}</div></section>
         <section><h2>How it ended</h2>
-        <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + 1 }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
+        <h3>Last good shot</h3><div class="chips">${Array.from({ length: shots.length + (e.touch ? 2 : 1) }, (_, k) => chip(`data-act="lgs" data-v="${k}"`, k === 0 ? '0 (serve fault)' : String(k), x.lastGoodShot === k)).join('')}</div>
         <h3>Ending</h3><div class="chips">${ENDING_TYPES.map((t) => chip(`data-act="etype" data-v="${t}"`, ENDING[t], e.type === t)).join('')}</div>
         ${e.type === 'replay' ? '' : `<h3>Credited to</h3><div class="chips">${teamOrder(m).flatMap((t) => m.teams[t]).map((p) => chip(`data-act="eplayer" data-v="${esc(p)}"`, nm(p), e.player === p, `t${spot(m, p)}`)).join('')}</div>`}
         ${e.type === 'winner' ? `<h3>Body bag</h3><div class="chips">${chip('data-act="bodybag"', 'The winner hit an opponent', e.bodyBag)}</div>
           ${e.bodyBag ? `<h3>Who was hit</h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="bbhit" data-v="${esc(p)}"`, nm(p), e.bodyBagHit === p, `t${spot(m, p)}`)).join('')}</div>` : ''}` : ''}
         ${e.type === 'winner' && x.lastGoodShot >= 2 && shots[x.lastGoodShot - 2]?.hitter ? `<h3>Set-up error</h3><div class="chips">${chip('data-act="setup"', `${nm(shots[x.lastGoodShot - 2].hitter)} set it up with a bad shot (shot ${x.lastGoodShot - 1})`, e.setupError)}</div>` : ''}
-        ${(e.type === 'error' && x.lastGoodShot >= 1 && shots.length === x.lastGoodShot + 1 && shots[x.lastGoodShot - 1]?.hitter) || e.forced ? `<h3>Forced</h3><div class="chips">${chip('data-act="forced"', e.forced ? `Forced: ${nm(e.touch?.hitter)} got a paddle on a great shot (a winner, no error)` : `Forced: ${nm(shots[x.lastGoodShot].hitter)} got a paddle on a great shot by ${nm(shots[x.lastGoodShot - 1].hitter)}, so count it as a winner, not an error`, !!e.forced)}</div>` : ''}
+        ${e.type === 'winner' ? `<h3>Got a paddle on it <span class="dim">(optional)</span></h3><div class="chips">${m.teams[wt === 'A' ? 'B' : 'A'].map((p) => chip(`data-act="touch" data-v="${esc(p)}"`, nm(p), e.touch?.hitter === p, `t${spot(m, p)}`)).join('')}</div>
+          ${e.touch ? `<h3>Where it went <span class="dim">(optional)</span></h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="touchloc" data-v="${l}"`, LOC[l], e.touchMiss === l)).join('')}</div>
+          <p class="dim">Still a winner: the touch doesn't count as a shot or an error. Tap the name again if nobody touched it.</p>` : ''}` : ''}
         ${MISS_ENDINGS.has(e.type) ? `<h3>Miss location</h3><div class="chips">${MISS_LOCATIONS.map((l) => chip(`data-act="loc" data-v="${l}"`, LOC[l], e.missLocation === l)).join('')}</div>` : ''}
         <p class="result">${e.type === 'replay' ? 'Replay: no point, and the same player serves again from the same side.' : `${teamNames(m, wt)} win the rally. ${outcome}`}${flipped ? ' <b>This changes the result, so every later score in the game will be recalculated.</b>' : ''}</p>
         <div class="rv-save"><button class="primary" data-act="save">${changed ? 'Save fix and go to next' : 'Looks right, next'}</button>${changed ? '<button class="jump" data-act="reset">Undo my changes</button>' : ''}</div>
@@ -1779,6 +1782,13 @@ function reviewAct(btn) {
     }
     if (x.lastGoodShot > x.shots.length) x.lastGoodShot = x.shots.length;
   };
+  // A touch kept aside is the hit after the last shot, so it changes teams with the list too.
+  const fixTouch = () => {
+    const touch = x.ending?.touch;
+    if (!touch) return;
+    const team = teamOfShot(x.shots.length + 1, d.servingTeam);
+    if (!m.teams[team].includes(touch.hitter)) touch.hitter = d.positions[team][touch.courtSide === 'left' ? 'left' : 'right'];
+  };
   if (act === 'prev') { R.pos -= 1; loadDraft(); }
   else if (act === 'next') { R.pos += 1; loadDraft(); }
   else if (act === 'hit') x.shots[i].hitter = v;
@@ -1795,20 +1805,14 @@ function reviewAct(btn) {
   else if (act === 'special') { if (x.shots[i].special === v) delete x.shots[i].special; else x.shots[i].special = v; }
   else if (act === 'bodybag') { if (x.ending.bodyBag) { delete x.ending.bodyBag; delete x.ending.bodyBagHit; } else x.ending = { ...x.ending, bodyBag: true }; }
   else if (act === 'bbhit') { if (x.ending.bodyBagHit === v) delete x.ending.bodyBagHit; else x.ending = { ...x.ending, bodyBagHit: v }; }
-  else if (act === 'forced') {
-    // A forced miss: the opponent touched a great shot but missed. It counts as the hitter's winner and the touch is
-    // not a shot, so it's kept aside on the ending (ending.touch) and put back if the toggle is turned off.
-    const N = x.lastGoodShot;
-    if (x.ending.forced && x.ending.touch) {
-      const touch = x.ending.touch;
-      x.shots.splice(N, 0, touch);
-      x.ending = { type: 'error', player: touch.hitter, missLocation: x.ending.touchMiss ?? null };
-    } else if (x.shots[N] && N >= 1) {
-      const [touch] = x.shots.splice(N, 1);
-      x.ending = { type: 'winner', player: x.shots[N - 1].hitter, forced: true, touch, ...(x.ending.missLocation ? { touchMiss: x.ending.missLocation } : {}) };
-    }
-  }
+  else if (act === 'touch') {
+    // Keep a touch that is turned off until the next rally, so turning it back on (or picking Error) has its real time.
+    const off = x.ending.touch?.hitter === v;
+    if (off) R.offTouch = { touch: x.ending.touch, miss: x.ending.touchMiss };
+    markTouch(x, off ? null : v, R.offTouch?.touch);
+  } else if (act === 'touchloc') { if (x.ending.touchMiss === v) delete x.ending.touchMiss; else x.ending = { ...x.ending, touchMiss: v }; }
   else if (act === 'setup') { if (x.ending.setupError) delete x.ending.setupError; else x.ending = { ...x.ending, setupError: true }; }
+  else if (act === 'ins' && i === x.shots.length - 1 && x.ending?.touch) restoreTouch(x, fixTeams); // the missing hit is the touch that was kept aside
   else if (act === 'ins') {
     const a = x.shots[i]; const b = x.shots[i + 1];
     // If the video is paused between the two shots, use its time: a real hit time is what lets the notebook learn
@@ -1819,24 +1823,20 @@ function reviewAct(btn) {
     x.shots.splice(i + 1, 0, { n: i + 2, t, tFrom: fromVideo ? 'video' : 'guess', added: true, hitter: null, type: null, wing: null, courtSide: a.courtSide });
     delete a.mph; // its speed was read from a flight to the wrong next hit
     fixTeams(i + 1);
-  } else if (act === 'del') { x.shots.splice(i, 1); if (i) delete x.shots[i - 1].mph; fixTeams(i); }
-  else if (act === 'lgs') {
-    x.lastGoodShot = Number(v);
-    if (x.lastGoodShot === 0) x.ending = { type: 'serve_fault', player: d.server, missLocation: x.ending?.missLocation ?? null };
-  } else if (act === 'etype') {
-    if (x.ending?.forced && x.ending.touch) x.shots.splice(x.lastGoodShot, 0, x.ending.touch); // undo a forced winner first
-    const N = x.lastGoodShot;
-    let player = x.ending?.player ?? null;
-    if (v === 'replay') player = null;
-    else if (v === 'winner') player = x.shots[N - 1]?.hitter ?? player;
-    else if (v === 'serve_fault') { player = d.server; x.lastGoodShot = 0; }
-    else if (x.shots[N]) player = x.shots[N].hitter;
-    x.ending = { type: v, player, missLocation: MISS_ENDINGS.has(v) ? (x.ending?.missLocation ?? null) : null };
-    if (!MISS_ENDINGS.has(v)) delete x.ending.missLocation;
+    fixTouch();
+  } else if (act === 'del') { x.shots.splice(i, 1); if (i) delete x.shots[i - 1].mph; fixTeams(i); fixTouch(); }
+  else if (act === 'lgs') chooseLastGoodShot(x, Number(v), d.server, fixTeams);
+  else if (act === 'etype') {
+    if (v === 'error' && x.ending?.type === 'winner' && !x.ending.touch && R.offTouch && x.shots.length === x.lastGoodShot) {
+      markTouch(x, R.offTouch.touch.hitter, R.offTouch.touch);
+      if (R.offTouch.miss) x.ending.touchMiss = R.offTouch.miss;
+    }
+    chooseEnding(x, v, d.server, fixTeams);
   } else if (act === 'eplayer') x.ending = { ...x.ending, player: v };
   else if (act === 'loc') x.ending = { ...x.ending, missLocation: v };
   else if (act === 'reset') loadDraft();
   else if (act === 'save') {
+    setTouchAside(x);
     const orig = m.games[g].rallies[r];
     const changed = JSON.stringify(orig) !== JSON.stringify(x);
     x.review = { ...(x.review || {}), flagged: false, reviewed: true, edited: !!(orig.review?.edited || changed) };
