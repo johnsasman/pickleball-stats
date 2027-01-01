@@ -544,6 +544,14 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                         log(f"Hit types: read the ball's flight after {n_f} shots", logf)
                 except Exception as e:  # keep the types from the rhythm of the sounds
                     log(f"  reading the ball's flights failed ({type(e).__name__}: {e}); hit types from the sounds alone", logf)
+                try:  # estimated speed off the paddle, only where the flight is clear
+                    from . import speed
+                    from .hits import wrists
+                    if locals().get("cam"):
+                        n_s = speed.read(clips, [q["t"] for q in pops], ball.window, va.H, cam, wrists(pops))
+                        log(f"Estimated speed: {n_s} of {sum(len(c['pops']) for c in clips)} shots", logf)
+                except Exception as e:  # a match without speeds is still a match
+                    log(f"  estimating shot speeds failed ({type(e).__name__}: {e}); none shown", logf)
                 try:  # where each shot came down, for "Review close calls" in the app
                     from . import landing
                     from .hits import wrists
@@ -682,7 +690,7 @@ def rescore(root: str, mid: str, corr: dict, args) -> dict:
     setup = next((s for s in read_json(os.path.join(root, "App", "setups.json"), []) if s.get("id") == mid), None)
     if setup is None:  # fall back to what the match file says
         g0 = (old.get("games") or [{}])[0].get("start") or {}
-        setup = {k: old[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "teams", "shirts", "cameraSide", "answerKey", "format") if k in old}
+        setup = {k: old[k] for k in ("id", "date", "startTime", "venue", "temperatureF", "weather", "teams", "shirts", "cameraSide", "answerKey", "format") if k in old}
         setup["firstGameStart"] = {"servingTeam": g0["servingTeam"], "right": g0["right"]} if "score" not in g0 else None
         if "score" in g0:
             setup.update(midGame=True, midGameStart={"servingTeam": g0["servingTeam"], "server": g0.get("server")})

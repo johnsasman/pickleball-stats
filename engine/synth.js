@@ -88,6 +88,36 @@ function simulateRally(r, snap, match, skill, hands) {
   return end(shots.length, { type: 'winner', player: last.hitter });
 }
 
+// Where everyone stood and where the ball came down, in the same fields as the video pipeline (invented spots). Its own
+// random numbers, so the rallies themselves don't depend on it. Team A is always at the near end here.
+function placeShots(match, seed) {
+  const r = rng(seed * 7919 + 1);
+  const about = (v, by) => v + (r() + r() - 1) * by;
+  const f1 = (v) => +v.toFixed(1);
+  for (const rally of match.games.flatMap((g) => g.rallies)) {
+    const lost = rally.lastGoodShot; // the shot after it is the one that missed
+    rally.shots.forEach((s, i) => {
+      s.spots = {};
+      for (const team of ['A', 'B']) {
+        const mine = match.teams[team].includes(s.hitter);
+        for (const pid of match.teams[team]) {
+          const right = (pid === s.hitter ? s.courtSide === 'right' : mine ? s.courtSide !== 'right' : pid === match.teams[team][0]);
+          const back = i === 0 ? (mine && pid !== s.hitter ? 22 : 23) : i <= 2 && mine ? 21 : ['dink', 'speedup', 'counter', 'kdrop', 'kdrive', 'reset'].includes(s.type) ? 8 : 12;
+          const x = about(right ? 15 : 5, 3); const d = about(back, 2.5);
+          s.spots[pid] = team === 'A' ? [f1(x), f1(22 - d)] : [f1(20 - x), f1(22 + d)];
+        }
+      }
+      const loc = i === lost && ['error', 'serve_fault'].includes(rally.ending.type) ? rally.ending.missLocation : null;
+      if (loc === 'net' || loc === 'short' || r() < (i < 2 ? 0.15 : 0.45)) return; // in the net, volleyed or not seen
+      const deep = i < 2 ? about(17, 5) : ['drop', 'dink', 'kdrop', 'reset'].includes(s.type) ? about(5, 4) : about(14, 7);
+      const y = loc === 'long' ? about(24, 1.5) : Math.min(21.8, Math.max(1.2, deep));
+      const x = loc === 'wide_left' ? about(-1.5, 1.2) : loc === 'wide_right' ? about(21.5, 1.2) : i === 0 ? about(s.courtSide === 'right' ? 5 : 15, 4) : about(10, 9);
+      s.land = match.teams.A.includes(s.hitter) ? { t: +(s.t + 0.6).toFixed(2), x: f1(x), y: f1(22 + y), by: 'seen' } : { t: +(s.t + 0.6).toFixed(2), x: f1(20 - x), y: f1(22 - y), by: 'seen' };
+    });
+  }
+  return match;
+}
+
 export function generateMatch({ seed = 1, id = `M${seed}`, date = '2026-12-12', startTime = '09:00', venue, temperatureF = null, teams, players, gamesToWin = 2, format } = {}) {
   const r = rng(seed);
   const t = teams || { A: ['P0001', 'P0002'], B: ['P0003', 'P0004'] };
@@ -141,5 +171,5 @@ export function generateMatch({ seed = 1, id = `M${seed}`, date = '2026-12-12', 
     firstServing = otherTeam(firstServing);
     clock += 120;
   }
-  return match;
+  return placeShots(match, seed);
 }

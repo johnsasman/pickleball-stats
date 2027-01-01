@@ -213,6 +213,12 @@ export function driveBackend() {
       if (files[k]) { await gfetch(`${API}/files/${files[k]}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); delete files[k]; }
       return readJson(originals[id]);
     },
+    // A few bytes of a video (end exclusive), for reading what the file says about itself without downloading it.
+    async readBytes(id, start, end) {
+      const r = await gfetch(`${API}/files/${id}?alt=media`, { headers: { Range: `bytes=${start}-${end - 1}` } });
+      if (r.status !== 206) { r.body?.cancel(); throw new Error('Google Drive did not send part of the file.'); }
+      return r.arrayBuffer();
+    },
     // The ball's path after each shot (Data/tracks/<id>.json, written by processing), for the player's tracer.
     async tracks(m) {
       if (F.tracks === undefined) F.tracks = await folder('tracks', F.data, false);
