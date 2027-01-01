@@ -138,8 +138,9 @@ What it can and can't tell, before tuning on real video:
 - The rally winner comes from the scoring, not from watching the ball. On simulated matches with deliberately noisy
   readings (serving team right 90% of the time, server 75%, positions 85%), about 92% of rally winners are right and
   fewer than 2% are wrong without being flagged for review. These numbers come from our own simulation, not real video.
-- Winner vs. error is decided by which team hit last. Forced vs. unforced is not detected: every error starts as
-  unforced until you change it in review.
+- Winner vs. error is decided by which team hit last. Errors are not split into forced and unforced. When
+  the loser got a paddle on a great shot and missed, it is a winner: pick Winner in review. The touch is set
+  aside, and you can mark who got a paddle on it and where it went (`ending.touch`, `ending.touchMiss`).
 - Miss locations come from the ball after the last hit (`pipeline/miss.py`), left and right from the hitter's point of
   view. They stay blank when the ball could not be followed. Net and short are the pair most often mixed up.
 - Hit types come from the ball's speed, height and landing spot and where the players stand (`pipeline/shottype.py`).

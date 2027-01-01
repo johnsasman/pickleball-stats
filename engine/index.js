@@ -11,3 +11,4 @@ export * from './players.js';
 export * from './speed.js';
 export * from './close.js';
 export * from './shotmap.js';
+export * from './ending.js';
