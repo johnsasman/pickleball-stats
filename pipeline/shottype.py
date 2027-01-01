@@ -126,8 +126,8 @@ def read(clips: list[dict], sounds: list[float], frames, H, cam: dict, reach: di
     return n_read
 
 
-def _flight(ts, k, shots, side, seen, at, cam) -> dict | None:
-    """The 3D flight from hit k to the next, held to where the two hitters stood."""
+def _flight(ts, k, shots, side, seen, at, cam, give: float = 1.0) -> dict | None:
+    """The 3D flight from hit k to the next, held to where the two hitters stood (give under 1: more tightly)."""
     t, last = ts[k], k + 1 == len(ts)
     stop = t + LAST if last else min(ts[k + 1], t + LONGEST)
     s = seen[bisect.bisect_left(at, t - SOUND_LAG + 0.03):bisect.bisect_right(at, stop - SOUND_LAG - 0.02)]
@@ -135,9 +135,10 @@ def _flight(ts, k, shots, side, seen, at, cam) -> dict | None:
         return None
     n = round((stop - t) * 60) + 3
     to = None if last or stop < ts[k + 1] or side[k] == side[k + 1] else _spot(shots[k + 1], side[k + 1])
+    held = lambda c: (c[0], c[1], c[2] * give, c[3] * give) if c else None
     try:
         return fit(np.clip([round((z[0] - t + SOUND_LAG) * 60) for z in s], 0, n - 1), [z[1:] for z in s], n, cam,
-                   ends=(_spot(shots[k], side[k]), to))
+                   ends=(held(_spot(shots[k], side[k])), held(to)))
     except np.linalg.LinAlgError:
         return None
 

@@ -102,3 +102,16 @@ class Bounced(unittest.TestCase):
         r = build_rally({"tStart": 0, "tEnd": 7, "pops": [{"t": t} for t in ts], "obs": {"shots": shots}}, snap, "receivers", TEAMS, InferParams(), 0.9)
         got = [s.get("contact") for s in r["shots"]]
         self.assertEqual(got[:5], [None, None, None, "bounce", "volley"])
+
+
+class Spots(unittest.TestCase):
+    def test_where_everyone_stood_is_saved_by_player(self):  # the shot map reads it
+        from pipeline.infer import InferParams, build_rally
+        court = {"A:right": [15.04, -1.26, "cut"], "A:left": [4.0, 14.5], "B:right": [5.0, 45.0], "B:left": [16.0, 30.0]}
+        shots = [{"speeds": {}, "wings": {}, "court": court}, {"speeds": {}, "wings": {}, "court": court, "swapped": {"A": True}}, {"speeds": {}, "wings": {}}]
+        snap = {"servingTeam": "A", "receivingTeam": "B", "server": "a1", "serverNumber": 2, "serverSide": "right", "returner": "b1",
+                "serverPartner": "a2", "score": (0, 0), "right": {"A": "a1", "B": "b1"}}
+        r = build_rally({"tStart": 0, "tEnd": 4, "pops": [{"t": t} for t in (0.0, 1.2, 2.5)], "obs": {"shots": shots}}, snap, "servers", TEAMS, InferParams(), 0.9)
+        self.assertEqual(r["shots"][0]["spots"], {"a1": [15.0, -1.3, "cut"], "a2": [4.0, 14.5], "b1": [5.0, 45.0], "b2": [16.0, 30.0]})
+        self.assertEqual(r["shots"][1]["spots"]["a2"], [15.0, -1.3, "cut"])  # partners traded sides
+        self.assertNotIn("spots", r["shots"][2])

@@ -21,6 +21,7 @@ Stat definitions follow the "Pickleball Stat Definitions" doc.
 | `engine/scoring.js` | Doubles side-out scoring. Replays rallies to work out the server, server number, returner, score and positions |
 | `engine/validate.js` | Consistency checks that feed the review screen, e.g. an error credited to the winning team or the wrong player serving |
 | `engine/stats.js` | Stats per player, per pair, per match and across matches. Rates carry n and a low-sample flag (n < 20) |
+| `engine/shotmap.js` | Shot map: where each of a player's shots landed (`land`) or was hit by the opponent (`spots`), turned to face one way, and whether it came back |
 | `engine/synth.js` | Generator for fake matches, used for tests and the dashboard. Its probabilities are invented |
 | `test/` | Hand-checked fixture, scoring edge cases, and reconciliation checks over 60 synthetic matches |
 | `tools/make-sample.js` | Writes `sample-data/`: a player database, 8 matches, and a stats preview |
@@ -69,6 +70,9 @@ The shot fields take these values:
 - `contact`: `volley` or `bounce` (hit after the ball bounced), from shot 4 on when the ball's flight could be read. Without
   it, shots 2 and 3 count as `bounce`.
 - `courtSide`: `left`, `right`, or null. This is the hitter's half at contact, seen from their own baseline.
+- `spots`: where every player seen stood at the hit, `{ pid: [x, y] }` in court feet as the camera sees it (x 0 to 20 from the
+  left, y 0 to 44 from the near baseline). A third entry `"cut"` means the feet were below the picture, so the real spot is a
+  little further back. Missing when the court corners weren't marked.
 
 The ending fields take these values:
 
