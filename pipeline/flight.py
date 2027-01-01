@@ -35,6 +35,7 @@ TAIL = 3             # the rally's last hits the chain may start from
 MIN_SHOT, MAX_SHOT = 0.35, 2.6
 BROKEN = 5.0         # a flight between two hits that fits worse than this means a hit is missing or wrong there ...
 REPAIRED = 1.5       # ... and hits put in its place need flights that all fit better than this
+OUT, OUT_SEEN = 0.8, 2.0  # feet outside the lines: the ball's flight and its seen bounce both this far, or the bounce alone
 # choose(): what a rally's hits cost, learned from John's marks of Jan 1 2027 (each game held out in the tests)
 SUSPECT = 3.84       # a flight that fits worse than this has the rally's hits chosen again
 LIKELY = (0.08, 0.02)  # a new moment needs this chance of a hit; chances count as at least the second number
@@ -702,6 +703,42 @@ def repair(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict
                     break
         out.append({**c, "pops": g} if [q["t"] for q in g] != [q["t"] for q in c["pops"]] else c)
     return out, n_add, n_move
+
+
+def already_dead(clips: list[dict], ts: list[float], frames, H, cam: dict, reach: dict) -> int:
+    """Marks clip["obs"]["dead"] = {"miss": where the shot before went out, or None} when the ball was already dead at the
+    rally's last hit: it had landed out, or bounced twice. People often play such a ball anyway. The scoring drops that hit
+    when its team won the point (infer.dead_last). ts: all sound times; frames(a, b) gives the detector's frames."""
+    n = 0
+    for c in clips:
+        g = c["pops"]
+        if len(g) < 2:
+            continue
+        a, b = g[-2]["t"], g[-1]["t"]
+        path, t0 = ball_path(frames(a - 1.5, b + 1.7), H, ts, a - 1.2, b + 1.5, reach)
+        z = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
+        z = [v for v in z if a - 0.03 <= v[0] <= b - 0.08]
+        if len(z) < 9:
+            continue
+        m = round((b - a) * 60) + 3
+        try:
+            f = fit(np.clip([round((v[0] - a + SOUND_LAG) * 60) for v in z], 0, m - 1), [v[1:] for v in z], m, cam)
+        except np.linalg.LinAlgError:
+            continue
+        side = g[-2].get("side")
+        if side not in ("A", "B"):
+            continue
+        far = side == "A"  # where the shot before went
+        outside = lambda x, y: max(-x, x - 20, y - 44 if far else -y)
+        seen = [q for q in bounces(path, t0, H) if a + 0.3 < q[0] + SOUND_LAG < b + 0.05 and (q[2] > NET_Y) == far][:1]
+        down = f["bounce"][1:] if f["bounce"] and f["cost"] < 4 else None
+        out = bool(seen) and outside(*seen[0][1:]) >= (OUT if down else OUT_SEEN) and (not down or outside(*down) >= OUT)
+        if out or twice(f):
+            x = seen[0][1] if out else 10
+            miss = None if not out else "long" if 0 <= x <= 20 else "wide_left" if (x < 0) == far else "wide_right"
+            c.setdefault("obs", {})["dead"] = {"miss": miss}
+            n += 1
+    return n
 
 
 def choose(clips: list[dict], pops: list[dict], frames: list[dict], H, cam: dict, model: dict, look=None) -> tuple[list[dict], int, int]:
