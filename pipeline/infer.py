@@ -64,6 +64,7 @@ class InferParams:
     last_alternates: bool = False
     # Teams take turns, so two hits in a row by one team mean a stray sound or a hit nobody heard (back_and_forth).
     return_gap: tuple = (0.8, 2.0)  # seconds from the serve to the next hit when it is the return (229 marked: 0.81 to 2.58, 98% under 1.8)
+    p_ball_unheard: float = 0.2     # p_ball_slip that far apart: the hit between them was missed, and the last one keeps its team
     unheard_gap: float = 1.5        # two hits by one team at least this far apart (after the serve) had another in between
     serve_short: float = 1.2        # feet past the kitchen line: a serve seen landing shorter may be a fault (206 good ones: 2.15 or more)
 
@@ -131,7 +132,8 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
     q, eps = (p.q_ball_side, p.p_ball_slip) if obs.get("hitSideFrom") == "ball" else (p.q_hit_side, p.p_side_slip)
     V = {serving: 0.0, receiving: -1e9}
     back = []
-    ts = [so.get("t") for so in (obs.get("shots") or [])[:2]]
+    at = [(so or {}).get("t") for so in obs.get("shots") or []]
+    ts, ball = at[:2], obs.get("hitSideFrom") == "ball"
     returned = len(ts) == 2 and None not in ts and p.return_gap[0] <= ts[1] - ts[0] < p.return_gap[1]
     for k in range(1, n):
         o = seen[k] if k < len(seen) else None
@@ -140,8 +142,10 @@ def shot_teams(obs: dict | None, snap: dict, n: int, p: InferParams) -> list[str
             back.append({serving: serving, receiving: serving})
             continue
         nv, b = {}, {}
+        # long enough for the other team's hit to have been missed in between: then the ball's side decides
+        e = p.p_ball_unheard if ball and k > 1 and k < len(at) and None not in at[k - 1:k + 1] and at[k] - at[k - 1] >= p.unheard_gap else eps
         for t in (serving, receiving):
-            cand = {u: V[u] + _log(eps if u == t else 1 - eps) for u in (serving, receiving)}
+            cand = {u: V[u] + _log(e if u == t else 1 - e) for u in (serving, receiving)}
             b[t] = max(cand, key=cand.get)
             nv[t] = cand[b[t]] + (0.0 if o is None else _log(q if o == t else 1 - q))
         V = nv

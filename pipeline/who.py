@@ -6,24 +6,124 @@ partners' wrists at the moment of the hit. On the 232 of John's 246 tagged hits 
 right player went from 217 to 226, and to 229 with identity._lock_sides no longer guessing side changes. Nothing here
 is learned from those tags.
 
+Jan 1 2027, from John's corrected IMG_4792: two of his four wrong hitters were the right hand under the wrong name.
+For one frame a second detection of the same person took the partner's place, so left and right swapped names (steady);
+and a smash was given to the partner standing where a stray spot was taken for the falling ball, though the ball then
+left from the other one's paddle (OUT).
+
 Adds obs["shots"][k]["ballDist"] = {slot: distance from the ball to the nearer wrist, in player heights}.
 infer._hitter reads it; shots without it keep the wrist-speed rule.
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 from .hits import WRISTS, wrists
-from .serve import KP
+from .serve import KP, OFFSETS
 from .track import SOUND_LAG, ball_path
 
 FRAMES = 5      # the ball's closest approach is looked for this many frames either side of the hit
+OUT, OUT_W = 8, 0.5  # the ball as seen over these frames after the hit counts half as much again: it leaves from the hitter
 LEAD = 0.3      # seconds of ball path before a rally's first hit and after its last (already read for other steps)
 TAIL = 0.4
 L_WR, R_WR, KP_MIN = 9, 10, 0.3
 SHOULDERS = tuple(3 + 2 * KP.index(j) for j in (5, 6))
 FAR = 0.6       # player heights: a ball further than this from both wrists says nothing about the wing
 CROSSED = -0.04  # the ball this far (player heights) past the middle of the body, away from the hitting hand: a backhand
+
+
+STEP = 0.1        # seconds between the looks at the players through the whole video (timeline.pose_scan)
+RUN, SLACK = 20.0, 2.5  # ft/s and ft: a player can't have gone further than this since last seen
+DEEP = 1 / 3      # the depth reading is this much less sure than the sideways one
+UNSEEN = 6.0      # ft: leaving a player unplaced costs as much as this much movement
+START = 14        # steps: the first 1.4 s (0.5 s before the serve and 0.9 s after) say who started on the right
+NEARBY = 3.0      # ft: a reading at a hit is a followed player's when it is this close to where they were
+
+
+def _pair(slots: dict, last: dict, limit: dict) -> dict:
+    """{slot: 0|1}: which followed player each reading is. None of them may be further than limit[player] away."""
+    off = lambda s, k: math.hypot(slots[s][0] - last[k][0], (slots[s][1] - last[k][1]) * DEEP)  # noqa: E731
+    best, n = (len(last) * UNSEEN, {}), min(len(slots), len(last))
+    for m in range(1, n + 1):
+        for ss in itertools.combinations(slots, m):
+            for kk in itertools.permutations(last, m):
+                d = [off(s, k) for s, k in zip(ss, kk)]
+                if all(x <= limit[k] for x, k in zip(d, kk)):
+                    cost = sum(d) + (len(last) - m) * UNSEEN
+                    if cost < best[0]:
+                        best = (cost, dict(zip(ss, kk)))
+    return best[1]
+
+
+def follow(looks: list[dict]) -> dict:
+    """Follow one end's two partners through a rally. looks: per step {"right"|"left": (court x, court y)}.
+    {step: {0|1: (x, y)}}; player 0 is the one on the right at the start. Each player can only have moved so far since
+    last seen, so a second detection of one of them, or a passer-by, doesn't take the other's place."""
+    def walk(start, step):
+        last = {0: looks[start]["right"], 1: looks[start]["left"]}
+        seen, out, i = {0: start, 1: start}, {start: dict(last)}, start + step
+        while 0 <= i < len(looks):
+            got = _pair(looks[i], last, {k: SLACK + RUN * STEP * abs(i - seen[k]) for k in last})
+            out[i] = {k: looks[i][s] for s, k in got.items()}
+            for k, xy in out[i].items():
+                last[k], seen[k] = xy, i
+            i += step
+        return out
+
+    best = None  # a start on a wrong detection loses the real player: keep the start that holds both the longest
+    for start in range(0, len(looks), 4):
+        if len(looks[start]) == 2:
+            out = {**walk(start, -1), **walk(start, 1)}
+            held = sum(len(v) for v in out.values())
+            if best is None or held > best[0]:
+                best = (held, out)
+    if best is None:
+        return {}
+    out, right = best[1], 0
+    for i in range(min(START, len(looks))):
+        for side, xy in looks[i].items():
+            right += sum((side == "right") == (k == 0) or -1 for k, v in out[i].items() if v == xy)
+    return out if right >= 0 else {i: {1 - k: xy for k, xy in v.items()} for i, v in out.items()}
+
+
+class Partners:
+    """Both ends' players followed through one rally, to name the readings at its hits."""
+
+    def __init__(self, players: list[dict], a: float, b: float):
+        self.i0 = max(0, int((a - 0.5) / STEP))
+        part = players[self.i0:int((b + 0.3) / STEP) + 2]
+        self.ends = {g: follow([{s[2:]: tuple(v[:2]) for s, v in f.items() if s[0] == g} for f in part]) for g in "AB"}
+
+    def names(self, spots: dict, t: float) -> dict:
+        """{slot as read: slot of the same player at the serve} for court spots {slot: (x, y)} read at second t. A
+        reading that is neither player is left out. An end that couldn't be followed keeps its names."""
+        out = {}
+        for g, way in self.ends.items():
+            mine = {s: v for s, v in spots.items() if s[0] == g}
+            last, limit = {}, {}
+            for k in (0, 1):
+                near = min((i for i, v in way.items() if k in v), key=lambda i: abs((i + self.i0) * STEP - t), default=None)
+                if near is not None and abs((near + self.i0) * STEP - t) <= 1:
+                    last[k] = way[near][k]
+                    limit[k] = NEARBY + RUN * abs((near + self.i0) * STEP - t)
+            got = _pair(mine, last, limit) if len(last) == 2 else {s: int(s[2:] == "left") for s in mine}
+            out.update({s: g + (":left" if k else ":right") for s, k in got.items()})
+        return out
+
+
+def steady(q: dict, so: dict, who: Partners) -> dict:
+    """The hit q with its players named by who they were at the serve; the shot's own readings (so) are renamed too."""
+    def rename(d, names):
+        return {names[s]: v for s, v in d.items() if s in names}
+
+    if so.get("court"):
+        names = who.names(so["court"], q["t"])
+        for f in ("speeds", "wings", "looks", "feet", "court"):
+            if so.get(f):
+                so[f] = rename(so[f], names)
+    fr = q.get("pose")
+    return q if not fr else {**q, "pose": [rename(f, who.names(f, q["t"] + dt)) if f else f for f, dt in zip(fr, OFFSETS)]}
 
 
 def hands(q: dict, va=None) -> dict:
@@ -43,12 +143,15 @@ def hands(q: dict, va=None) -> dict:
 
 
 def distances(q: dict, path: dict, t0: float, va=None) -> dict:
-    """{slot: how close the ball came to that player's nearer wrist around the hit, in player heights}."""
+    """{slot: how close the ball came to that player's nearer wrist around the hit, in player heights}, with the ball
+    as seen leaving after it counted in."""
     i = int(round((q["t"] - SOUND_LAG - t0) * 60))
     ball = [path[j][:2] for j in range(i - FRAMES, i + FRAMES + 1) if j in path]
     if not ball:
         return {}
-    return {s: round(min(math.dist(w, b) for w in ws for b in ball) / h, 3) for s, (ws, h) in hands(q, va).items()}
+    left = [path[j][:2] for j in range(i, i + OUT + 1) if j in path and path[j][2]] or ball
+    near = lambda ws, spots: min(math.dist(w, b) for w in ws for b in spots)  # noqa: E731
+    return {s: round((near(ws, ball) + OUT_W * near(ws, left)) / (1 + OUT_W) / h, 3) for s, (ws, h) in hands(q, va).items()}
 
 
 def ball_sides(q: dict, path: dict, t0: float) -> dict:
@@ -86,15 +189,19 @@ def wings(rallies: list[dict]) -> None:
             s["wing"] = "forehand" if (-b[0] if lefty else b[0]) > CROSSED else "backhand"
 
 
-def closest(clips: list[dict], pops: list[dict], frames, H, va=None) -> int:
-    """Fill in ballDist on every clip's shots. frames(a, b) gives the ball detector's frames of a stretch.
+def closest(clips: list[dict], pops: list[dict], frames, H, va=None, players: list[dict] | None = None) -> int:
+    """Fill in ballDist on every clip's shots. frames(a, b) gives the ball detector's frames of a stretch; players are
+    the looks at the players through the whole video (timeline.pose_scan), when there are any.
     Returns the number of shots that got one."""
     ts, reach, n = sorted(q["t"] for q in pops), wrists(pops), 0
     for c in clips:
         shots = (c.get("obs") or {}).get("shots") or []
         a, b = c["pops"][0]["t"] - LEAD, c["pops"][-1]["t"] + TAIL
         path, t0 = ball_path(frames(a, b), H, ts, a, b, reach)
-        for q, so in zip(c["pops"], shots):
+        partners = Partners(players, c["pops"][0]["t"], c["pops"][-1]["t"]) if players else None
+        for n_q, (q, so) in enumerate(zip(c["pops"], shots)):
+            if partners:
+                q = c["pops"][n_q] = steady(q, so, partners)
             d = distances(q, path, t0, va) if path else {}
             if d:
                 so["ballDist"] = d
