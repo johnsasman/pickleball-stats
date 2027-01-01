@@ -675,9 +675,9 @@ function matchMap(rm, g, players) {
   return shotMapBox(pid, [rm], g == null ? null : (_rm, gi) => gi === g, pick);
 }
 // The same rows for a team and for a player. Each number opens the list of rallies or shots behind it (drill keys in engine/drill.js).
-// Team "Points Won" is points scored; a player's is points won on their own serve.
+// A third entry is the row's name for players, when their number means something else than the team's.
 const ROWS = [
-  ['Points Won', [['points', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)]]],
+  ['Points Won', [['points', (x, team) => (team ? x.rallies.serving.won : x.serve.pointsWonOnServe)]], 'Points Won on Own Serve'],
   ['Rallies Won', [['ralliesWon', (x) => x.ralliesWon]]],
   ['Serve Rallies Won', [['serveRalliesWon', (x) => x.rallies.serving.won]]],
   ['Return Rallies Won', [['receivingRalliesWon', (x) => x.rallies.receiving.won]]],
@@ -695,7 +695,7 @@ const ROWS = [
   ['Net Cord In / Out', [['netCordsIn', (x) => x.endings.netCordsIn], ['netCordsOut', (x) => x.endings.netCordsOut]]],
 ];
 const ROW_TIP = {
-  'Points Won': 'Team: points scored. Player: points won on their own serve',
+  'Points Won': 'Points scored', 'Points Won on Own Serve': 'Points the team scored while this player was serving. Partners add up to the team\'s score',
   'Rallies Won': 'Every rally won, serving or returning',
   'Serve Rallies Won': 'Rallies won while serving (points)', 'Return Rallies Won': 'Rallies won while returning (side-outs)',
   'Serves / Aces / Errors': 'Serves / serves that were the last good shot (incl. return errors) / serve faults',
@@ -727,7 +727,7 @@ async function makeReport(m, rm, g) {
   try {
     const games = g == null ? rm.games.map((_, i) => i) : [g];
     const blob = await gameReportPdf({
-      rm, games, rows: ROWS.map(([label, parts]) => [label, parts.map(([, f]) => f)]),
+      rm, games, rows: ROWS.map(([label, parts, playerLabel]) => [label, parts.map(([, f]) => f), playerLabel]),
       player: (pid) => DB.players.get(pid),
       meta: { date: fmtDate(m), time: m.startTime ? fmtTime(m.startTime) : '', place: [m.venue?.court, [m.venue?.city, m.venue?.state].filter(Boolean).join(', ')].filter(Boolean).join(', '), weather: weatherText(m) },
     });
@@ -798,7 +798,7 @@ function matchView(id) {
     return v ? `<button class="dn" data-drill="${key}" data-mid="${esc(m.id)}" data-who="${esc(c.who)}" data-label="${esc(label)}">${v}</button>` : `<span class="dn0">${v}</span>`;
   }).join(' / ') : '–');
   const statTable = (cols, team) => table(['', ...cols.map((c) => N(c.head))],
-    ROWS.map(([label, parts]) => tr([`<span title="${esc(ROW_TIP[label] ?? '')}">${label}</span>`, ...cols.map((c) => n(cell(c, parts, team, label)))])), 'stats');
+    ROWS.map(([teamLabel, parts, playerLabel]) => [team ? teamLabel : playerLabel ?? teamLabel, parts]).map(([label, parts]) => tr([`<span title="${esc(ROW_TIP[label] ?? '')}">${label}</span>`, ...cols.map((c) => n(cell(c, parts, team, label)))])), 'stats');
   const teamCols = [L, R].map((t) => ({ head: m.teams[t].map((q) => `${photo(q, 'sm')}${plink(q)}`).join('<br>'), s: pairStats(t), who: `team:${t}` }));
   const playerCols = players.map((q) => ({ head: `${photo(q, 'sm')}<br>${plink(q)}`, s: st.players[q], who: q }));
 
@@ -833,7 +833,7 @@ function matchView(id) {
       <section><h2>Video</h2>${ui.drill?.matchId === m.id || ui.smap.sel || ui.search?.page === `match-${m.id}` ? '<div class="video">The video is playing in the list panel.</div>' : vid}</section>
     </div>
     ${ui.drill?.matchId === m.id ? (ui.drill.key === 'close' ? closePanel(rm, g) : drillPanel(rm, g)) : ''}
-    <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. A player's Points Won are the points won on their own serve. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
+    <section><h2>Players</h2><p class="lead">The same rows for each player. Serve and receiving rallies count every rally the player's team served or received, so partners match there. Points Won on Own Serve are the points scored while that player was serving, so partners add up to the team's score. Click any number to see the rallies or shots behind it, with the video.</p>${statTable(playerCols, false)}</section>
     <section data-sec="map"><h2>Shot Map</h2>${matchMap(rm, g, players)}</section>
     ${longestRallyBox(rm, g)}
     <section><h2>Rally Progression</h2><p class="lead">${PROG_NOTE} Click any number to see those shots, with the video.</p>

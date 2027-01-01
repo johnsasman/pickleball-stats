@@ -82,7 +82,8 @@ function lgsBuckets(rm, gi, team) {
  * Build the PDF. opts:
  *   rm        replayed match (engine replayMatch)
  *   games     game indexes to include, one page each
- *   rows      [[label, [(stats, isTeam) => number, ...]], ...]  (same rows as the match page)
+ *   rows      [[label, [(stats, isTeam) => number, ...], playerLabel?], ...]  (same rows as the match page;
+ *             a playerLabel splits the row in two, one for the teams and one for the players)
  *   player    pid -> { firstName, lastName, name, photo }
  *   meta      { date, time, place } display strings
  * Returns a Blob (application/pdf).
@@ -180,9 +181,11 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
 
     // ---- stats table: teams, then the four players
     const val = (s, fns, team) => (s ? fns.map((f) => f(s, team) ?? 0).join(' / ') : '–');
-    const body = rows.map(([label, fns]) => [label,
-      val(teamStats(L), fns, true), val(teamStats(R), fns, true),
-      ...pids.map((q) => val(st.players[q], fns, false))]);
+    const teamVals = (fns) => [L, R].map((t) => val(teamStats(t), fns, true));
+    const playerVals = (fns) => pids.map((q) => val(st.players[q], fns, false));
+    const body = rows.flatMap(([label, fns, playerLabel]) => (playerLabel
+      ? [[label, ...teamVals(fns), ...pids.map(() => '–')], [playerLabel, '–', '–', ...playerVals(fns)]]
+      : [[label, ...teamVals(fns), ...playerVals(fns)]]));
     const teamHead = (t) => m.teams[t].map(first).join(' & ');
     doc.autoTable({
       startY: y,
@@ -195,7 +198,7 @@ export async function gameReportPdf({ rm, games, rows, player, meta }) {
         ['', teamHead(L), teamHead(R), ...pids.map((q) => first(q))],
       ],
       body,
-      styles: { font: 'helvetica', fontSize: 8.4, cellPadding: { top: 3.6, bottom: 3.6, left: 5, right: 5 }, textColor: INK, lineColor: LINE, valign: 'middle' },
+      styles: { font: 'helvetica', fontSize: 8.4, cellPadding: { top: 3.05, bottom: 3.05, left: 5, right: 5 }, textColor: INK, lineColor: LINE, valign: 'middle' },
       headStyles: { fontStyle: 'bold', textColor: [255, 255, 255], fillColor: PURPLE, fontSize: 7.8, halign: 'center' },
       columnStyles: { 0: { cellWidth: 150, fontStyle: 'bold' }, 1: { halign: 'center' }, 2: { halign: 'center' }, 3: { halign: 'center' }, 4: { halign: 'center' }, 5: { halign: 'center' }, 6: { halign: 'center' } },
       alternateRowStyles: { fillColor: [249, 247, 252] },
