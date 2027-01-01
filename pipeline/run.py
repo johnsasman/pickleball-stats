@@ -544,7 +544,7 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
             if ball is not None:
                 try:  # which partner hit each shot: the one whose hand the ball was at
                     from . import who
-                    n_w = who.closest(clips, pops, ball.window, va.H, va)
+                    n_w = who.closest(clips, pops, ball.window, va.H, va, locals().get("cam"))
                     log(f"Which partner hit it: read from the ball and both players' hands on {n_w} of {sum(len(c['pops']) for c in clips)} shots", logf)
                 except Exception as e:  # keep the wrist-speed reading
                     log(f"  reading which partner hit it failed ({type(e).__name__}: {e}); using the faster wrist", logf)
