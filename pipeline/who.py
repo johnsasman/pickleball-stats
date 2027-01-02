@@ -196,8 +196,8 @@ def ball_sides(q: dict, path: dict, t0: float, cam: dict | None = None) -> dict:
 def wings(rallies: list[dict]) -> None:
     """Forehand or backhand from the side of the body the ball was on, once per match: a player whose left hand is the
     one nearer the ball on most hits is left-handed. Hits without a reading keep the wrist's (vision.wing_of). A serve is
-    a forehand: all 19 John marked were, and the ball in the server's own hand is often misread. So is an overhand (8 of 8),
-    and a return that couldn't be read is called one (16 of 20 were)."""
+    a forehand: all 19 John marked were, and the ball in the server's own hand is often misread. A return that
+    couldn't be read is called one too (16 of 20 were). An overhand can be either, so it keeps its reading."""
     shots = [s for r in rallies for s in r["shots"] + [r["ending"].get("touch")] if s]  # touch: the loser's last, kept aside
     left: dict = {}
     for s in shots:
@@ -208,7 +208,7 @@ def wings(rallies: list[dict]) -> None:
         if b and s["hitter"]:
             lefty = 2 * sum(left[s["hitter"]]) > len(left[s["hitter"]])
             s["wing"] = "forehand" if (-b[0] if lefty else b[0]) > 0 else "backhand"
-        if s.get("n") == 1 or s.get("type") == "smash" or s.get("n") == 2 and not s.get("wing") and s["hitter"]:
+        if s.get("n") == 1 or s.get("n") == 2 and not s.get("wing") and s["hitter"]:
             s["wing"] = "forehand"
 
 

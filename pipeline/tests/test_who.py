@@ -126,11 +126,11 @@ class Wing(unittest.TestCase):
         who.wings([{"shots": shots, "ending": {}}])
         self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand"])
 
-    def test_overhands_and_unread_returns_are_forehands(self):
+    def test_unread_returns_are_forehands_and_overhands_keep_their_reading(self):
         shots = [{"n": 2, "hitter": "r", "wing": None}, {"n": 2, "hitter": "r", "wing": "backhand"}, {"n": 3, "hitter": "r", "wing": None},
                  {"n": 5, "hitter": "r", "wing": None, "type": "smash", "ball": [-0.3, "R"]}]
         who.wings([{"shots": shots, "ending": {}}])
-        self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand", None, "forehand"])
+        self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand", None, "backhand"])
 
     def test_a_hit_nobody_heard_is_read_from_the_video(self):
         import numpy as np
