@@ -9,6 +9,7 @@
 //   miss   this shot lost the rally
 import { progressionHits } from './progression.js';
 import { SHOT_KINDS } from './pages.js';
+import { contactOf } from './constants.js';
 
 const NET = 22, WIDTH = 20, LENGTH = 44;
 export const MAP_KINDS = ['serve', 'return', 'third', ...SHOT_KINDS];
@@ -16,22 +17,32 @@ export const hasSpots = (rm) => rm.games.some((g) => g.rallies.some(({ rally }) 
 
 const isKind = (h, kind) => kind === 'all' || (kind === 'serve' ? h.k === 1 : kind === 'return' ? h.k === 2 : kind === 'third' ? h.k === 3 : h.k >= 3 && h.shot?.type === kind);
 
-/** The place of hit h ({ k, e }) in a rally: { mark: 'land' | 'hit', x, y } with x feet from the hitter's left sideline and
- *  y feet past the net, or null when the app has neither spot. */
+/** Whether the shot bounced ('land') or the opponent took it out of the air ('air'); null when the app can't tell. The
+ *  opponent's hit says so first (its volley or bounce, which review can correct), then the landing. */
+function shotFall(s, next, k) {
+  const c = next ? contactOf(next, k + 1) : null;
+  return c === 'volley' ? 'air' : c === 'bounce' || s?.land ? 'land' : null;
+}
+
+/** The place of hit h ({ k, e }) in a rally: { mark: 'land' | 'hit', fall: 'land' | 'air' | null, x, y } with x feet from the hitter's left sideline and
+ *  y feet past the net, or null when the app has neither spot. A volleyed ball never landed, so a landing read for one
+ *  is not used. */
 export function shotPlace(rally, h, foes) {
   const s = rally.shots?.[h.k - 1];
-  const next = h.e ? null : rally.shots?.[h.k];
+  const after = h.e ? null : rally.shots?.[h.k];
+  const next = after && foes.includes(after.hitter) ? after : null;
+  const fall = shotFall(s, next, h.k);
   let mark = 'land';
-  let p = s?.land ? [s.land.x, s.land.y] : null;
-  if (!p && next && foes.includes(next.hitter) && next.spots?.[next.hitter]) { mark = 'hit'; p = next.spots[next.hitter]; }
+  let p = s?.land && fall !== 'air' ? [s.land.x, s.land.y] : null;
+  if (!p && next?.spots?.[next.hitter]) { mark = 'hit'; p = next.spots[next.hitter]; }
   if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
   const far = p[1] > NET;
   const from = s?.spots?.[s.hitter];
   if (from && from[1] > NET === far) return null; // hitter and landing on the same side: one of them was misread
-  return { mark, x: far ? p[0] : WIDTH - p[0], y: far ? p[1] - NET : LENGTH - p[1] - NET };
+  return { mark, fall, x: far ? p[0] : WIDTH - p[0], y: far ? p[1] - NET : LENGTH - p[1] - NET };
 }
 
-/** Every shot of one kind by a player. Returns { counts: {kind: n}, total, dots: [{ x, y, mark, how, rm, entry, shot }],
+/** Every shot of one kind by a player. Returns { counts: {kind: n}, total, dots: [{ x, y, mark, fall, how, rm, entry, shot }],
  *  net (misses that went into the net), unplaced }. keep(rm, gameIndex) limits the games. */
 export function shotMap(replayed, pid, { kind = 'all', keep = null } = {}) {
   const out = { counts: { all: 0, ...Object.fromEntries(MAP_KINDS.map((k) => [k, 0])) }, total: 0, dots: [], net: 0, unplaced: 0 };
