@@ -164,6 +164,15 @@ def _ahead(cam: dict, a) -> float:
     return float(cam["f"] * (u[0][0] / u[0][2] - u[1][0] / u[1][2]) / max(a[2], 1))
 
 
+def unheard(q: dict, va) -> dict:
+    """A hit nobody heard has no saved pose: its players are read from the video, laid out like serve.pose_at_sounds'."""
+    at = {}
+    for slot, p in va.slots_at(q["t"]).items():
+        if p.get("court"):
+            at[slot] = [p["court"]["x"], p["court"]["y"], p["height"]] + [float(v) if p["kp"][j, 2] >= KP_MIN else 0.0 for j in KP for v in p["kp"][j, :2]]
+    return {**q, "pose": [None, None, None, at, None]} if at else q
+
+
 def ball_sides(q: dict, path: dict, t0: float, cam: dict | None = None) -> dict:
     """{slot: [how far the ball is to the right of the player's chest, in player heights, "L"|"R": the hand nearer to it]}
     at a hit. Right is the player's own: the far side faces the camera. cam: flight.camera's, to allow for the view."""
@@ -187,7 +196,8 @@ def ball_sides(q: dict, path: dict, t0: float, cam: dict | None = None) -> dict:
 def wings(rallies: list[dict]) -> None:
     """Forehand or backhand from the side of the body the ball was on, once per match: a player whose left hand is the
     one nearer the ball on most hits is left-handed. Hits without a reading keep the wrist's (vision.wing_of). A serve is
-    a forehand: all 19 John marked were, and the ball in the server's own hand is often misread."""
+    a forehand: all 19 John marked were, and the ball in the server's own hand is often misread. A return that
+    couldn't be read is called one too (16 of 20 were). An overhand can be either, so it keeps its reading."""
     shots = [s for r in rallies for s in r["shots"] + [r["ending"].get("touch")] if s]  # touch: the loser's last, kept aside
     left: dict = {}
     for s in shots:
@@ -198,7 +208,7 @@ def wings(rallies: list[dict]) -> None:
         if b and s["hitter"]:
             lefty = 2 * sum(left[s["hitter"]]) > len(left[s["hitter"]])
             s["wing"] = "forehand" if (-b[0] if lefty else b[0]) > 0 else "backhand"
-        if s.get("n") == 1:
+        if s.get("n") == 1 or s.get("n") == 2 and not s.get("wing") and s["hitter"]:
             s["wing"] = "forehand"
 
 
@@ -220,6 +230,9 @@ def closest(clips: list[dict], pops: list[dict], frames, H, va=None, cam: dict |
             if d:
                 so["ballDist"] = d
                 n += 1
+            if path and not q.get("pose") and hasattr(va, "slots_at"):
+                q = unheard(q, va)  # for the side of the body only
+                q = steady(q, {}, partners) if partners else q
             b = ball_sides(q, path, t0, cam) if path else {}
             if b:
                 so["ballSide"] = b
