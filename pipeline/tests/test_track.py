@@ -307,6 +307,27 @@ class Serves(unittest.TestCase):
         self.assertEqual(serves.place_missed(match, pops, {19.0: 0.6, 21.0: 0.3, 14.0: 0.9}), 1)  # 14.0 is too soon after 13.0
         self.assertEqual(match["games"][0]["rallies"][1]["shots"][0]["t"], 19.0)
 
+    def test_missed_rally_without_a_clear_serve_goes_to_the_best_guess(self):
+        from pipeline import serves
+        made = lambda: {"tStart": 158.21, "shots": [{"t": 158.21}], "note": "made up"}
+        match = {"games": [{"rallies": [  # IMG_4804 2:28, a wide serve
+            {"tStart": 130.31, "shots": [{"t": 131.81}, {"t": 136.4}]}, made(), made(),
+            {"tStart": 158.21, "shots": [{"t": 159.71}]}]}]}
+        pops = [{"t": t} for t in (131.81, 136.4, 143.3, 148.06, 149.51, 158.83, 159.71)]
+        self.assertEqual(serves.place_missed(match, pops, {143.3: 0.011, 148.06: 0.06, 149.51: 0.05, 158.83: 0.07, 159.71: 0.8}), 1)
+        first, second = match["games"][0]["rallies"][1:3]
+        self.assertEqual((first["shots"][0]["t"], first["tStart"], first.get("placed")), (148.06, 146.56, None))
+        self.assertEqual(second["shots"][0]["t"], 158.21)  # nothing left after the first: stays where it was
+
+    def test_second_sound_right_after_the_serve_is_not_the_return(self):
+        from pipeline import serves
+        from pipeline.rallies import RallyParams
+        rp = RallyParams()
+        clips = [self.clip([682.04, 682.29]), self.clip([10.0, 10.2, 10.45, 11.4]), self.clip([20.0, 20.84, 21.9])]
+        out, n = serves.echo_returns(clips, rp)
+        self.assertEqual((n, [[q["t"] for q in c["pops"]] for c in out]), (3, [[682.04], [10.0, 11.4], [20.0, 20.84, 21.9]]))
+        self.assertEqual(out[0]["tEnd"], round(682.04 + rp.tail_sec, 2))
+
     def test_a_point_nobody_played_becomes_a_change_of_sides(self):
         from pipeline import serves
         def match(**more):
