@@ -84,6 +84,36 @@ def test_one_hit_is_not_counted_twice(monkeypatch, sides, ts, says, gone):
     assert sorted(out) == sorted(gone) and left == [t for t in ts if t not in gone]
 
 
+CAM = {"R": np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]]), "tv": np.array([-10.0, 6, 20]), "f": 1000.0, "cx": 960.0, "cy": 540.0}
+NET_PX = (960.0, 540.0 + 1000 * (6 - 1.5) / 42)  # the middle of the net, 1.5 ft up, in CAM's picture
+
+
+@pytest.mark.parametrize("y, z, cost, says, off, gone", [
+    (16.0, 5.0, 3.0, 0.9, 300, True),    # the near player is 16 ft behind the ball: it isn't there yet
+    (16.0, 5.0, 4.5, 0.9, 300, False),   # the same on a path that fits poorly, with a hand there
+    (16.0, 5.0, 4.5, 0.0, 300, True),    # and with no hand there
+    (-6.0, 5.0, 3.0, 0.0, 300, True),    # already 6 ft past them, no hand
+    (-6.0, 5.0, 3.0, 0.9, 300, False),   # a hand got to it
+    (5.0, 3.0, 3.0, 0.0, 300, False),    # right at them
+    (21.0, 1.5, 3.0, 0.9, 0, True),      # on the net, where it stays
+    (21.0, 1.5, 3.0, 0.9, None, True),   # on the net, not seen again
+    (21.0, 1.5, 3.0, 0.9, 300, False),   # on the net's line, but it flies off: a hit
+    (21.0, 5.0, 3.0, 0.9, 0, False)])    # above the net
+def test_a_last_sound_with_the_ball_nowhere_near_the_team(monkeypatch, y, z, cost, says, off, gone):
+    def path(frames, H, sounds, a, b, reach):  # until the sound at 3.06, then `off` pixels from the net (None: not seen)
+        return {k: (NET_PX[0], NET_PX[1] + (off or 0), a + k / 60 < 3.0 or off is not None) for k in range(int((b - a) * 60))}, a
+    monkeypatch.setattr(touch, "ball_path", path)
+    monkeypatch.setattr(touch, "wrists", lambda pops: {})
+    # the path through the sound fits badly: only where the ball was at the sound can tell
+    monkeypatch.setattr(touch, "fit", lambda i, xy, n, cam: {"cost": cost if n < 64 else 9.0, "path": np.array([[10.0, y, z]] * 200)})
+    monkeypatch.setattr(touch, "after", lambda *a: [(3.0, [0.0], 0.5)])
+    monkeypatch.setattr(touch, "chances", lambda model, X: np.array([[says] * 3 for _ in X]))
+    near = 12.0 if y == 21.0 else 0.0
+    pose = [{"A:left": [10.0, near] + [400.0] * 10, "B:left": [10.0, 40.0] + [200.0] * 10}] * 60
+    _, t = touch.flown_by([clip(3)], clip(3)["pops"], ROWS, lambda a, b: [0] * 60, np.eye(3), CAM, pose, {}, None, 0.5)
+    assert t == ([3.06] if gone else [])
+
+
 @pytest.mark.parametrize("cost, seen, says, gone", [
     (0.9, 24, 0.1, True),    # the ball flew on, and no hand was there
     (0.9, 24, 0.6, False),   # a hand was there: a soft touch
@@ -95,7 +125,7 @@ def test_a_last_sound_the_ball_flew_straight_past(monkeypatch, cost, seen, says,
         return {k: (900.0 + k, 400.0, k / 60 < 3.04 - a + seen / 60) for k in range(int((b - a) * 60))}, a
     monkeypatch.setattr(touch, "ball_path", path)
     monkeypatch.setattr(touch, "wrists", lambda pops: {})
-    monkeypatch.setattr(touch, "fit", lambda *a, **k: {"cost": cost})
+    monkeypatch.setattr(touch, "fit", lambda *a, **k: {"cost": cost, "path": np.array([[10.0, 5.0, 3.0]] * 200)})
     monkeypatch.setattr(touch, "after", lambda *a: [(3.0, [0.0], 0.5)])
     monkeypatch.setattr(touch, "chances", lambda model, X: np.array([[says] * 3 for _ in X]))
     c = clip(3)
