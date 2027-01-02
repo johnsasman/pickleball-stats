@@ -386,30 +386,54 @@ def tidy(clips: list[dict], rp) -> tuple[list[dict], int]:
 # Rallies the scoring says the audio missed (Dec 30, John's review of 5: none was where it was shown, which is the
 # start of the next clip; one was a real serve fault 10 s earlier, IMG_4804 2:28). Put each at the sound between the
 # rallies that most looks like a serve, when one does.
+RETURN_AFTER = 0.5    # seconds: a ball can't be back this soon after the serve (the quickest of 240 returns: 0.84)
 PLACE_MIN_P = 0.1     # serve chance needed
 PLACE_AFTER = 2.0     # seconds after the previous rally's last hit
 
 
+def echo_returns(clips: list[dict], rp) -> tuple[list[dict], int]:
+    """Takes out a second "hit" so soon after the serve that it can't be the return (the serve heard twice, a bounce, the
+    ball in the net). A serve left on its own is a fault, or a return nobody heard. Returns (clips, how many)."""
+    out, n = [], 0
+    for c in clips:
+        g = list(c["pops"])
+        while len(g) > 1 and g[1]["t"] - g[0]["t"] < RETURN_AFTER:
+            del g[1]
+        if len(g) < len(c["pops"]):
+            n += len(c["pops"]) - len(g)
+            c = {**c, "pops": g, "tEnd": round(g[-1]["t"] + rp.tail_sec, 2)}
+        out.append(c)
+    return out, n
+
+
 def place_missed(match: dict, pops: list[dict], serve_p: dict) -> int:
-    """Move made-up rallies (those with a "note") to the likeliest serve sound in their gap. Returns how many moved."""
+    """Move made-up rallies (those with a "note") to the likeliest serve sound in their gap. Returns how many moved.
+    Where no sound reaches PLACE_MIN_P the likeliest one is still a better guess than the next rally's start, where no
+    made-up rally has ever been (IMG_4804 2:28, a wide serve, has 0.06), but it isn't "placed": wrong_sides may still
+    find that nobody played the point."""
     if not serve_p:
         return 0
     used = {round(sh["t"], 3) for g in match.get("games", []) for r in g["rallies"] if not r.get("note") for sh in r.get("shots", [])}
     n = 0
     for g in match.get("games", []):
-        prev_t = None
+        prev_t = last = None
         for r in g["rallies"]:
             if not r.get("note"):
                 if r.get("shots"):
-                    prev_t = r["shots"][-1]["t"]
+                    prev_t, last = r["shots"][-1]["t"], None
                 continue
             lo = (prev_t + PLACE_AFTER) if prev_t is not None else 0.0
             hi = r["tStart"] + 1.0
-            cand = [q for q in pops if lo < q["t"] < hi and round(q["t"], 3) not in used and serve_p.get(q["t"], 0.0) >= PLACE_MIN_P]
+            cand = [q for q in pops if lo < q["t"] < hi and round(q["t"], 3) not in used and serve_p.get(q["t"], 0.0) > 0]
+            sure = [q for q in cand if serve_p[q["t"]] >= PLACE_MIN_P]
+            # a guess stays clear of the next serve and after any rally already put in this gap
+            cand = sure or [q for q in cand if q["t"] < hi - 1.0 and (last is None or q["t"] > last + PLACE_AFTER)]
             if not cand:
                 continue
-            q = max(cand, key=lambda q: serve_p.get(q["t"], 0.0))
-            r["shots"][0]["t"], r["placed"] = q["t"], True
+            q = max(cand, key=lambda q: serve_p[q["t"]])
+            r["shots"][0]["t"] = last = q["t"]
+            if sure:
+                r["placed"] = True
             r["tStart"], r["tEnd"] = round(max(0.0, q["t"] - 1.5), 2), round(q["t"] + 1.5, 2)
             used.add(round(q["t"], 3))
             n += 1

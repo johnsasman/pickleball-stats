@@ -506,6 +506,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                                 log(f"Added {len(new)} soft last touches" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in new) if new else ""), logf)
                         except Exception as e:  # keep the last hits as found
                             log(f"  looking for soft last touches failed ({type(e).__name__}: {e}); keeping the last hits as found", logf)
+                        clips, n_e = serves.echo_returns(clips, rp)
+                        if n_e:
+                            log(f"Took out {n_e} sounds too soon after a serve to be the return", logf)
                     except Exception as e:  # keep the rallies as found
                         log(f"  following the ball after the last hit failed ({type(e).__name__}: {e}); keeping the rallies as found", logf)
                     log(f"Rally boundaries from sound plus video: {sum(bool(p.get('cross')) for p in pops)} sounds sent a ball across the net, "
