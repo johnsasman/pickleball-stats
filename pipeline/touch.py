@@ -11,14 +11,15 @@ from __future__ import annotations
 import numpy as np
 
 from . import playing
-from .flight import bounces
+from .flight import bounces, fit
 from .hits import chances, wrists
 from .serve import _load
 from .track import SOUND_LAG, ball_path, scale
 
 AFTER = 3.0        # seconds after the last hit to look at
 SURE = 0.6         # add the touch when the check is this sure
-STILL_ON = -0.1    # and the point looked still on (playing.py) up to at most this long before it
+STILL_ON = 0.1     # and the point still looked on (playing.py) for this long after it: the 5 touches it added later than
+                   # that in the 8 marked games (Jan 1 2027) were the ball going dead, not hits
 NEAR = 0.09        # seconds between a moment and its quiet sound
 LOUD = -9.0        # dB from the usual paddle sound: louder ones count as this loud, so soft and hard hits look alike
 SLOTS = ("A:left", "A:right", "B:left", "B:right")
@@ -26,6 +27,10 @@ TWICE = 1.0        # the same team can't hit again this soon (1 of 179 gaps in J
 UNSEEN = 1.5       # the same, when the ball is at nobody's hand at either sound
 NO_REPLY = 0.15    # below this chance a sound is not the other team's hit
 GONE = -9.0        # an input that can't be read
+ON = 0.4           # flown_by: seconds after the last hit the ball has to fly on
+ON_SEEN = 15       # spots of the ball needed in them (of 24)
+ONE_PATH = 1.0     # one flight through the hit fits this well (flight.fit cost), and a touch there is unlikely (NO_REPLY)
+SAME_PATH = 0.4    # fits this well: nobody hit it, whoever was near
 
 
 def players(pose: list[dict]) -> tuple[np.ndarray, np.ndarray]:
@@ -158,6 +163,40 @@ def one_hit(clips: list[dict], pops: list[dict], sounds: list, frames, H, pose: 
             gone.append(g.pop(k if pa >= pb else k - 1)["t"])
             k = max(1, k - 1)
         out.append({**c, "pops": g} if len(g) < len(c["pops"]) else c)
+    return out, gone
+
+
+def flown_by(clips: list[dict], pops: list[dict], sounds: list, frames, H, cam: dict, pose: list[dict], model: dict, check: dict | None,
+             tail_sec: float, only: list[float] | None = None) -> tuple[list[dict], list[float]]:
+    """Drops a rally's last "hit" when the ball flew straight on through it: a sound from another court or a bounce while
+    the ball was in the air (John on IMG_4792 3:47). One flight then fits the ball from the hit before until ON s after,
+    and no hand was at it. only: look at last hits at these times alone. Returns (clips, the times dropped).
+
+    Jan 1 2027, 8 marked games: of 695 hits in the middle of rallies (nearly all real) this calls 1 stray."""
+    rows = np.array(sorted(r[:4] for r in sounds), float).reshape(-1, 4)
+    body, reach, ts, out, gone = players(pose), wrists(pops), [q["t"] for q in pops], [], []
+    for c in clips:
+        g = c["pops"]
+        if len(g) >= 3 and (only is None or g[-1]["t"] in only):  # a serve and its return: see infer.dead_last
+            a, b = g[-2]["t"], g[-1]["t"]
+            fr = frames(a - 1.5, b + 1.7)
+            path, t0 = ball_path(fr, H, ts, a - 1.2, b + 1.5, reach) if len(fr) >= 20 else ({}, 0)
+            z = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
+            z = [v for v in z if a - 0.03 <= v[0] <= b + ON - SOUND_LAG]
+            if sum(v[0] >= b - 0.03 for v in z) >= ON_SEEN:
+                n = round((b + ON - a) * 60) + 3
+                try:
+                    cost = fit(np.clip([round((v[0] - a + SOUND_LAG) * 60) for v in z], 0, n - 1), [v[1:] for v in z], n, cam)["cost"]
+                except np.linalg.LinAlgError:
+                    cost = np.inf
+                if cost <= ONE_PATH:
+                    ms = [m[1] for m in after({**c, "pops": g[:-1]}, None, pops, rows, frames, H, body, check) if abs(m[0] + SOUND_LAG - b) < 0.13]
+                    if cost <= SAME_PATH or not ms or chances(model, np.array(ms))[:, 0].max() < NO_REPLY:
+                        gone.append(b)
+                        c = {**c, "pops": g[:-1], "tEnd": round(a + tail_sec, 2)}
+                        if len(g) == 3:  # the return went on in play: not one hit back after a serve fault
+                            c["played"] = True
+        out.append(c)
     return out, gone
 
 
