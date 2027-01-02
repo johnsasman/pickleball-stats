@@ -502,10 +502,20 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             if tmodel and players10:
                                 clips, twice = touch.one_hit(clips, pops, every, ball.window, va.H, players10, tmodel)
                                 log(f"Took out {len(twice)} sounds that counted one hit twice" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in twice) if twice else ""), logf)
+                                from . import finish
+                                look = finish.Look(pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model()) if cam else None
+                                if look:
+                                    clips, moved, put, cut = finish.before(clips, look, rp.tail_sec)
+                                    for what, ts in (("Moved {} hits from a stray sound or a bounce", moved), ("Put back {} missing hits before the last", put),
+                                                     ("Took out {} hits after the point was over", cut)):
+                                        log(what.format(len(ts)) + (": " + ", ".join(f"{t - 0.06:.2f}" for t in ts) if ts else ""), logf)
                                 clips, by = touch.flown_by(clips, pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model(), rp.tail_sec) if cam else (clips, [])
                                 clips, new = touch.add_last(clips, pops, every, ball.window, va.H, players10, tmodel, playing.load_model(), rp.tail_sec, gone + by)
                                 clips, by2 = touch.flown_by(clips, pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model(), rp.tail_sec, new) if cam else (clips, [])
                                 new = [t for t in new if t not in by2]
+                                if look:
+                                    clips, new, cut2 = finish.last(clips, look, rp.tail_sec, gone + by + by2, new)
+                                    by += cut2
                                 log(f"Dropped {len(by)} last sounds the ball flew straight past" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in by) if by else ""), logf)
                                 log(f"Added {len(new)} soft last touches" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in new) if new else ""), logf)
                         except Exception as e:  # keep the last hits as found

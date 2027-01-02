@@ -17,7 +17,8 @@ from .serve import _load
 from .track import SOUND_LAG, ball_path, scale
 
 AFTER = 3.0        # seconds after the last hit to look at
-SURE = 0.6         # add the touch when the check is this sure
+SURE, UNHEARD = 0.6, 0.7  # add the touch when the check is this sure; surer where no sound is as sharp as SHARP (rise, dB)
+SHARP = 8.0
 STILL_ON = 0.1     # and the point still looked on (playing.py) for this long after it: the 5 touches it added later than
                    # that in the 8 marked games (Jan 1 2027) were the ball going dead, not hits
 NEAR = 0.09        # seconds between a moment and its quiet sound
@@ -208,7 +209,7 @@ def flown_by(clips: list[dict], pops: list[dict], sounds: list, frames, H, cam: 
     body, reach, ts, out, gone = players(pose), wrists(pops), [q["t"] for q in pops], [], []
     for c in clips:
         g = c["pops"]
-        if len(g) >= 3 and (only is None or g[-1]["t"] in only):  # a serve and its return: see infer.dead_last
+        if len(g) >= 3 and not c.get("sure") and (only is None or g[-1]["t"] in only):  # a serve and its return: see infer.dead_last
             a, b, side = g[-2]["t"], g[-1]["t"], g[-1].get("side")
             fr = frames(a - 1.5, b + 1.7)
             path, t0 = ball_path(fr, H, ts, a - 1.2, b + 1.5, reach) if len(fr) >= 20 else ({}, 0)
@@ -266,11 +267,12 @@ def add_last(clips: list[dict], pops: list[dict], sounds: list, frames, H, pose:
     body, out, new = players(pose), [], []
     for c, d in zip(clips, clips[1:] + [None]):
         g = c["pops"]
-        if len(g) >= 2 and g[-1].get("side"):  # a serve on its own is a fault
+        if len(g) >= 2 and g[-1].get("side") and not c.get("over"):  # a serve on its own is a fault; over: see finish.py
             ms = [m for m in after(c, d, pops, rows, frames, H, body, check) if m[2] >= STILL_ON
                   and all(abs(m[0] + SOUND_LAG - s) > 0.15 for s in skip)]
             p = chances(model, np.array([m[1] for m in ms]))[:, 0] if ms else np.zeros(1)
-            if p.max() > SURE:
+            heard = [bool(len(rows)) and rows[np.abs(rows[:, 0] - m[0] - SOUND_LAG) < 0.1, 2].max(initial=-1) >= SHARP for m in ms]
+            if p.max() > (SURE if heard and heard[int(p.argmax())] else UNHEARD):
                 t = round(ms[int(p.argmax())][0] + SOUND_LAG, 3)
                 new.append(t)
                 c = {**c, "pops": g + [{"t": t, "db": -60.0, "rise": 0.0, "silent": True, "side": "B" if g[-1]["side"] == "A" else "A"}],
