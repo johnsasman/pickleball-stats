@@ -109,16 +109,27 @@ def load_model() -> dict | None:
     return _load("ending_check.json")
 
 
-def decide(rally: dict, after: list | None, by_winner: bool, model: dict | None) -> bool:
+def load_reach_model() -> dict | None:
+    """The same check with reach.NAMES added to its inputs: how hard the last ball was to reach."""
+    return _load("ending_reach_check.json")
+
+
+def decide(rally: dict, after: list | None, by_winner: bool, model: dict | None, reach: dict | None = None,
+           reach_model: dict | None = None) -> bool:
     """Correct how the rally ended (in place), when the ball says otherwise; True when changed. Never who won it, so the
     last good shot stays. by_winner: the last recorded hit is by the team that won.
+    reach: what reach.read saved for the team that hit last; with it (and its model) the reach check decides.
     To an error: the loser's last touch was not recorded, so the player who missed is left open for the review.
     To a winner: the loser got a paddle on a great shot; the touch is kept aside on the ending, as in the review screen."""
     e, shots, n = rally["ending"], rally["shots"], rally["lastGoodShot"]
     if not model or not after or len(shots) < 2 or (e["type"], n) not in (("winner", len(shots)), ("error", len(shots) - 1)):
         return False
     rows = after if isinstance(after[0], list) else [after]  # one reading: saved before the shifts
-    winner = chances(model, np.array([inputs(r, [s["t"] for s in shots], by_winner) for r in rows]))[:, 0].mean() > 0.5
+    rows = [inputs(r, [s["t"] for s in shots], by_winner) for r in rows]
+    hard = (reach or {}).get("won" if by_winner else "lost")
+    if hard and reach_model:
+        model, rows = reach_model, [[*r, *hard] for r in rows]
+    winner = chances(model, np.array(rows))[:, 0].mean() > 0.5
     if winner == (e["type"] == "winner"):
         return False
     if winner:

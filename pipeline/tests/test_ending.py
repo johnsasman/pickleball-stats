@@ -114,3 +114,15 @@ def test_a_ball_that_drops_over_the_net_landed_in():
     assert not drop(26.0)               # stopped by the net
     assert not drop(-4.0)               # long
     assert not drop(12.0, seen=False)   # the path was mostly guessed
+
+
+def test_how_hard_the_ball_was_to_reach_decides_when_it_was_read():
+    import numpy as np
+    from pipeline import reach
+    hard, easy = [1.0] * len(reach.NAMES), [0.0] * len(reach.NAMES)
+    k = len(ending.inputs(AFTER, [0.0, 1.0], False)) + 1  # one of the reach inputs
+    both = {"trees": [[[k, 0.5, 1, 2, 0], [-1, 0, 0, 0, 0.0], [-1, 0, 0, 0, 1.0]]]}
+    assert ending.decide(rally("error"), AFTER, False, says(False), {"lost": hard, "won": easy}, both)
+    assert not ending.decide(rally("error"), AFTER, False, says(False), {"lost": easy, "won": hard}, both)
+    assert not ending.decide(rally("error"), AFTER, False, says(False), {"lost": hard, "won": hard}, None)  # no reach model
+    assert ending.decide(rally("error"), AFTER, False, says(True), None, both)  # not read: the ball after the hit decides
