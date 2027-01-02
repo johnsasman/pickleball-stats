@@ -613,8 +613,8 @@ function showBounce(b) {
 const MAP_LABEL = { all: 'All shots', serve: 'Serves', return: 'Returns', third: '3rd shots', drive: 'Drives', drop: 'Drops', kdrive: 'Kitchen drives', kdrop: 'Kitchen drops', dink: 'Dinks', speedup: 'Speed-ups', counter: 'Counters', lob: 'Lobs', smash: 'Overhands', reset: 'Resets' };
 const MAP_HOW = [['back', 'Returned'], ['won', 'Not returned'], ['miss', 'Missed']];
 const MAP_HOW_TIP = { back: 'The opponent got it back in play', won: 'A winner, or the opponent missed it', miss: 'This shot was the error that lost the rally' };
-const MAP_FALL = [['land', 'Landed'], ['air', 'Hit in the air']];
-ui.smap = { kind: 'all', fall: '', how: '', game: '', pid: null, sel: null };
+const MAP_MARK = [['land', 'Landed'], ['hit', 'Opponent hit it']];
+ui.smap = { kind: 'all', mark: '', how: '', game: '', pid: null, sel: null };
 const mapKey = (q) => `${q.rm.match.id}|${q.entry.derived.gameIndex}|${q.entry.derived.rallyIndex}|${q.shot}`;
 function mapMark(q, r, attrs, inner = '') {
   const S = 20; const x = (q.x + 4) * S; const y = (30 - Math.min(q.y, 29.6)) * S;
@@ -628,9 +628,9 @@ function shotMapBox(pid, rms, keep, pick) {
   const kind = F.kind !== 'all' && !S.counts[F.kind] ? 'all' : F.kind; // none of that type in these games
   if (kind !== F.kind) S = shotMap(rms, pid, { kind, keep });
   const old = rms.filter((rm) => !hasSpots(rm)).length;
-  const fits = (q, fall, how) => (!fall || q.fall === fall) && (!how || q.how === how);
-  const shown = S.dots.filter((q) => fits(q, F.fall, F.how));
-  const filtered = !!(F.fall || F.how);
+  const fits = (q, mark, how) => (!mark || q.mark === mark) && (!how || q.how === how);
+  const shown = S.dots.filter((q) => fits(q, F.mark, F.how));
+  const filtered = !!(F.mark || F.how);
   const dots = shown.map((q) => ({ ...q, x: Math.max(-3.6, Math.min(23.6, q.x)) }));
   const K = 20; const X = (ft) => (ft + 4) * K; const Y = (ft) => (30 - ft) * K;
   const line = (x1, y1, x2, y2, c = 'ln') => `<line class="${c}" x1="${X(x1)}" y1="${Y(y1)}" x2="${X(x2)}" y2="${Y(y2)}"/>`;
@@ -647,7 +647,7 @@ function shotMapBox(pid, rms, keep, pick) {
   const open = F.sel && !ui.drill && !ui.search ? ( // one video panel at a time
     F.sel === 'all' ? shown : shown.filter((q) => mapKey(q) === F.sel)) : [];
   const key = (cls, mark, label, tip = '') => `<span title="${esc(tip)}"><svg width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true">${mark === 'hit' ? '<path d="M0 -8l8 8l-8 8l-8 -8z"' : '<circle r="6.5"'} class="mk ${cls}"/></svg>${label}</span>`;
-  const unsure = S.dots.filter((q) => !q.fall && fits(q, '', F.how)).length;
+  const unsure = shown.filter((q) => !q.fall).length; const bounced = shown.filter((q) => q.mark === 'hit' && q.fall === 'land').length;
   const body = !S.dots.length
     ? `<p class="empty">${!S.total ? 'No shots in these games.' : old === rms.length ? 'These games were processed before the app saved where shots land. Use Process again on the match page to get them on the map.' : `None of these ${S.total} shots could be placed on the court.`}</p>`
     : !shown.length ? '<p class="empty">No shots on the map fit these filters.</p>'
@@ -656,15 +656,14 @@ function shotMapBox(pid, rms, keep, pick) {
       <div class="smap-k">${MAP_HOW.map(([h, l]) => key(h, 'land', l, MAP_HOW_TIP[h])).join('')}</div>
       ${table(['Where', N('#'), ...MAP_HOW.map(([, l]) => N(l))], rows)}
       ${filtered ? `<p>Showing ${shown.length} of the ${S.dots.length} shots on the map.</p>` : ''}
-      ${F.fall === 'land' && shown.some((q) => q.mark === 'hit') ? '<p class="dim">Diamonds here are balls that bounced, but the app did not see where, so they sit where the opponent hit them.</p>' : ''}
-      ${F.fall && unsure ? `<p class="dim">${unsure} more ${unsure === 1 ? 'shot is' : 'shots are'} hidden because the app couldn't tell if the ball bounced first.</p>` : ''}
+      ${F.mark === 'hit' && (bounced || unsure) ? `<p class="dim">The opponent took ${shown.length - bounced - unsure} of these out of the air.${bounced ? ` ${bounced} bounced first, but the app didn't see where.` : ''}${unsure ? ` For ${unsure}, it couldn't tell.` : ''}</p>` : ''}
       <p class="dim">${S.dots.length} of ${S.total} shots are on the map.${left ? ` Left off: ${left}.` : ''}${old ? ` ${old} of these ${rms.length} matches were processed before the app saved spots and need Process again.` : ''}</p>
       <p class="dim">Every shot travels up the picture, so left and right are the hitter's. Landing spots are usually good to about a foot. Opponent spots are where their feet were, so the ball can be a step or so away. Read it for patterns, not for line calls.</p>
       <p><button class="jump" data-smk="all">▶ Watch ${shown.length === 1 ? 'it' : `all ${shown.length}`}</button></p></div></div>`;
   const pickOne = (key, label, all, opts, n1) => `<label>${label}<select data-sm="${key}"><option value="">${all} (${n1('')})</option>${opts.map(([v, l]) => `<option value="${v}"${F[key] === v ? ' selected' : ''}>${l} (${n1(v)})</option>`).join('')}</select></label>`;
-  const num = (fall, how) => S.dots.filter((q) => fits(q, fall, how)).length;
+  const num = (mark, how) => S.dots.filter((q) => fits(q, mark, how)).length;
   const kinds = ['all', ...MAP_KINDS].filter((k) => k === 'all' || S.counts[k]);
-  return `<div class="filters">${pick}<label>Hit type<select data-sm="kind">${kinds.map((k) => `<option value="${k}"${k === kind ? ' selected' : ''}>${MAP_LABEL[k]} (${S.counts[k]})</option>`).join('')}</select></label>${S.dots.length ? pickOne('fall', 'Landed or in the air', 'Both', MAP_FALL, (v) => num(v, F.how)) + pickOne('how', 'Returned or not', 'All', MAP_HOW, (v) => num(F.fall, v)) : ''}</div>
+  return `<div class="filters">${pick}<label>Hit type<select data-sm="kind">${kinds.map((k) => `<option value="${k}"${k === kind ? ' selected' : ''}>${MAP_LABEL[k]} (${S.counts[k]})</option>`).join('')}</select></label>${S.dots.length ? pickOne('mark', 'Landed or opponent hit it', 'Both', MAP_MARK, (v) => num(v, F.how)) + pickOne('how', 'Returned or not', 'All', MAP_HOW, (v) => num(F.mark, v)) : ''}</div>
     ${body}${open.length ? `<section class="drill" data-panel="map"><div class="drill-h"><h2>${F.sel === 'all' ? MAP_LABEL[kind] : 'Shot'} · ${nm(pid)} <span class="dim">(${open.length})</span></h2><span class="drill-b">${open.length > 1 ? playAllBtn() : ''}<button class="mini" data-smk="">Close</button></span></div>${playsBody(open, F.cur).html}</section>` : ''}`;
 }
 function openMapShot(k) {

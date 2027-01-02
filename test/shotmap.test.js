@@ -61,3 +61,9 @@ test('landed or hit in the air comes from how the opponent took it', () => {
   delete r.shots[0].land; r.shots[1].spots.P3 = [5, 43]; // a return is always hit after the bounce
   assert.equal(shotPlace(r, { k: 1 }, teams.B).fall, 'land');
 });
+
+test('a winner the opponent got a paddle on is placed where they touched it', () => {
+  const r = rally({ shots: rally().shots.slice(0, 3) });
+  r.ending = { type: 'winner', player: 'P1', forced: true, touch: { hitter: 'P3', contact: 'volley', spots: { P3: [6, 30] } } };
+  assert.deepEqual(shotPlace(r, { k: 3 }, teams.B), { mark: 'hit', fall: 'air', x: 6, y: 8 });
+});

@@ -1,7 +1,7 @@
 // Shot map: where one player's shots ended up, all turned to travel the same way (up the picture, net at the bottom).
 //
 // A shot's place is where the ball first came down (shot.land, from pipeline/landing.py) or, when it never came down or
-// the bounce wasn't found, where the opponent who hit it next stood (that shot's spots). Both are court feet as the
+// the bounce wasn't found, where the opponent who hit it next stood (that shot's spots), even if they missed it. Both are court feet as the
 // camera sees them: x 0 to 20 from the left, y 0 to 44 from the near baseline.
 // How it came out, from the hitter's side:
 //   back   the opponent returned it successfully
@@ -29,7 +29,7 @@ function shotFall(s, next, k) {
  *  is not used. */
 export function shotPlace(rally, h, foes) {
   const s = rally.shots?.[h.k - 1];
-  const after = h.e ? null : rally.shots?.[h.k];
+  const after = h.e ? null : rally.shots?.[h.k] ?? (h.k === rally.lastGoodShot ? rally.ending?.touch : null); // a touch that missed counts
   const next = after && foes.includes(after.hitter) ? after : null;
   const fall = shotFall(s, next, h.k);
   let mark = 'land';
