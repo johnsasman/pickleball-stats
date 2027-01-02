@@ -18,17 +18,17 @@ def run(monkeypatch, c, found, says, skip=()):
 
 
 def test_adds_the_likeliest_touch_for_the_other_team(monkeypatch):
-    out, new = run(monkeypatch, clip(), [(2.7, [0.0], 0.4), (3.0, [1.0], 0.1)], [0.65, 0.9])
+    out, new = run(monkeypatch, clip(), [(2.7, [0.0], 0.4), (3.0, [1.0], 0.3)], [0.65, 0.9])
     assert new == [3.06]
     last = out[0]["pops"][-1]
     assert last["side"] == "A" and last["silent"] and out[0]["tEnd"] == 3.56 and len(out[0]["pops"]) == 3
 
 
 @pytest.mark.parametrize("c, found, says, skip", [
-    (clip(), [(3.0, [0.0], 0.1)], [0.5], ()),          # not sure enough
-    (clip(), [(3.0, [0.0], -0.4)], [0.9], ()),         # the point was already over
-    (clip(), [(3.0, [0.0], 0.1)], [0.9], (3.06,)),     # that sound was already found to be a stray
-    (clip(1), [(3.0, [0.0], 0.1)], [0.9], ()),         # a serve on its own
+    (clip(), [(3.0, [0.0], 0.3)], [0.5], ()),          # not sure enough
+    (clip(), [(3.0, [0.0], 0.05)], [0.9], ()),         # the point was just about over
+    (clip(), [(3.0, [0.0], 0.3)], [0.9], (3.06,)),     # that sound was already found to be a stray
+    (clip(1), [(3.0, [0.0], 0.3)], [0.9], ()),         # a serve on its own
     (clip(), [], [], ())])                             # the ball was not followed
 def test_left_alone(monkeypatch, c, found, says, skip):
     out, new = run(monkeypatch, c, found, says, skip)
@@ -82,3 +82,26 @@ def twice(monkeypatch, sides, ts, says):
 def test_one_hit_is_not_counted_twice(monkeypatch, sides, ts, says, gone):
     left, out = twice(monkeypatch, sides, ts, says)
     assert sorted(out) == sorted(gone) and left == [t for t in ts if t not in gone]
+
+
+@pytest.mark.parametrize("cost, seen, says, gone", [
+    (0.9, 24, 0.1, True),    # the ball flew on, and no hand was there
+    (0.9, 24, 0.6, False),   # a hand was there: a soft touch
+    (0.3, 24, 0.6, True),    # the very same path: nobody hit it
+    (3.0, 24, 0.0, False),   # the ball changed its path
+    (0.3, 10, 0.0, False)])  # the ball was hardly seen after the sound
+def test_a_last_sound_the_ball_flew_straight_past(monkeypatch, cost, seen, says, gone):
+    def path(frames, H, sounds, a, b, reach):  # from before the hit at 2.06 until `seen` frames after the sound at 3.06
+        return {k: (900.0 + k, 400.0, k / 60 < 3.04 - a + seen / 60) for k in range(int((b - a) * 60))}, a
+    monkeypatch.setattr(touch, "ball_path", path)
+    monkeypatch.setattr(touch, "wrists", lambda pops: {})
+    monkeypatch.setattr(touch, "fit", lambda *a, **k: {"cost": cost})
+    monkeypatch.setattr(touch, "after", lambda *a: [(3.0, [0.0], 0.5)])
+    monkeypatch.setattr(touch, "chances", lambda model, X: np.array([[says] * 3 for _ in X]))
+    c = clip(3)
+    args = (c["pops"], ROWS, lambda a, b: [0] * 60, np.eye(3), {}, [], {}, None, 0.5)
+    out, t = touch.flown_by([c], *args)
+    assert t == ([3.06] if gone else []) and len(out[0]["pops"]) == (2 if gone else 3)
+    assert bool(out[0].get("played")) == gone and (not gone or out[0]["tEnd"] == 2.56)
+    assert touch.flown_by([c], *args, only=[9.0])[1] == []      # not one of the hits to look at
+    assert touch.flown_by([clip(2)], *args)[1] == []            # a serve and its return

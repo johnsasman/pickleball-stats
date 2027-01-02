@@ -190,9 +190,10 @@ def short_serve(rally: dict, servers_won: bool, p: InferParams) -> bool:
 def dead_last(rally: dict, obs: dict, by_winner: bool) -> bool:
     """Drops a last hit by the team that won when the ball was already dead (flight.already_dead), in place: the point had
     ended with the other team's shot before it. When that shot was the serve, it was a fault: in the 8 marked games no
-    return won the point by itself, and all 5 rallies that read so were serve faults."""
+    return won the point by itself, and all 5 rallies that read so were serve faults. Except when a sound after the
+    return turned out to be nothing (touch.flown_by, "played"): IMG_4791 0:58, a return winner."""
     shots = rally["shots"]
-    if not by_winner or len(shots) < 2 or not (obs.get("dead") or len(shots) == 2):
+    if not by_winner or len(shots) < 2 or not (obs.get("dead") or len(shots) == 2 and not obs.get("played")):
         return False
     shots.pop()
     rally.update(lastGoodShot=len(shots) - 1, ending={"type": "serve_fault" if len(shots) == 1 else "error", "player": shots[-1]["hitter"],

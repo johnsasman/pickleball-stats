@@ -84,3 +84,5 @@ def test_a_hit_by_the_winners_after_the_ball_was_out_does_not_count():
 def test_a_return_that_won_the_point_was_hit_after_a_serve_fault():
     r = rally([0.0, 1.5], "AB", "receivers")
     assert team(r) == "A" and (r["lastGoodShot"], r["ending"]["type"], r["ending"]["player"]) == (0, "serve_fault", "a1")
+    r = rally([0.0, 1.5], "AB", "receivers", played=True)  # a third sound was heard, and the ball flew past it: played on
+    assert team(r) == "AB" and r["ending"]["type"] != "serve_fault"
