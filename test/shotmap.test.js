@@ -11,9 +11,9 @@ const rally = (over = {}) => ({ shots: [
 
 test('every shot is turned to travel up the picture', () => {
   const r = rally();
-  assert.deepEqual(shotPlace(r, { k: 1 }, teams.B), { mark: 'land', x: 4, y: 18 });
-  assert.deepEqual(shotPlace(r, { k: 2 }, teams.A), { mark: 'land', x: 16, y: 19 }); // hit from the far end
-  assert.deepEqual(shotPlace(r, { k: 3 }, teams.B), { mark: 'hit', x: 6, y: 8 }); // no bounce: where the opponent stood
+  assert.deepEqual(shotPlace(r, { k: 1 }, teams.B), { mark: 'land', fall: 'land', x: 4, y: 18 });
+  assert.deepEqual(shotPlace(r, { k: 2 }, teams.A), { mark: 'land', fall: 'land', x: 16, y: 19 }); // hit from the far end
+  assert.deepEqual(shotPlace(r, { k: 3 }, teams.B), { mark: 'hit', fall: null, x: 6, y: 8 }); // no bounce: where the opponent stood
   assert.equal(shotPlace(r, { k: 4, e: true }, teams.A), null);
 });
 
@@ -48,4 +48,22 @@ test('counts match the Stats pages, and every shot is either on the map or count
 test('merging a duplicate player keeps their spots', () => {
   const m = applyMerges({ shots: [{ hitter: 'P9', spots: { P9: [1, 2] } }] }, new Map([['P9', 'P1']]));
   assert.deepEqual(m.shots[0], { hitter: 'P1', spots: { P1: [1, 2] } });
+});
+
+test('landed or hit in the air comes from how the opponent took it', () => {
+  const r = rally();
+  r.shots[3].contact = 'volley';
+  assert.equal(shotPlace(r, { k: 3 }, teams.B).fall, 'air');
+  r.shots[2].land = { x: 6, y: 27 }; // a volleyed ball never landed: the opponent's spot, not the landing
+  assert.deepEqual(shotPlace(r, { k: 3 }, teams.B), { mark: 'hit', fall: 'air', x: 6, y: 8 });
+  delete r.shots[2].land; r.shots[3].contact = 'bounce'; // it bounced somewhere the app didn't see
+  assert.deepEqual(shotPlace(r, { k: 3 }, teams.B), { mark: 'hit', fall: 'land', x: 6, y: 8 });
+  delete r.shots[0].land; r.shots[1].spots.P3 = [5, 43]; // a return is always hit after the bounce
+  assert.equal(shotPlace(r, { k: 1 }, teams.B).fall, 'land');
+});
+
+test('a winner the opponent got a paddle on is placed where they touched it', () => {
+  const r = rally({ shots: rally().shots.slice(0, 3) });
+  r.ending = { type: 'winner', player: 'P1', forced: true, touch: { hitter: 'P3', contact: 'volley', spots: { P3: [6, 30] } } };
+  assert.deepEqual(shotPlace(r, { k: 3 }, teams.B), { mark: 'hit', fall: 'air', x: 6, y: 8 });
 });
