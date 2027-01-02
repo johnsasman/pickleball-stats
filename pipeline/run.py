@@ -502,9 +502,9 @@ def process(setup: dict, video: str, root: str, args, analyzer_factory=None) -> 
                             if tmodel and players10:
                                 clips, twice = touch.one_hit(clips, pops, every, ball.window, va.H, players10, tmodel)
                                 log(f"Took out {len(twice)} sounds that counted one hit twice" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in twice) if twice else ""), logf)
-                                clips, by = touch.flown_by(clips, pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model(), rp.tail_sec)
+                                clips, by = touch.flown_by(clips, pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model(), rp.tail_sec) if cam else (clips, [])
                                 clips, new = touch.add_last(clips, pops, every, ball.window, va.H, players10, tmodel, playing.load_model(), rp.tail_sec, gone + by)
-                                clips, by2 = touch.flown_by(clips, pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model(), rp.tail_sec, new)
+                                clips, by2 = touch.flown_by(clips, pops, every, ball.window, va.H, cam, players10, tmodel, playing.load_model(), rp.tail_sec, new) if cam else (clips, [])
                                 new = [t for t in new if t not in by2]
                                 log(f"Dropped {len(by)} last sounds the ball flew straight past" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in by) if by else ""), logf)
                                 log(f"Added {len(new)} soft last touches" + (": " + ", ".join(f"{t - 0.06:.2f}" for t in new) if new else ""), logf)
