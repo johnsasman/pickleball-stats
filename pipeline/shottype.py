@@ -53,6 +53,9 @@ LOB_TOP, LOB_MAX, LOB_DEEP = 10.0, 18.0, 7.0  # a lob: feet up, mph at most, and
 CLIMB, CLIMB_MIN, CLIMB_TOP = 0.37, 7, 11.0  # a ball lost on its way up: seconds read, spots needed, feet up that make a lob
 OVER_FAST, OVER_RISE, OVER_HEAD = 36.0, 3.0, -0.1  # an overhand: this fast (mph), hit no more upward than this (degrees),
                     # and the wrist about as high as the nose or higher (player heights; the paddle is above the wrist)
+REACH_FAST, REACH_HEAD = 28.0, 0.1  # with the wrist clearly above the head, this fast is enough for an overhand
+UP_HIGH = -0.05     # the wrist this high at a hit whose incoming ball couldn't be read: it came down out of the air, a volley
+AIR_GAP, AIR_NEAR = 1.05, 6.5  # else a volley when it came back within this many seconds to a player this near the kitchen (feet)
 BAD_FIT, BAD_LAST = 3.0, 6.0  # a flight that fits worse than this (cost per frame) is not used; the last ball of a rally
                     # often hits the net or bounces twice, which no clean flight fits, so it gets more room
 LAST = 1.0          # seconds of ball read after a rally's last hit
@@ -200,7 +203,7 @@ def _name(shots, k, before, teams) -> str | None:
         mph = (me + there + 2 * KITCHEN) / (nxt["t"] - s["t"]) * FT_S
     if f.get("top", 0) >= LOB_TOP and mph <= LOB_MAX and deep >= LOB_DEEP:
         return "lob"
-    if k > 2 and f.get("overHead", -1) > OVER_HEAD and mph >= OVER_FAST and f.get("rise", 90) <= OVER_RISE:
+    if k > 2 and _overhand(f, mph):
         return "smash"
     near = me <= NEAR
     slow = mph < (FAST_NEAR if near else FAST_BACK) if deep is None else _slow(mph, deep, f["rise"], near) or _taken_soft(f, nxt)
@@ -211,6 +214,25 @@ def _name(shots, k, before, teams) -> str | None:
     if not slow:
         return "counter" if before in ("speedup", "counter") else "speedup"
     return "reset" if before in FAST_TYPES else "dink"
+
+
+def _overhand(f, mph) -> bool:
+    up = f.get("overHead", -1)
+    return up > OVER_HEAD and mph >= OVER_FAST and f.get("rise", 90) <= OVER_RISE or up > REACH_HEAD and mph >= REACH_FAST and f.get("rise", 90) <= OVER_RISE + 2
+
+
+def contact(shots: list[dict], k: int) -> str | None:
+    """"bounce" or "volley" for shot k, from the 4th on (the return and the 3rd shot always bounce). The flight from the
+    hit before tells. Where it couldn't be read, mostly after a lob, the hitter's raised arm, the time and the place give
+    the likelier one (right on 5 of 5 and 123 of 146 of the hits John marked)."""
+    if k < 3:
+        return None
+    bounced = (shots[k - 1].get("flight") or {}).get("bounced")
+    if bounced is None:
+        me = behind((shots[k].get("spots") or {}).get(shots[k]["hitter"]))
+        bounced = not ((shots[k].get("flight") or {}).get("overHead", -1) > UP_HIGH
+                       or me is not None and me < AIR_NEAR and shots[k]["t"] - shots[k - 1]["t"] < AIR_GAP)
+    return "bounce" if bounced else "volley"
 
 
 def _slow(mph, deep, rise, near) -> bool:

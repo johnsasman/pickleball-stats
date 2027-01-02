@@ -126,6 +126,23 @@ class Wing(unittest.TestCase):
         who.wings([{"shots": shots, "ending": {}}])
         self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand"])
 
+    def test_overhands_and_unread_returns_are_forehands(self):
+        shots = [{"n": 2, "hitter": "r", "wing": None}, {"n": 2, "hitter": "r", "wing": "backhand"}, {"n": 3, "hitter": "r", "wing": None},
+                 {"n": 5, "hitter": "r", "wing": None, "type": "smash", "ball": [-0.3, "R"]}]
+        who.wings([{"shots": shots, "ending": {}}])
+        self.assertEqual([x["wing"] for x in shots], ["forehand", "backhand", None, "forehand"])
+
+    def test_a_hit_nobody_heard_is_read_from_the_video(self):
+        import numpy as np
+        a, kp = body(470, "R"), np.zeros((17, 3))
+        for n, j in enumerate(who.KP):
+            kp[j] = [*a[3 + 2 * n:5 + 2 * n], 0.9 if any(a[3 + 2 * n:5 + 2 * n]) else 0]
+        va = mock.Mock(slots_at=lambda t: {"A:left": {"kp": kp, "height": a[2], "court": {"x": a[0], "y": a[1]}}})
+        q = {"t": 1.0}
+        self.assertEqual(who.ball_sides(who.unheard(q, va), self.PATH, 0.0), {"A:left": self.side("A:left", 470)})
+        self.assertNotIn("pose", q)
+        self.assertEqual(who.unheard(q, mock.Mock(slots_at=lambda t: {})), q)
+
     def test_no_reading_without_ball_or_shoulders(self):
         self.assertEqual(who.ball_sides({"t": 9.0, "pose": [None, None, {"A:left": body(470, "R")}, None, None]}, self.PATH, 0.0), {})
         self.assertEqual(who.ball_sides({"t": 1.0, "pose": [None, None, {"A:left": player(500, 300)}, None, None]}, self.PATH, 0.0), {})
