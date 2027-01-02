@@ -106,3 +106,20 @@ test('a winner followed by one missed touch saves, as in IMG_4792 rally 14', () 
   x.shots.push(S('b1', 9)); // a second one can't be a touch
   assert.equal(endingProblem(x, m, d), 'after');
 });
+
+test('a corrected winner brings the set-up error the video showed, and never another shot\'s', () => {
+  const m = match('b1'); const { derived: d } = at(m);
+  const x = { shots: [S('b1', 1), S('a1', 2), { ...S('b2', 3), handed: true }, S('a2', 4)], lastGoodShot: 3, ending: { type: 'error', player: 'a2', missLocation: 'net' } };
+  pickEnding(x, 'winner', m, 0, 0, d);
+  assert.equal(x.ending.setupError, true);
+  delete x.ending.setupError; // John says no
+  pickEnding(x, 'winner', m, 0, 0, d);
+  assert.equal(x.ending.setupError, undefined);
+  x.ending.setupError = true;
+  pickLastGoodShot(x, 4, m, d);
+  assert.equal(x.ending.setupError, undefined);
+  pickLastGoodShot(x, 3, m, d);
+  assert.equal(x.ending.setupError, true);
+  pickEnding(x, 'error', m, 0, 0, d);
+  assert.equal(x.ending.setupError, undefined);
+});

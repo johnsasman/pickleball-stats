@@ -20,6 +20,7 @@ from .ending import decide, load_model, load_reach_model, place_miss
 from .court import NET_Y
 from .identity import apply_mapping
 from . import shottype
+from .setup_error import is_setup
 from .scoring import State, apply, other, snapshot, start_record, start_state
 
 KITCHEN = 7.0  # feet from the net to the kitchen line
@@ -644,6 +645,7 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
             shots[-1]["mph"] = so["mph"]  # estimated, off the paddle (speed.py)
         if (so or {}).get("land"):
             shots[-1]["land"] = so["land"]  # where it came down, for "Review close calls" (landing.py)
+        flew[-1]["shot"] = shots[-1]
         b = ((so or {}).get("ballSide") or {}).get(h)
         if b:
             shots[-1]["ball"] = b  # for who.wings, which takes it out again
@@ -691,6 +693,12 @@ def build_rally(clip, snap, winner, teams, p: InferParams, next_check: float, de
     for sh, so in zip(shots, sobs):  # it touched the net's tape and made it over: played on, won the point or went out
         if so.get("tape") and winner != "replay" and (sh["n"] < n or n <= rally["lastGoodShot"] or out):
             sh["netCord"] = True
+    for k in range(2, n):  # a hit that was handed to its hitter; the app needs every one in case the ending is corrected
+        if is_setup(flew[k - 1], flew[k]):
+            flew[k]["shot"]["handed"] = True
+    lgs = rally["lastGoodShot"]
+    if rally["ending"]["type"] == "winner" and lgs >= 3 and shots[lgs - 1].get("handed"):
+        rally["ending"]["setupError"] = True
     return rally
 
 
