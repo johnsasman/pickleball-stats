@@ -27,6 +27,13 @@ export function syncEnding(x, m, d) {
   else if (e.player && !m.teams[creditTeam(x, d)].includes(e.player)) e.player = null;
 }
 
+/** Whether the winner came off a set-up error, as the video showed it (shot.handed). For when the winner changes. */
+function readSetup(x) {
+  if (!x.ending) return;
+  if (x.ending.type === 'winner' && x.shots[x.lastGoodShot - 1]?.handed) x.ending.setupError = true;
+  else delete x.ending.setupError;
+}
+
 /** What still contradicts itself: null, or
  *  'pick'     no ending picked
  *  'turns'    a hit is marked as a player whose team can't hit that shot: one is missing or counted twice
@@ -52,6 +59,7 @@ export function endingProblem(x, m, d) {
 /** The ending was tapped. On an error the last hit is either the miss, or it was good and the miss after it isn't
  *  listed. Those give the point to different teams, so the next serve settles it when it can; otherwise the review asks. */
 export function pickEnding(x, type, m, g, r, d, fixTeams) {
+  const was = x.ending?.type;
   chooseEnding(x, type, d.server, fixTeams);
   if (type !== 'serve_fault' && type !== 'replay' && x.lastGoodShot === 0) { // it was a fault until now
     x.lastGoodShot = type === 'error' ? Math.max(1, x.shots.length - 1) : x.shots.length;
@@ -62,15 +70,18 @@ export function pickEnding(x, type, m, g, r, d, fixTeams) {
     lastWasMiss(y, m, d);
     if (nextServeFits(m, g, r, y)) lastWasMiss(x, m, d);
   }
+  if (type !== was) readSetup(x);
   syncEnding(x, m, d);
 }
 
 /** Another last good shot was tapped. */
 export function pickLastGoodShot(x, n, m, d, fixTeams) {
   const fault = x.ending?.type === 'serve_fault';
+  const was = x.lastGoodShot;
   chooseLastGoodShot(x, n, d.server, fixTeams);
   if (fault && n > 0) x.ending = x.shots.length > n ? { type: 'error', player: null, missLocation: null } : { type: 'winner', player: null };
   if (x.ending?.type === 'winner') { syncEnding(x, m, d); setTouchAside(x); }
+  if (n !== was) readSetup(x); // it was about another shot
   syncEnding(x, m, d);
 }
 
@@ -87,6 +98,7 @@ export function lastWasWinner(x, m, d) {
   x.lastGoodShot = x.shots.length;
   const { missLocation, ...rest } = x.ending;
   x.ending = { ...rest, type: 'winner' };
+  readSetup(x);
   syncEnding(x, m, d);
 }
 

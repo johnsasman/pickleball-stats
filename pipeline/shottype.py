@@ -24,6 +24,7 @@ drop or lob, because the 3rd Shots page splits them that way.
 read() saves what the ball did after each hit, obs["shots"][k]["flight"], from a 3D flight (flight.fit) between the
 hit and the next one; name() turns it into types. The cut-offs come from 114 hits John typed in 8 games (Dec 31 2026) and the 56 he checked in the
 first real run (Jan 1 2027). A high lob leaves the picture, so no whole flight fits it: its first climb tells ("lob").
+"met" is how high the ball was when it was hit (setup_error.py).
 The flight also says whether the ball bounced before the next hit, which makes that hit a volley or not ("bounced").
 """
 from __future__ import annotations
@@ -58,6 +59,7 @@ BAD_FIT, BAD_LAST = 3.0, 6.0  # a flight that fits worse than this (cost per fra
 LAST = 1.0          # seconds of ball read after a rally's last hit
 LONGEST = 2.6
 LEAD, NOSE = 0.3, 4
+REACH = 1.5         # feet in front of the hitter's feet that the ball is hit
 FT_S = 0.6818       # feet per second to mph
 
 
@@ -124,6 +126,9 @@ def read(clips: list[dict], sounds: list[float], frames, H, cam: dict, reach: di
             up = _over_head(c["pops"][k], _slot(shots[k], side[k]))
             if up is not None:
                 m["overHead"] = up
+            z = _met_at(ts[k], _spot(shots[k], side[k]), path, t0, cam)
+            if z is not None:
+                m["met"] = z
             if "mph" in m and k + 1 < len(ts) and ts[k + 1] - ts[k] <= LONGEST:
                 m["bounced"] = bool(f["bounce"])
             if m:
@@ -133,6 +138,17 @@ def read(clips: list[dict], sounds: list[float], frames, H, cam: dict, reach: di
                 shots[k]["flight"] = m
             n_read += "mph" in m
     return n_read
+
+
+def _met_at(t, spot, path: dict, t0: float, cam: dict) -> float | None:
+    """How many feet up the ball was when it was hit, taking it to be just in front of the hitter."""
+    from .netcord import in_net_plane  # netcord needs this module too
+    if not spot:
+        return None
+    along, mid = spot[1] + (REACH if spot[1] < NET else -REACH), round((t - SOUND_LAG - t0) * 60)
+    at = [in_net_plane(cam, *path[i][:2], along=along) for i in range(mid - 2, mid + 3) if i in path and path[i][2]]
+    at = [q[2] for q in at if q is not None]
+    return round(float(np.median(at)), 1) if at else None
 
 
 def _flight(ts, k, shots, side, seen, at, cam, give: float = 1.0) -> dict | None:
