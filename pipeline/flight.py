@@ -712,7 +712,7 @@ def already_dead(clips: list[dict], ts: list[float], frames, H, cam: dict, reach
     n = 0
     for c in clips:
         g = c["pops"]
-        if len(g) < 2:
+        if len(g) < 2 or c.get("sure"):  # sure: the ball was out of sight and came back from a clear hit (finish.py)
             continue
         a, b = g[-2]["t"], g[-1]["t"]
         path, t0 = ball_path(frames(a - 1.5, b + 1.7), H, ts, a - 1.2, b + 1.5, reach)
