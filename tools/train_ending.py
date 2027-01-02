@@ -1,5 +1,6 @@
-"""Train a check on the ball after the last hit (pipeline/ending.py): winner or error (models/ending_check.json), or did
-the team that hit last win the point (models/last_won_check.json).
+"""Train a check on the ball after the last hit (pipeline/ending.py): winner or error (models/ending_check.json; with
+pipeline.reach.NAMES added to the inputs and no serve faults, models/ending_reach_check.json), or did the team that hit
+last win the point (models/last_won_check.json).
 
 usage: python tools/train_ending.py OUT.json INPUTS.json
 INPUTS.json: {game: [[inputs from pipeline.ending.inputs, 1 if John marked a winner (or: the last hitter's team won) else 0], ...]}.
