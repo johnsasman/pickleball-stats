@@ -59,6 +59,10 @@ class Definitions(unittest.TestCase):
     def test_lob_and_overhand(self):
         self.assertEqual(types(shot(3, "a1", 12, 12, 50, 15.0), shot(4, "b1", 40, 10, -5, 7.0, overHead=0.2))[1:], ["lob", "smash"])
 
+    def test_a_slower_overhand_needs_the_arm_well_up(self):
+        high = lambda up, mph=31: types(shot(3, "a1", 12), shot(4, "b1", mph, 10, 4, 7.0, overHead=up))[-1]  # noqa: E731
+        self.assertEqual([high(0.17), high(0.02), high(0.17, 24)], ["smash", "speedup", "speedup"])
+
     def test_a_ball_that_climbed_out_of_the_picture_is_a_lob(self):
         s = shot(3, "a1", back=("a1",))
         self.assertEqual(types({**s, "flight": {"lob": True}}, shot(5, "b1", 10))[1], "lob")
@@ -115,6 +119,15 @@ if __name__ == "__main__":
 
 
 class Bounced(unittest.TestCase):
+    def test_an_unread_ball_is_judged_by_the_arm_the_time_and_the_place(self):
+        before = [shot(0, "b1"), shot(1, "a1"), shot(2, "b1")]
+        how = lambda s: shottype.contact([*before, s], 3)  # noqa: E731
+        self.assertEqual(how(shot(4, "a1", 40, overHead=0.1)), "volley")  # taken overhead, after a lob
+        self.assertEqual(how(shot(4, "a1", 40, overHead=-0.3)), "bounce")
+        self.assertEqual(how(shot(2.8, "a1")), "volley")  # straight back from the kitchen
+        self.assertEqual(how(shot(2.8, "a1", back=("a1",))), "bounce")
+        self.assertIsNone(shottype.contact(before, 2))
+
     def test_the_flight_before_a_hit_makes_it_a_volley_or_not(self):
         from pipeline.infer import InferParams, build_rally
         ts = [0.0, 1.2, 2.5, 3.6, 4.6, 5.7]
