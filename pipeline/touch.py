@@ -31,6 +31,13 @@ ON = 0.4           # flown_by: seconds after the last hit the ball has to fly on
 ON_SEEN = 15       # spots of the ball needed in them (of 24)
 ONE_PATH = 1.0     # one flight through the hit fits this well (flight.fit cost), and a touch there is unlikely (NO_REPLY)
 SAME_PATH = 0.4    # fits this well: nobody hit it, whoever was near
+SOON, SOON_SEEN, SOON_PATH = 0.25, 10, 0.1  # the same for a shorter stretch, where the ball bounces or is hidden soon after
+SHORT, PAST = 12.0, 4.5  # feet along the court: a ball still this far in front of the hitting team's nearest player, or this far
+                   # behind, can't be hit (at real hits it reads about 5 ft in front)
+FITS, LOOSE = 4.0, 5.0  # as long as its path fits this well, or this well and no hand was at it
+NET, NET_TOP, REACH = 2.0, 3.0, 7.0  # feet: the ball is on the net when its path has it this close to it and this low, and the nearest
+                   # player of the hitting team this far from it
+STAYS, CREEPS = 1.5, 5.0  # and it then stays this close to the net (feet) and hardly moves (feet per second)
 
 
 def players(pose: list[dict]) -> tuple[np.ndarray, np.ndarray]:
@@ -166,36 +173,83 @@ def one_hit(clips: list[dict], pops: list[dict], sounds: list, frames, H, pose: 
     return out, gone
 
 
+def _from_team(p, who: list[dict | None], side: str) -> float | None:
+    """Feet along the court from the nearest player of a side to the ball at p: negative in front of them, positive behind."""
+    d = [(float(np.hypot(p[0] - v[0], p[1] - v[1])), float(p[1] - v[1])) for w in who for s, v in (w or {}).items() if v and s[0] == side]
+    return min(d)[1] * (1 if side == "B" else -1) if d else None
+
+
+def _dies_on_net(seen: list[tuple], t: float, cam: dict) -> bool:
+    """Whether the ball stays at the net from video time t on, or isn't seen again just after. seen = [(time, x, y)]"""
+    z = np.array([v[1:] for v in seen if t <= v[0] <= t + 0.45], float)
+    if not len(z):
+        return True
+
+    def px(p):
+        q = cam["R"] @ np.array(p, float) + cam["tv"]
+        return np.array([cam["f"] * q[0] / q[2] + cam["cx"], cam["f"] * q[1] / q[2] + cam["cy"]])
+
+    foot = np.linalg.norm(px([10, 22, 2]) - px([11, 22, 2]))
+    net = np.array([px([x, 22, 1.5]) for x in np.arange(-3, 23.1, 0.5)])
+    off = np.linalg.norm(z[:, None] - net[None], axis=2).min(1).max() / foot
+    return bool(off < STAYS and np.linalg.norm(z[-1] - z[0]) / foot < CREEPS * 0.45)
+
+
 def flown_by(clips: list[dict], pops: list[dict], sounds: list, frames, H, cam: dict, pose: list[dict], model: dict, check: dict | None,
              tail_sec: float, only: list[float] | None = None) -> tuple[list[dict], list[float]]:
-    """Drops a rally's last "hit" when the ball flew straight on through it: a sound from another court or a bounce while
-    the ball was in the air (John on IMG_4792 3:47). One flight then fits the ball from the hit before until ON s after,
-    and no hand was at it. only: look at last hits at these times alone. Returns (clips, the times dropped).
+    """Drops a rally's last "hit" that nobody can have made: a sound from another court or a bounce while the ball was in
+    the air (John on IMG_4792 3:47). Either the ball flew straight on through it (one flight fits it from the hit before
+    until after the sound) with no hand at it, or its flight was nowhere near the team at that moment: not yet over, or
+    already past them. only: look at last hits at these times alone. Returns (clips, the times dropped).
 
-    Jan 1 2027, 8 marked games: of 695 hits in the middle of rallies (nearly all real) this calls 1 stray."""
+    Jan 1 2027, 8 marked games: of about 800 hits in the middle of rallies (nearly all real) each sign calls under 1 in 100
+    stray."""
     rows = np.array(sorted(r[:4] for r in sounds), float).reshape(-1, 4)
     body, reach, ts, out, gone = players(pose), wrists(pops), [q["t"] for q in pops], [], []
     for c in clips:
         g = c["pops"]
         if len(g) >= 3 and (only is None or g[-1]["t"] in only):  # a serve and its return: see infer.dead_last
-            a, b = g[-2]["t"], g[-1]["t"]
+            a, b, side = g[-2]["t"], g[-1]["t"], g[-1].get("side")
             fr = frames(a - 1.5, b + 1.7)
             path, t0 = ball_path(fr, H, ts, a - 1.2, b + 1.5, reach) if len(fr) >= 20 else ({}, 0)
-            z = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2]]
-            z = [v for v in z if a - 0.03 <= v[0] <= b + ON - SOUND_LAG]
-            if sum(v[0] >= b - 0.03 for v in z) >= ON_SEEN:
-                n = round((b + ON - a) * 60) + 3
+            seen = [(t0 + k / 60, v[0], v[1]) for k, v in sorted(path.items()) if v[2] and t0 + k / 60 >= a - 0.03]
+
+            def flight(end: float) -> dict | None:
+                z = [v for v in seen if v[0] <= end - SOUND_LAG]
+                if len(z) < 9:
+                    return None
+                n = round((end - a) * 60) + 3
                 try:
-                    cost = fit(np.clip([round((v[0] - a + SOUND_LAG) * 60) for v in z], 0, n - 1), [v[1:] for v in z], n, cam)["cost"]
+                    return fit(np.clip([round((v[0] - a + SOUND_LAG) * 60) for v in z], 0, n - 1), [v[1:] for v in z], n, cam)
                 except np.linalg.LinAlgError:
-                    cost = np.inf
-                if cost <= ONE_PATH:
-                    ms = [m[1] for m in after({**c, "pops": g[:-1]}, None, pops, rows, frames, H, body, check) if abs(m[0] + SOUND_LAG - b) < 0.13]
-                    if cost <= SAME_PATH or not ms or chances(model, np.array(ms))[:, 0].max() < NO_REPLY:
-                        gone.append(b)
-                        c = {**c, "pops": g[:-1], "tEnd": round(a + tail_sec, 2)}
-                        if len(g) == 3:  # the return went on in play: not one hit back after a serve fault
-                            c["played"] = True
+                    return None
+
+            def through(on: float, need: int) -> float:
+                if sum(b - 0.03 <= v[0] <= b + on - SOUND_LAG for v in seen) < need:
+                    return np.inf
+                f = flight(b + on)
+                return f["cost"] if f else np.inf
+
+            def no_hand() -> bool:
+                ms = [m[1] for m in after({**c, "pops": g[:-1]}, None, pops, rows, frames, H, body, check) if abs(m[0] + SOUND_LAG - b) < 0.13]
+                return not ms or chances(model, np.array(ms))[:, 0].max() < NO_REPLY
+
+            f, off, net = flight(b), None, False
+            if f and side:
+                i = round((b - SOUND_LAG) * 10)
+                p = f["path"][min(len(f["path"]) - 1, round((b - a) * 60))]
+                off = _from_team(p, pose[max(0, i - 1):i + 2], side)
+                net = off is not None and off < -REACH and abs(p[1] - 22) < NET and p[2] < NET_TOP and f["cost"] < FITS
+                net = net and _dies_on_net(seen, b, cam)
+            on = through(ON, ON_SEEN)
+            short = off is not None and off < -SHORT and f["cost"] < LOOSE
+            past = off is not None and off > PAST and f["cost"] < FITS
+            if (net or on <= SAME_PATH or through(SOON, SOON_SEEN) <= SOON_PATH or short and f["cost"] < FITS or on <= ONE_PATH and past
+                    or (on <= ONE_PATH or short or past) and no_hand()):
+                gone.append(b)
+                c = {**c, "pops": g[:-1], "tEnd": round(a + tail_sec, 2)}
+                if len(g) == 3:  # the return went on in play: not one hit back after a serve fault
+                    c["played"] = True
         out.append(c)
     return out, gone
 
